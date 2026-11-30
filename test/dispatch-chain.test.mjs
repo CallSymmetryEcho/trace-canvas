@@ -103,7 +103,12 @@ test('what cannot be handed over is refused, and trace_tasks by id never answers
   mutate(dd => { const o = createThread(dd, { name: 'Other' }); addCommit(dd, { thread: o.id, kind: 'task', title: 'On the other line' }); }, env);
   const printed = execFileSync(process.execPath, [BIN, 'dispatch', '--print', 'Other'], { env, encoding: 'utf8' });
   assert.ok(printed.includes('On the other line') && !printed.includes('Open one'), printed);
-  assert.ok(tmp && tid);
+  // A session started on a line (TRACE_CANVAS_THREAD) still gets every line with all: true (it got only its own).
+  const mcp = (args, e) => JSON.parse(execFileSync(process.execPath, [BIN, 'mcp'], { env: e, encoding: 'utf8', input: [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } }, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'trace_tasks', arguments: args } }].map(m => JSON.stringify(m)).join('\n') + '\n' }).trim().split('\n').pop()).result.structuredContent;
+  const onLine = { ...env, TRACE_CANVAS_THREAD: tid };
+  assert.deepEqual(mcp({}, onLine).threads.map(t => t.name), ['Trip']);
+  assert.deepEqual(mcp({ all: true }, onLine).threads.map(t => t.name).sort(), ['Other', 'Trip']);
+  assert.ok(tmp);
 });
 
 test('to-dos picked by name are those and no more; a machine name or an id never reaches a shell unchecked', () => {

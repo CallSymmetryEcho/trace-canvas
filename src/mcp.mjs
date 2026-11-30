@@ -359,7 +359,7 @@ async function callTool(name, a = {}) {
       const handed = handedThread();
       // Given at all, ids is a filter: [] or a wrong type lists nothing (it used to list the whole line, or every line); one id as a string is that id.
       const ids = a.ids == null ? null : [].concat(a.ids).filter(x => typeof x === 'string' || typeof x === 'number').map(String);
-      let thread = ids ? undefined : a.thread || (handed && threadById(d, handed) ? handed : undefined);
+      let thread = ids ? undefined : a.thread || (!a.all && handed && threadById(d, handed) ? handed : undefined);
       // Without a thread: the line this session works on, so the answer stays small as the canvas grows; every line
       // with all: true, for mine or an assignee, or when the session's line is not known.
       if (!thread && !a.all && !a.mine && !a.assignee && !ids) try { const sid = currentSessionId({ sessionId: a.session_id, projectDir: projectDir() }); thread = (sid && sessionThread(d, { id: sid }).threadId) || undefined; } catch {} // no session: every line is listed

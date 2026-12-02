@@ -135,7 +135,7 @@ node bin/trace-canvas.mjs setup --user
 | `git push` | **笔记**：`Pushed main` |
 | `gh pr create` | **决策**，带 PR 链接 |
 | `git merge <分支>` | 当前线程上一条**合并**，被合并的分支线程标为已合并 |
-| 会话结束 | **笔记**：时长、指令数、文件数、提交数，以及 `claude --resume <id>` |
+| 会话结束（改过文件或有提交时） | **笔记**：时长、指令数、文件数、提交数，以及 `claude --resume <id>` |
 
 记录按「仓库 + 分支」归到线程。比如在仓库 `my-thesis` 的 `main` 上工作，记到 `my-thesis`；切到分支 `lit-review` 时，会从当前位置分叉出新线程 `my-thesis · lit-review`。这样不同分支上并行的会话会落在不同的线路上。只是回答问题的回合不记录；用 shell 写文件（`>`、`tee`、`sed -i` 等）也算改动。Claude Code 的 Code Mode（实验性）照样记录：它脚本里的每次工具调用都会经过钩子，MCP 调用也一样。
 

@@ -162,6 +162,11 @@ test('files written from Bash count as changes, and structured commit data is us
     'Session ended · 1 min · 1 prompt · 1 file · 1 commit',
   ]);
   assert.deepEqual(s.commits()[2].files, ['timeline.md']);
+  // The same session resumed: a turn that only talked ends without a "Session ended" record.
+  s.fire('UserPromptSubmit', { prompt: 'What does the timeline say?' });
+  s.fire('Stop', { last_assistant_message: 'Phase 1.', prompt_id: 'p2' });
+  s.fire('SessionEnd', { reason: 'other' });
+  assert.equal(s.commits().filter(c => /^Session ended/.test(c.title)).length, 1);
 });
 
 test('a quiet commit (git commit -q, no sha in the output) is read from HEAD, once', () => {

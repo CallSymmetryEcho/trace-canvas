@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **"Session ended" is recorded only when the session changed a file or made a commit.** A session that only talked left a note with nothing in it ("1 min · 1 prompt · 0 files · 0 commits"): more than half of these notes. Its replies stay on the line as before.
+
 - **`trace_tasks` with `all: true` lists every line for a session started on a line.** A session handed a line (`TRACE_CANVAS_THREAD`) got only that line back, so an agent that looks after all lines saw none of their to-dos.
 
 - **`trace_read_thread` says when a record's text was cut, and reads it in full.** A text over 600 characters was cut without a word, so an agent read 'Per datase' where an evaluator's scores were. The cut text now ends with how much is left and how to get it, and `ids` returns the records named with their whole text.

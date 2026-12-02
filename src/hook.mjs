@@ -349,7 +349,7 @@ export function handleHook(input, env = process.env) {
       const th = threadById(d, s.thread), tid = th ? th.id : null;
       if (d.sessions[sid]) { s.last = Date.now(); changed = true; }
       state.files = outputs(state.files, state.fileRoot || cwd);
-      if (tid && (state.prompts || state.files.length || state.commits.length)) {
+      if (tid && (state.files.length || state.commits.length)) {
         const mins = Math.max(1, Math.round((Date.now() - state.startedAt) / 60000));
         const links = [ag.resume(sid)];
         if (input.transcript_path) links.push(input.transcript_path);

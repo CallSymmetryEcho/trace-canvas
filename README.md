@@ -135,7 +135,7 @@ This adds the hooks to `~/.claude/settings.json`, registers the MCP server with 
 | `git push` | a **note**: `Pushed main` |
 | `gh pr create` | a **decision** with the pull request link |
 | `git merge <branch>` | a **merge** on the current thread; the branch thread is marked merged |
-| The session ends | a **note** summarizing duration, prompts, files and commits, with `claude --resume <id>` |
+| The session ends, having changed a file or made a commit | a **note** summarizing duration, prompts, files and commits, with `claude --resume <id>` |
 
 Records go to one thread per repository and branch. Working on `main` in a repository `my-thesis` logs to `my-thesis`. Switching to a branch `lit-review` forks a new thread `my-thesis · lit-review` from where you were, so parallel sessions on different branches land on different lines. Turns that only answer a question are not logged. Files written from the shell (`>`, `tee`, `sed -i`, …) count as changes. Claude Code's Code Mode (experimental) is recorded the same way: each tool call its script makes reaches the hooks, MCP calls included.
 

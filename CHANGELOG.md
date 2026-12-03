@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The reader can download the file it shows.** A ↓ button next to Close saves the open file (a report, a text file, an image) to the device you read on, under the file's own name. It saves what the reader already holds, so it works the same from a phone or another machine, and for a file pulled from the machine that has it.
+
 - **An Antigravity (agy) subagent is its session's subagent, not a session of its own.** agy runs the hooks for every subagent it starts, each under its own conversation id, so one grading session showed as 19 idle sessions named after the folder, each drawn on the line and each given the line's to-dos as its starting context. A subagent now shows under its session in the Agent view and the session's panel, writes no records and gets no context; its Stop is not held back by Autopilot. Checked with a real agy 1.5 run.
 
 - **"Session ended" is recorded only when the session changed a file or made a commit.** A session that only talked left a note with nothing in it ("1 min · 1 prompt · 0 files · 0 commits"): more than half of these notes. Its replies stay on the line as before.

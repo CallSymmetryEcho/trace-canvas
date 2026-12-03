@@ -26,6 +26,12 @@ assert.equal(bad.copied.length, 1, 'nothing copied when the server fails'); asse
 await ev(`(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).startsWith('/api/hand') ? Promise.reject(new TypeError('Failed to fetch')) : f(u, o)); })()`);
 const down = await press();
 assert.equal(down.copied.length, 1); assert.match(down.toast, /Failed to fetch/);
-console.log(JSON.stringify({ ok, bad, down }, null, 1));
+// The reader offers the file it shows as a download, named as the file.
+await ev(`(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).startsWith('/api/md') ? Promise.resolve(new Response(JSON.stringify({ text: '# Hi' }), { headers: { 'content-type': 'application/json' } })) : f(u, o));
+  window.saved = []; HTMLAnchorElement.prototype.click = function () { window.saved.push([this.download, this.href.slice(0, 5)]); }; })()`);
+await ev(`(() => { const b = document.createElement('button'); b.dataset.act = 'read-file'; b.dataset.path = '/x/report.md'; b.id = 'rf'; document.querySelector('#detail').append(b); b.click(); })()`); await wait(500);
+const dl = await ev(`(() => { const b = document.querySelector('#sheet-dl'), shown = !b.hidden; b.click(); return { shown, title: document.querySelector('#sheet-title').textContent, saved: window.saved }; })()`);
+assert.deepEqual(dl, { shown: true, title: 'report.md', saved: [['report.md', 'blob:']] });
+console.log(JSON.stringify({ ok, bad, down, dl }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

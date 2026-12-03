@@ -1294,7 +1294,7 @@ button.gl-prog[aria-pressed="true"] { color: var(--ink); background: var(--surfa
 
   <div class="scrim" id="scrim" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-      <div class="sheet-head"><h3 id="sheet-title"></h3><button class="icon-btn" id="sheet-close" data-i18n-aria="close">×</button></div>
+      <div class="sheet-head"><h3 id="sheet-title"></h3><button class="icon-btn" id="sheet-dl" data-i18n-aria="download" hidden>↓</button><button class="icon-btn" id="sheet-close" data-i18n-aria="close">×</button></div>
       <div class="sheet-body" id="sheet-body"></div>
       <div class="sheet-foot" id="sheet-foot" hidden></div>
     </div>
@@ -1385,7 +1385,7 @@ apOn: 'On: working through this line\'s to-dos', apWait: 'Waiting for the agent 
     tlDay: 'Day', tlWeek: 'Week', tlMonth: 'Month', tlNow: 'Now', tlHint: 'One row per thread. The band shows when it was active; dashed curves are forks and merges.',
     detailAria: 'Details', capThreadAria: 'Thread to log to', kindsAria: 'Record type',
     capPh: 'Log an idea, a task or what an agent produced…  Enter to save. Start with #thread to file it. Paste JSON to import.',
-    capSubmit: 'Log', close: 'Close', back: 'Back', cancel: 'Cancel', copy: 'Copy',
+    capSubmit: 'Log', close: 'Close', download: 'Download this file', back: 'Back', cancel: 'Cancel', copy: 'Copy',
     loading: 'Loading your traces…',
     emptyTitle: 'Turn scattered ideas and parallel work into one transit map',
     emptyBody: 'Each <b>thread</b> is a piece of work in progress. Each <b>record</b> is a station on it. Type your first one below and press Enter.',
@@ -1567,7 +1567,7 @@ apOn: '开着：正在做这条线的待办', apWait: '等 agent 接手：它的
     tlDay: '日', tlWeek: '周', tlMonth: '月', tlNow: '回到现在', tlHint: '每一行是一条线程，色带是它活跃的时段，虚线是分叉与合并',
     detailAria: '详情', capThreadAria: '记到哪条线程', kindsAria: '记录类型',
     capPh: '记下一个想法、任务或 agent 的产出…  回车留痕，#线程名 开头可直接归类，粘贴 JSON 可批量导入',
-    capSubmit: '留痕', close: '关闭', back: '返回', cancel: '取消', copy: '复制',
+    capSubmit: '留痕', close: '关闭', download: '下载这个文件', back: '返回', cancel: '取消', copy: '复制',
     loading: '正在载入你的留痕…',
     emptyTitle: '把零碎的想法和并行的工作，画成一张线路图',
     emptyBody: '每条<b>线程</b>是一件在推进的事，每条<b>记录</b>是一个站点。在下方输入框写下第一条，回车即可留痕。',
@@ -3941,13 +3941,14 @@ async function viewImage(path, rec) {
   const r = await imgBlob(path, '', rec);
   if (S.sheet !== 'read') { if (r.url) URL.revokeObjectURL(r.url); return; }
   openReader(name, null, path, r.url ? `<img src="${r.url}" alt="${esc(name)}">` : awayHTML(r, path, rec, true), fromNote(r, path, rec, true));
-  if (r.url) S.readBlobs.push(r.url);
+  if (r.url) { S.readBlobs.push(r.url); setDl(name, r.blob); }
 }
 async function readFile(path, rec) {
   S.readFor = { path, rec }; // its images are read under the same record's rule
   openReader(path.split('/').pop(), null, path);
   const r = await fetch(`/api/md?path=${encodeURIComponent(path)}${rec ? `&record=${encodeURIComponent(rec)}` : ''}`, { headers: { 'X-Trace-Canvas': '1' }, cache: 'no-store' }).then(x => x.json()).catch(() => ({ error: t('syncOfflineTitle') }));
   if (S.sheet === 'read') openReader(path.split('/').pop(), r.error ? null : r.text, path, r.error ? awayHTML(r, path, rec) : !/\.(md|markdown)$/i.test(path) ? `<pre class="md-txt">${esc(r.text)}</pre>` : undefined, fromNote(r, path, rec));
+  if (S.sheet === 'read' && !r.error) setDl(path.split('/').pop(), new Blob([r.text], { type: 'text/plain;charset=utf-8' }));
 }
 async function pullFileHere(b) {
   const { path, rec, img } = b.dataset;
@@ -4909,9 +4910,19 @@ function closeSheet() {
   if (S.ai && S.ai.ctl && S.ai.status === 'thinking') S.ai.ctl.abort();
 }
 $('#sheet-close').onclick = closeSheet;
+// The file the reader shows, saved to this device: from what the reader already holds, so it is the same from a phone
+// or another machine, and for a file pulled from the machine that has it.
+function setDl(name, blob) { S.readDl = { name, blob }; $('#sheet-dl').hidden = false; }
+$('#sheet-dl').onclick = () => {
+  if (!S.readDl) return;
+  const a = document.createElement('a'), u = URL.createObjectURL(S.readDl.blob);
+  a.href = u; a.download = S.readDl.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
+};
 scrim.addEventListener('click', e => { if (e.target === scrim) closeSheet(); });
 function setSheet(title, body, foot) {
   $('#sheet-title').textContent = title;
+  $('#sheet-dl').hidden = true; // the reader shows it again once it has the file (setDl)
   $('#sheet-body').innerHTML = body;
   const f = $('#sheet-foot');
   f.hidden = !foot; f.innerHTML = foot || '';

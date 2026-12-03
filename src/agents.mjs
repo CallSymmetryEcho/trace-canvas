@@ -19,8 +19,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { readConfig } from './store.mjs';
-import { listLive, tmuxBin } from './live.mjs';
+import { dataFile, readConfig } from './store.mjs';
+import { listLive, terminalOf, tmuxBin } from './live.mjs';
 
 export const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`; // POSIX shell quoting
 
@@ -356,9 +356,31 @@ function agyReply(file) {
   } catch {} // no transcript: no last reply
   return '';
 }
-function fromAgy(out) {
+// agy runs the hooks for each subagent too (invoke_subagent), as a conversation of its own with its own id: 19 of them
+// were listed as 19 sessions, each drawn on the line. The session that started this conversation, or '': one we already
+// keep as a subagent, else a conversation not yet known that began without a person's message, or while a session of the
+// same agy process is in invoke_subagent.
+// ponytail: the newest session of that process is taken as the parent; agy's payload names none.
+function agyParent(id, transcript, env) {
+  if (!id) return '';
+  let names = [];
+  try { names = fs.readdirSync(path.join(path.dirname(dataFile(env)), 'live')); } catch {} // no live folder yet: nothing started it
+  const kept = names.find(n => n.endsWith(`.agent-${id}.json`));
+  if (kept) return kept.slice(0, kept.indexOf('.agent-'));
+  if (names.includes(`${id}.json`)) return '';
+  const me = terminalOf(env).pid;
+  const par = listLive(env).filter(s => s.agentKey === 'agy' && s.id !== id && (!me || !s.pid || s.pid === me)).sort((x, y) => (y.lastSeen || 0) - (x.lastSeen || 0))[0];
+  if (!par) return '';
+  let first = '';
+  try { first = fs.readFileSync(transcript, 'utf8').slice(0, 400); } catch {} // not written yet: the parent's activity decides
+  return (first ? !/"type":"USER_INPUT"/.test(first.split('\n')[0]) : /invoke_subagent/.test(par.activity || '')) ? par.id : '';
+}
+function fromAgy(out, env) {
   const ev = out.hookEventName, tc = out.toolCall || {}, a = tc.args || {};
   Object.assign(out, { session_id: out.conversationId, transcript_path: out.transcriptPath, cwd: out.cwd || (out.workspacePaths || [])[0] });
+  const parent = agyParent(out.conversationId, out.transcriptPath, env);
+  // A subagent is its session's subagent (the Agent view and the session's panel), with no records and no context of its own.
+  if (parent) return Object.assign(out, { session_id: parent, agent_id: out.conversationId, agent_type: 'subagent', hook_event_name: ev === 'Stop' ? 'SubagentStop' : 'SubagentStart', ...(ev === 'Stop' ? { last_assistant_message: agyReply(out.transcriptPath) } : {}) });
   out.hook_event_name = ev === 'PreInvocation' ? (out.invocationNum === 0 ? 'UserPromptSubmit' : 'PreInvocation') : ev;
   if (out.hook_event_name === 'UserPromptSubmit') out.prompt = out.lastUserInput || '';
   if (ev === 'Stop') out.last_assistant_message = agyReply(out.transcriptPath);
@@ -373,12 +395,12 @@ function fromAgy(out) {
 }
 
 /** Turns one hook payload from the `key` CLI into the shape handleHook expects; `_agent` says whose it is. */
-export function normalize(key, input) {
+export function normalize(key, input, env = process.env) {
   if (!input || typeof input !== 'object') return input;
   const k = AGENTS[key] ? key : 'claude';
   const out = { ...input, _agent: k };
   if (k === 'claude') return out;
-  if (k === 'agy') return fromAgy(out);
+  if (k === 'agy') return fromAgy(out, env);
   if (k === 'grok') {
     // Claude Code's payload, with Grok's own tool names (their inputs keep Claude's keys: command, file_path).
     if (out.tool_name === 'run_terminal_command') out.tool_name = 'Bash';

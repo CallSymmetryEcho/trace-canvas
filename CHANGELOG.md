@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An Antigravity (agy) subagent is its session's subagent, not a session of its own.** agy runs the hooks for every subagent it starts, each under its own conversation id, so one grading session showed as 19 idle sessions named after the folder, each drawn on the line and each given the line's to-dos as its starting context. A subagent now shows under its session in the Agent view and the session's panel, writes no records and gets no context; its Stop is not held back by Autopilot. Checked with a real agy 1.5 run.
+
 - **"Session ended" is recorded only when the session changed a file or made a commit.** A session that only talked left a note with nothing in it ("1 min · 1 prompt · 0 files · 0 commits"): more than half of these notes. Its replies stay on the line as before.
 
 - **`trace_tasks` with `all: true` lists every line for a session started on a line.** A session handed a line (`TRACE_CANVAS_THREAD`) got only that line back, so an agent that looks after all lines saw none of their to-dos.

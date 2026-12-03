@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { focusScript, focusTab, normalize, terminalScript } from '../src/agents.mjs';
 import { handleHook, handedThread, sessionStartContext, sessionThread } from '../src/hook.mjs';
-import { readLive, terminalOf, updateLive } from '../src/live.mjs';
+import { listLive, readLive, terminalOf, updateLive } from '../src/live.mjs';
 import { codexHooks, codexWritable, install, installAgy } from '../src/install.mjs';
 import { handTo, listTasks } from '../src/ops.mjs';
 import { addCommit, createThread, emptyData, mutate, readData } from '../src/store.mjs';
@@ -96,12 +96,12 @@ test('setup puts the data folder on the Codex sandbox writable list, once, where
 
 test('an Antigravity (agy) session is recorded from its own payloads: the first PreInvocation is the prompt, later ones are not', () => {
   const s = sandbox(), at = { conversationId: 'ag1', cwd: s.repo, transcriptPath: path.join(s.root, 'ag1.jsonl'), lastUserInput: 'Add a CSV export' };
-  const fire = (ev, extra = {}) => handleHook(normalize('agy', { ...at, hookEventName: ev, ...extra }), s.env);
+  const fire = (ev, extra = {}) => handleHook(normalize('agy', { ...at, hookEventName: ev, ...extra }, s.env), s.env);
   fire('SessionStart');
   fire('PreInvocation', { invocationNum: 0, initialNumSteps: 1 });
-  const run = normalize('agy', { ...at, hookEventName: 'PreToolUse', toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'git commit -am "CSV export"' } } });
+  const run = normalize('agy', { ...at, hookEventName: 'PreToolUse', toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'git commit -am "CSV export"' } } }, s.env);
   assert.deepEqual([run.session_id, run.tool_name, run.tool_input.command], ['ag1', 'Bash', 'git commit -am "CSV export"']);
-  const mcp = normalize('agy', { ...at, hookEventName: 'PreToolUse', toolCall: { name: 'call_mcp_tool', args: { ServerName: 'trace-canvas', ToolName: 'trace_log', Arguments: {} } } });
+  const mcp = normalize('agy', { ...at, hookEventName: 'PreToolUse', toolCall: { name: 'call_mcp_tool', args: { ServerName: 'trace-canvas', ToolName: 'trace_log', Arguments: {} } } }, s.env);
   assert.equal(mcp.tool_name, 'mcp__trace-canvas__trace_log'); // the Autopilot gate lets its own tools through
   fire('PostToolUse', { toolCall: { name: 'write_file', args: { Path: path.join(s.repo, 'export.js'), Content: 'x' } } });
   fire('PreInvocation', { invocationNum: 1, initialNumSteps: 3 });
@@ -131,7 +131,7 @@ test('an Antigravity (agy) session is recorded from its own payloads: the first 
   assert.equal(fs.readFileSync(sum.links.find(l => l.endsWith('.md')), 'utf8').trim(), long);
   // Not kept: a turn that logged its result itself (trace_log), or a reply under 100 characters.
   fire('PreInvocation', { invocationNum: 0, lastUserInput: 'Log the summary yourself' });
-  fire('PostToolUse', { toolCall: { name: 'call_mcp_tool', args: { ServerName: 'trace-canvas', ToolName: 'trace_log', Arguments: {} } } });
+  fire('PostToolUse', { toolCall: { name: 'call_mcp_tool', args: { ServerName: 'trace-canvas', ToolName: 'trace_log', Arguments: {} } } }, s.env);
   fs.appendFileSync(at.transcriptPath, JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Logged. ' + 'y'.repeat(200) }) + '\n');
   fire('Stop', {});
   fire('PreInvocation', { invocationNum: 0, lastUserInput: 'What time is it there?' });
@@ -139,6 +139,29 @@ test('an Antigravity (agy) session is recorded from its own payloads: the first 
   fire('Stop', {});
   const after = Object.values(readData(s.env).commits);
   assert.ok(!after.some(c => (c.title === 'Log the summary yourself' || c.title === 'What time is it there?') && c.result));
+});
+
+test('an agy subagent is its session\'s subagent: no session, no records and no context of its own', () => {
+  const s = sandbox(), at = { conversationId: 'par', cwd: s.repo, transcriptPath: path.join(s.root, 'par.jsonl'), lastUserInput: 'Grade the batches' };
+  const fire = (id, ev, extra = {}) => { const input = normalize('agy', { ...at, conversationId: id, transcriptPath: path.join(s.root, `${id}.jsonl`), hookEventName: ev, ...extra }, s.env); handleHook(input, s.env); return input; };
+  fire('par', 'SessionStart');
+  fire('par', 'PreInvocation', { invocationNum: 0 });
+  fire('par', 'PreToolUse', { toolCall: { name: 'invoke_subagent', args: { Prompt: 'Grade batch 1' } } });
+  const before = Object.keys(readData(s.env).commits).length;
+  assert.deepEqual([fire('sub1', 'SessionStart').hook_event_name, fire('sub1', 'PreToolUse', { toolCall: { name: 'read_file', args: {} } }).session_id], ['SubagentStart', 'par']);
+  fire('par', 'PostToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } }); // the parent has moved on: sub1 is still known
+  fs.writeFileSync(path.join(s.root, 'sub1.jsonl'), JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Batch 1 is graded.' }) + '\n');
+  assert.equal(fire('sub1', 'Stop').hook_event_name, 'SubagentStop');
+  // One that starts after the parent left invoke_subagent: its transcript begins without a person's message.
+  fs.writeFileSync(path.join(s.root, 'sub2.jsonl'), JSON.stringify({ step_index: 0, source: 'SYSTEM_SDK', type: 'SYSTEM_MESSAGE', content: 'x' }) + '\n');
+  assert.equal(fire('sub2', 'PreInvocation', { invocationNum: 0 }).agent_id, 'sub2');
+  const live = listLive(s.env);
+  assert.deepEqual(live.map(x => x.id), ['par']);
+  assert.deepEqual(live[0].agents.map(a => [a.id, a.status, a.last || '']).sort(), [['sub1', 'done', 'Batch 1 is graded.'], ['sub2', 'running', '']]);
+  assert.equal(Object.keys(readData(s.env).commits).length, before);
+  // A second conversation of the person's own (its transcript starts with their message) stays a session.
+  fs.writeFileSync(path.join(s.root, 'own.jsonl'), JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'hi' }) + '\n');
+  assert.equal(fire('own', 'PreInvocation', { invocationNum: 0 }).session_id, 'own');
 });
 
 test('agy hooks are one named hook in its hooks.json, others kept, and installing twice changes nothing', () => {

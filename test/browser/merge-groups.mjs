@@ -140,6 +140,21 @@ const made = await ev(`fetch('/api/data').then(r => r.json()).then(d => Object.v
 out.newInFocus = [made.group, Object.keys((await data()).line).length - before];
 assert.deepEqual(out.newInFocus, ['G2', 1], 'the new line is in the focused group');
 
+// Branches on a narrow screen: lines keep a fingertip apart, the graph slides in its window and says how many lines are
+// out of it on each side; the titles stay.
+await ev(`document.querySelector('#focus-off')?.click()`); await wait(400);
+await call('Emulation.setDeviceMetricsOverride', { width: 300, height: 700, deviceScaleFactor: 1, mobile: false });
+await ev(`document.querySelector('#tab-git').click()`); await wait(900);
+const pane = `document.querySelector('#git-body .git-pane')`, slide = () => ev(`(() => { const p = ${pane}, xs = [...new Set([...p.querySelectorAll('.lane-hit')].map(l => +l.getAttribute('x1')))].sort((a, b) => a - b);
+  return { fits: p.scrollWidth <= p.clientWidth, x: Math.round(p.scrollLeft), gap: Math.min(...xs.slice(1).map((x, i) => x - xs[i])), btn: [...document.querySelectorAll('.git-more button')].map(b => (b.hidden ? '' : b.textContent)), row: Math.round(document.querySelector('#git-body .g-row').getBoundingClientRect().left) }; })()`);
+const s0 = await slide();
+assert.equal(s0.fits, false, 'more lines than the window holds'); assert.ok(s0.gap >= 12, `lines ${s0.gap}px apart`);
+await ev(`${pane}.scrollLeft = 0`); await wait(300);
+const s1 = await slide(); assert.equal(s1.btn[0], ''); assert.match(s1.btn[1], /^\d+ ›$/);
+await ev(`document.querySelector('.git-more .gm-r').click()`); await wait(900);
+const s2 = await slide(); assert.ok(s2.x > 0, 'the count slides the window'); assert.match(s2.btn[0], /^‹ \d+$/); assert.equal(s2.row, s1.row, 'the titles stay');
+out.slide = [s1, s2];
+
 console.log(JSON.stringify(out, null, 1));
 if (shot) { const s = await call('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(shot, Buffer.from(s.result.data, 'base64')); }
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);

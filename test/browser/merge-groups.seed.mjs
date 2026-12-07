@@ -5,3 +5,5 @@ mutate(d => {
   const f = mk('F', 'G1', 0, 250); f.parent = a.id;
   mk('D', 'G2', 300, 250); mk('E', '', 600, 250); mk('H', '', 900, 0); mk('I', 'G2', 900, 250);
 });
+// A note on every line after all were made: the lines run side by side in the Branches view (ten columns).
+mutate(d => { for (const t of Object.values(d.threads)) addCommit(d, { thread: t.id, kind: 'note', title: `${t.name} note` }); });

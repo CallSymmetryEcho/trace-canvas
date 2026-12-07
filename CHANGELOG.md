@@ -6,7 +6,7 @@
 
 - **Branches: a family sits together.** Columns were handed out in the order the lines were made, across all groups, so a fork often landed five to eight columns from its parent and its curve swept over every line between. Now a line that forked off another comes right beside it (within two columns), and the lines of one group follow each other; a column is still reused once its line has ended.
 
-- **A History plaque opens its project as it was.** Click a plaque's name, its little map or **Open the branch view**: the Branches view shows that project's lines only, the archived ones too, and a record opens as on any line (its text, the files it links, its session); the other views follow. It is view only: nothing is unarchived, and a bar on top says so, with **Back to History** and **Put it back on the canvas**.
+- **A History plaque opens its project as it was.** Click a plaque's name, its little map or **Open the branch view**: the Branches view shows that project's lines only, the archived ones too, and a record opens as on any line (its text, the files it links, its session); the other views follow. It is view only: nothing is unarchived, and a bar on top says so, with **Back to History** and **Put it back on the canvas**. It does not look like the workspace: the bar is dark, every view sits on a paper tone, and the capture box is put away.
 
 - **The Agent view orders its trees like the Live strip**: the ones that need you, then working, then idle, the latest to move first (it followed the lines' order on the canvas).
 

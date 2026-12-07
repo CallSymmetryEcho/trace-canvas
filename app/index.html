@@ -560,6 +560,14 @@ body.history-open .hist-btn span { display: inline; }
 .g-more { color: var(--faint); font-size: 10.5px; opacity: .8; }
 .git-svg .bead { stroke: var(--bg); stroke-width: .6; }
 .git-svg .bead.hit { stroke: var(--ink); stroke-width: 1.2; }
+/* A History project opened as it was (S.histPeek): not the workspace, and it shows: a dark bar on top, paper under every
+   view (the theme's own background, warmed), and no capture box, since nothing is written from here. */
+:root { --paper: color-mix(in srgb, var(--bg) 80%, #C08A2E); }
+body.hist-peek { --bg: var(--paper); }
+body.hist-peek #focus-banner { background: var(--ink); color: var(--surface); padding-top: 11px; padding-bottom: 11px; }
+body.hist-peek #focus-banner .fb-n { color: color-mix(in srgb, var(--surface) 70%, transparent); }
+body.hist-peek #focus-banner .btn { background: transparent; color: var(--surface); border-color: color-mix(in srgb, var(--surface) 45%, transparent); }
+body.hist-peek #capture { display: none; }
 .git-body { position: relative; padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-bottom: 56px; } /* room for the floating All / Milestones / Starred: the last rows scroll clear of it */
 .git-svg { display: block; overflow: visible; }
 /* The graph's window: as wide as its share of the screen; more lines than fit are reached by sliding it sideways (the titles stay). */
@@ -2495,6 +2503,7 @@ function renderFocus() {
   if (S.focusGroup && COLS.every(c => S.got.has(c)) && !groupNames().includes(S.focusGroup)) { S.focusGroup = null; ls.set('tc.focusGroup', null); }
   if (S.folded.length && COLS.every(c => S.got.has(c)) && S.folded.some(g => !groupNames().includes(g))) { S.folded = S.folded.filter(g => groupNames().includes(g)); ls.set('tc.folded', S.folded); }
   const fb = $('#focus-banner'), n = orderedThreads().filter(th => th.group === S.focusGroup).length;
+  document.body.classList.toggle('hist-peek', !!S.histPeek);
   fb.hidden = !S.histPeek && !S.focusGroup && !S.folded.length;
   if (S.histPeek) fb.innerHTML = `<b>${esc(t('histBtn'))}</b><span class="fb-name">${esc(S.histPeek)}</span><span class="fb-n">${esc(t('histPeekNote'))}</span><span class="spacer"></span><button class="btn" id="peek-back">${esc(t('histPeekBack'))}</button><button class="btn" id="peek-restore">${esc(t('lineRestore'))}</button>`;
   else if (S.focusGroup) fb.innerHTML = `<b>${esc(t('focusLabel'))}</b><span class="fb-name">${esc(S.focusGroup)}</span><span class="fb-n">${esc(t('groupCount', n))}</span><span class="spacer"></span><button class="btn" id="focus-pick">${esc(t('focusPick'))}</button><button class="btn" id="focus-off">${esc(t('focusExit'))}</button>`;

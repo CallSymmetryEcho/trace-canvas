@@ -25,6 +25,7 @@
   <a href="https://trace-canvas.bin-lian.com"><b>Promo site</b></a> ·
   <a href="https://github.com/CallSymmetryEcho/trace-canvas/releases/tag/v0.1.0">Videos</a> ·
   <a href="docs/why.md">Why it exists</a> ·
+  <a href="docs/dawn.md">A coordinating agent (dawn)</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 

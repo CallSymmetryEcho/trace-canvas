@@ -25,6 +25,7 @@
   <a href="https://trace-canvas.bin-lian.com"><b>宣传站</b></a> ·
   <a href="https://github.com/CallSymmetryEcho/trace-canvas/releases/tag/v0.1.0">教程视频</a> ·
   <a href="docs/why.zh-CN.md">为什么做它</a> ·
+  <a href="docs/dawn.zh-CN.md">统筹 agent（dawn）</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 

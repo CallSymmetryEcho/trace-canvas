@@ -6,7 +6,7 @@ A one-page site for Trace Canvas: "A map both people and agents can read" / ã€Œä
 - **Sections:** the hero (the hand-off clip), the tutorial (a player that loads only when pressed: YouTube in English, Bilibili in Chinese), the tour (six stations), feature demos (short looping clips), latest videos (cards that open the published videos), and install with the agents it supports.
 - **Language and theme:** English and Chinese, switched in place. Light and dark follow the system.
 
-It is static and dependency-free: `index.html` with inline CSS and JS, `favicon.svg`, and the clips, posters and video covers in `media/`. There is no build step. The only external request is Google Fonts.
+It is static and dependency-free: `index.html` with inline CSS and JS, `favicon.svg`, the clips, posters and video covers in `media/`, and the fonts in `fonts/` (latin subsets of Barlow, Barlow Condensed and JetBrains Mono, OFL). There is no build step and no outside request until a video is played.
 
 ## Preview
 
@@ -23,7 +23,7 @@ Then open <http://localhost:8000/>.
 
 ## Adding a video
 
-When a video is public on a platform, add its card to **Latest videos** in `index.html`, newest first: one `<a class="tut">` per language, `data-l="en"` linking YouTube or X and `data-l="zh"` linking Bilibili, each added once that language's version is public (Xiaohongshu takes no links). Add its cover to `media/`, push to `main`, and Cloudflare Pages deploys it. Only videos that have been reviewed and published go here; nothing is fetched or posted automatically.
+When a video is public on a platform, add its card to **Latest videos** in `index.html`, newest first: one `<a class="tut">` per language, `data-l="en"` linking YouTube or X and `data-l="zh"` linking Bilibili, each added once that language's version is public (Xiaohongshu takes no links). The page shows the newest six of each language and puts the rest behind "All videos", so nothing needs moving. Add its 16:9 cover to `media/`, push to `main`, and Cloudflare Pages deploys it. Only videos that have been reviewed and published go here; nothing is fetched or posted automatically.
 
 The full tutorial goes in **The tutorial**: change the two players' `data-embed`, covers and links (and add the chapters as links with a start time, e.g. `https://youtu.be/<id>?t=75`).
 

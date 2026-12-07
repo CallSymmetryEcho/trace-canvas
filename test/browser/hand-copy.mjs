@@ -43,6 +43,17 @@ assert.deepEqual(live, ['mac-wait', 'mac-work-new', 'here-work-old', 'here-idle'
 await ev(`document.querySelector('#tab-agents').click()`); await wait(600);
 const trees = await ev(`[...document.querySelectorAll('.ag-session[data-sid]')].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map(n => n.dataset.sid)`);
 assert.deepEqual(trees, live);
-console.log(JSON.stringify({ ok, bad, down, dl, live }, null, 1));
+// History: a plaque opens its project as it was, in the Branches view: the archived line is drawn and its record opens
+// as on any line; nothing is unarchived, and going back leaves the workspace without it.
+const gitText = `document.querySelector('#view-git').textContent`, banner = `(document.querySelector('#focus-banner').hidden ? '' : document.querySelector('#focus-banner').textContent)`;
+await ev(`document.querySelector('#hist-btn').click()`); await wait(500);
+await ev(`document.querySelector('[data-hist-open]').click()`); await wait(800);
+const peek = await ev(`({ wall: !document.querySelector('#history').hidden, git: !document.querySelector('#view-git').hidden, old: ${gitText}.includes('Kept the plan'), trip: ${gitText}.includes('Book the train'), banner: ${banner} })`);
+assert.deepEqual([peek.wall, peek.git, peek.old, peek.trip], [false, true, true, false]); assert.match(peek.banner, /Past/);
+await ev(`document.querySelector('#peek-back').click()`); await wait(500);
+await ev(`document.querySelector('#hist-btn').click()`); await wait(600);
+const back = await ev(`fetch('/api/data').then(r => r.json()).then(d => ({ archived: Object.values(d.threads).filter(t => t.archived).map(t => t.name), old: ${gitText}.includes('Kept the plan'), banner: ${banner} }))`);
+assert.deepEqual(back, { archived: ['Old line'], old: false, banner: '' });
+console.log(JSON.stringify({ ok, bad, down, dl, live, peek }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

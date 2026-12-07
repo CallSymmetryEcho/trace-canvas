@@ -17,7 +17,7 @@
   <a href="#只看页面"><img alt="需要 Node.js 18.17 或更新版本" src="https://img.shields.io/badge/node-%E2%89%A5%2018.17-339933?logo=nodedotjs&logoColor=white"></a>
   <a href="package.json"><img alt="没有依赖" src="https://img.shields.io/badge/dependencies-0-00A0B0"></a>
   <a href="#mcp-工具"><img alt="MCP 服务" src="https://img.shields.io/badge/MCP-server-8E3A96"></a>
-  <a href="#一台机器上多个-agent-分工claude-codecodexgemini-cli"><img alt="支持 Claude Code 和 Codex" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-E4002B"></a>
+  <a href="#一台机器上多个-agent-分工claude-codecodexantigravity"><img alt="支持 Claude Code、Codex 和 Antigravity" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Antigravity-E4002B"></a>
   <a href="https://github.com/CallSymmetryEcho/trace-canvas/commits/main"><img alt="最近提交" src="https://img.shields.io/github/last-commit/CallSymmetryEcho/trace-canvas?color=5B6B7F"></a>
 </p>
 
@@ -165,7 +165,7 @@ node bin/trace-canvas.mjs setup --user
 | `trace_list_threads` | 列出线程：状态、记录数、最近更新；`query` 可搜索 |
 | `trace_read_thread` | 读取一条线程上的记录 |
 | `trace_merge` | 合并任意多条线程，`merge` 或 `combine` 两种方式（见下） |
-| `trace_fork` | 从一条记录或一条线最新的记录分出新线；`bind: true` 时把调用它的会话放到新线上；`start: "claude"`（或 codex、gemini、agy）在本机新开一个终端标签，起一个 agent 会话专做这条线 |
+| `trace_fork` | 从一条记录或一条线最新的记录分出新线；`bind: true` 时把调用它的会话放到新线上；`start: "claude"`（或 codex、agy）在本机新开一个终端标签，起一个 agent 会话专做这条线 |
 | `trace_detach` | 让分出来的线独立成线；`take` 把开启它的那条记录挪过来作为第一条 |
 | `trace_log` | 记一条（带 `quest` 时记成那个求索的一步） |
 | `trace_quest` | 开一个求索，或者写上结论把它收起 |
@@ -226,7 +226,7 @@ agent 用的是同一份清单：开工时用 `trace_tasks` 读目标和待办�
 
 *agent 在共用的清单上勾掉待办：一项由 Claude Code 勾选，一项由 Codex 勾选，这条线的进度条随之前进。虚构数据。*
 
-**闲聊不算待办。** 在 Codex、Gemini CLI 和 Antigravity 里，会话后面的指令只有两种情况会记成待办（已勾选，等你过目）：这一轮动了手（改了文件、跑了写入命令、提交了），或者回答是一份超过 1000 字的报告。只是聊了几句的一轮不在线上留东西，`<heartbeat>` 这类机器自己发的消息也不留。研究线上想把讨论留下来：在页面的输入框里打 `/qa`（或 `trace-canvas qa <线> on`），之后只是讨论、回答在 300 字以上的每一轮，原文追加到一个文件里：线的项目目录下的 `notes/qa-<线名>.md`（线没有项目目录时放在画布自己的目录）。线上只有一条记录指向这个文件；再打一次 `/qa` 关掉。
+**闲聊不算待办。** 在 Codex 和 Antigravity 里，会话后面的指令只有两种情况会记成待办（已勾选，等你过目）：这一轮动了手（改了文件、跑了写入命令、提交了），或者回答是一份超过 1000 字的报告。只是聊了几句的一轮不在线上留东西，`<heartbeat>` 这类机器自己发的消息也不留。研究线上想把讨论留下来：在页面的输入框里打 `/qa`（或 `trace-canvas qa <线> on`），之后只是讨论、回答在 300 字以上的每一轮，原文追加到一个文件里：线的项目目录下的 `notes/qa-<线名>.md`（线没有项目目录时放在画布自己的目录）。线上只有一条记录指向这个文件；再打一次 `/qa` 关掉。
 
 **安静了的线。** 一条线超过它平时间隔的 3 倍（至少 3 天）没有动静、也没有会话在做，「目标」上会出现一个小圆点，清单顶部「安静了」那一行多一个小标签，不会弹窗。点开标签是一句话和三个选项：没有未完成待办的线问它是不是做完了（完成、搁置、还在做），还有待办的问要不要先搁置。点「还在做」算一次活动，要再安静一个周期才会再问。
 
@@ -272,31 +272,31 @@ agent 用的是同一份清单：开工时用 `trace_tasks` 读目标和待办�
 
 ![Autopilot 怎么做决定](docs/autopilot.zh-CN.svg)
 
-## 一台机器上多个 agent 分工：Claude Code、Codex、Gemini CLI
+## 一台机器上多个 agent 分工：Claude Code、Codex、Antigravity
 
-Claude Code、Codex 和 Gemini CLI 可以共用同一张画布，通过待办分工：
+Claude Code、Codex 和 Antigravity（`agy`）可以共用同一张画布，通过待办分工：
 
 ```bash
-node bin/trace-canvas.mjs setup --user --agents codex,gemini
+node bin/trace-canvas.mjs setup --user --agents codex,agy
 ```
 
-这条命令会把 hooks 加进 `~/.codex/hooks.json` 和 `~/.gemini/settings.json`（排在已有 hooks 之后，并先做备份），再在两个 CLI 里注册 MCP 服务。Codex 会在它的 `workspace-write` 沙盒里运行 hooks，沙盒不允许写项目以外的地方，所以这条命令还会把 `~/.trace-canvas` 加进 `~/.codex/config.toml` 里 `[sandbox_workspace_write]` 的 `writable_roots`（同样先做备份）。之后启动一次 Codex，它问到时信任新的 hooks。没安装的 CLI 会自动跳过。
+这条命令会把 hooks 加进 `~/.codex/hooks.json`（排在已有 hooks 之后，并先做备份）和 Antigravity 的 `~/.gemini/config/hooks.json`（一个名为 `trace-canvas` 的 hook；agy 自己的 agent 不能改这个文件，所以由 setup 来写），再在两个 CLI 里注册 MCP 服务（agy 的在 `~/.gemini/config/mcp_config.json`，并和 Claude Code 一样放行那几个安全的工具）。Codex 会在它的 `workspace-write` 沙盒里运行 hooks，沙盒不允许写项目以外的地方，所以这条命令还会把 `~/.trace-canvas` 加进 `~/.codex/config.toml` 里 `[sandbox_workspace_write]` 的 `writable_roots`（同样先做备份）。之后启动一次 Codex，它问到时信任新的 hooks；Antigravity 要新开一个 agy 会话才会加载 hooks（已经在跑的不会）。没安装的 CLI 会自动跳过。
 
 对于 Codex，setup 还会把 skill 链接到 `~/.agents/skills/trace-canvas`。用 `$trace-canvas` 调用，例如 `$trace-canvas tasks`。已有安装只补 skill 时，运行 `node bin/trace-canvas.mjs install-skill --user --agents codex`；换成 `--project <目录>` 就装到该目录的 `.agents/skills/trace-canvas`。skill 链接到这份仓库，后续拉取更新也会同步生效。
 
-- **谁做什么**：**目标**清单里每项待办都能选"由谁做"（Claude Code、Codex、Gemini CLI 或任何人）。agent 用 `trace_tasks`（`mine: true`）读分给自己的待办，做完用 `trace_task_done` 勾上，清单会标出是谁勾的。
+- **谁做什么**：**目标**清单里每项待办都能选"由谁做"（Claude Code、Codex、Antigravity 或任何人）。agent 用 `trace_tasks`（`mine: true`）读分给自己的待办，做完用 `trace_task_done` 勾上，清单会标出是谁勾的。
 - **交出去**：已指定的待办旁边有**交给它**按钮，会复制一条命令；`trace-canvas hand "<待办>" --to codex` 也能打印同样的命令。这条命令在这条线的目录里启动那个 agent，并设置 `TRACE_CANVAS_THREAD`，新会话一开始就落在这条线上。在 macOS 和 Linux 桌面上，旁边的**在终端打开**会在新的终端标签页或窗口里运行这条命令。交给 agent 的只是这一条待办（id 加标题开头，全文它用 `trace_tasks` 读），不是这条线的整个清单；交一整条线（`trace-canvas hand <线> --to codex`）才是把它在这条线上的待办都交过去。
   - macOS：装了 iTerm2 就开在 iTerm2 的新标签页里，没装就开「终端」的新窗口。用 `trace-canvas terminal iterm` 或 `terminal` 可以指定用哪个。
   - Linux：用 `$TERMINAL`，没有就找 Konsole、GNOME Terminal、kitty 等。Konsole、GNOME Terminal 和 Xfce Terminal 会开新标签页。即使服务是通过 ssh 启动的，窗口也会开在桌面上。
   - 第一次用时，macOS 会问是否允许页面控制终端，点允许即可。之后可以在「系统设置 → 隐私与安全性 → 自动化」里改。
 
   agent 也可以自己领下一条待办：`/trace-canvas pick`（Codex 里是 `$trace-canvas pick`）。
-- **分派**：对一个 agent 说「分派」（`/trace-canvas dispatch`，在手机上的 Claude app 里也行），每条线上新记的待办就交给正在做这条线的 agent，也就是最后在这条线上干过活的那个会话（只是在这里结束、只是从别的线给它记待办、或者之后已经绑到别的线的会话，都不算；从别的线在这里记过结果的会话，只有这条线自己的会话都没在这里干过活时才算）。几台机器都做过这条线时，先给正在运行的会话（本机的优先），再给本机最新的，最后是哪台都算的最新的。指定了机器的待办（`trace-canvas dispatch --on bsuperstation`，或者记待办时带 `on`）交给那台机器上这条线最新的会话，那边没有就通过 ssh 在那边新开一个。正在运行的 Claude Code 会话由这个 agent 发消息过去；已经停了的会话带着待办恢复；没人做的线新开一个会话（Claude Code 会打开 Remote Control，在 Claude app 里看得到）。在 macOS 和 Linux 桌面上，每个都在新的终端标签页或窗口里打开，规则同上。「新」是指还没人认领、那个 agent 也还不知道的待办：你自己记的（在页面、手机或命令行上），或者别的会话替这条线记的。分出去的待办就有了主人，不会再分一次（`--all` 连这条线的 agent 自己记的也分）。点名一条待办（而不是一条线），就只分这一条，不管是谁记的。指定给某个 agent（Claude Code、Codex 或 Gemini CLI）的待办，只交给这条线上那个 agent 的会话，没有就新开一个，指定人不会被改掉；Codex 的 `<heartbeat>` 这类自动会话不算这条线上干活的人。命令行：`trace-canvas dispatch [线|待办…]`，加 `--print` 只打印命令（不指定、不保存）。agent 收到的是：新待办的 id 加各自标题的前 40 个字（最多列 20 条，全文它用 `trace_tasks` 读），先做这些；然后接着做这条线上其他写好、能做、归它或没人认领的待办。写着等你、先讨论、搁置的，或指给别的 agent 的，原样不动；对外或难以撤回的事（发布、发邮件、强推、删除）先记成一个问题问你。正在运行的会话不会被再开一个窗口：在 tmux 里空闲的直接把话打进去，否则留一张便条，等它这一轮结束时交给它。
+- **分派**：对一个 agent 说「分派」（`/trace-canvas dispatch`，在手机上的 Claude app 里也行），每条线上新记的待办就交给正在做这条线的 agent，也就是最后在这条线上干过活的那个会话（只是在这里结束、只是从别的线给它记待办、或者之后已经绑到别的线的会话，都不算；从别的线在这里记过结果的会话，只有这条线自己的会话都没在这里干过活时才算）。几台机器都做过这条线时，先给正在运行的会话（本机的优先），再给本机最新的，最后是哪台都算的最新的。指定了机器的待办（`trace-canvas dispatch --on bsuperstation`，或者记待办时带 `on`）交给那台机器上这条线最新的会话，那边没有就通过 ssh 在那边新开一个。正在运行的 Claude Code 会话由这个 agent 发消息过去；已经停了的会话带着待办恢复；没人做的线新开一个会话（Claude Code 会打开 Remote Control，在 Claude app 里看得到）。在 macOS 和 Linux 桌面上，每个都在新的终端标签页或窗口里打开，规则同上。「新」是指还没人认领、那个 agent 也还不知道的待办：你自己记的（在页面、手机或命令行上），或者别的会话替这条线记的。分出去的待办就有了主人，不会再分一次（`--all` 连这条线的 agent 自己记的也分）。点名一条待办（而不是一条线），就只分这一条，不管是谁记的。指定给某个 agent（Claude Code、Codex 或 Antigravity）的待办，只交给这条线上那个 agent 的会话，没有就新开一个，指定人不会被改掉；Codex 的 `<heartbeat>` 这类自动会话不算这条线上干活的人。命令行：`trace-canvas dispatch [线|待办…]`，加 `--print` 只打印命令（不指定、不保存）。agent 收到的是：新待办的 id 加各自标题的前 40 个字（最多列 20 条，全文它用 `trace_tasks` 读），先做这些；然后接着做这条线上其他写好、能做、归它或没人认领的待办。写着等你、先讨论、搁置的，或指给别的 agent 的，原样不动；对外或难以撤回的事（发布、发邮件、强推、删除）先记成一个问题问你。正在运行的会话不会被再开一个窗口：在 tmux 里空闲的直接把话打进去，否则留一张便条，等它这一轮结束时交给它。
 - **回到那次对话**：agent 记下的每条记录都保存了是在哪个会话里记的。记录面板里**记在这个会话里**一栏可以打开那次对话或复制恢复命令，`trace_read_thread` 里是 `from`。
 - **开局就知道情况**：三个 agent 无论哪个开新会话，hook 都会告诉它：在哪条线上、线的目标、分给它的待办、还有谁在这条线上，以及（配好位置地图时）本机上的东西在哪里。
-- 记录、实时线头和 Agent 视图都会标出是哪个 agent 做的。每个会话都有自己的恢复命令：`claude --resume`、`codex resume` 或 `gemini --resume`。
+- 记录、实时线头和 Agent 视图都会标出是哪个 agent 做的。每个会话都有自己的恢复命令：`claude --resume`、`codex resume` 或 `agy --conversation`。
 
-Codex 没有通知事件，所以用权限请求来表示"等你"。这些已经用真实的 Codex 0.164 会话核对过（`test/fixtures/codex/`）：指令、shell 命令、`apply_patch` 改文件、提交、权限请求、会话开始时的上下文，以及通过 MCP 勾掉待办。Gemini CLI 的支持按它文档里的 hook 事件实现，还要用最新的 `@google/gemini-cli` 实际核对。
+Codex 没有通知事件，所以用权限请求来表示"等你"。这些已经用真实的 Codex 0.164 会话核对过（`test/fixtures/codex/`）：指令、shell 命令、`apply_patch` 改文件、提交、权限请求、会话开始时的上下文，以及通过 MCP 勾掉待办。Antigravity 的支持用真实的 agy 1.5 会话核对过：指令、命令、写文件、MCP 调用，以及子 agent 归到它所属的会话下。
 
 **Grok Build**（xAI 的终端 agent，`grok`）不用另外设置：它默认会运行 Claude Code 的 hooks 和 MCP 配置，所以装了 Claude Code 这一套之后，Grok 的会话就会出现在画布上，记成 Grok Build，恢复命令是 `grok -r <id>`，待办也可以指给它（`--to grok`）。已用真实的 Grok Build 1.0.92 会话核对过：指令、改文件、一轮结束、会话结束。它不接收 hook 在会话开头和每条指令时给的提示（所在的线、已有的待办），要靠它自己调用 `trace_tasks`。
 
@@ -412,7 +412,7 @@ node bin/trace-canvas.mjs log "文献对比表完成" \
   trace-canvas sessions [--project 目录]           列出某个项目的 Claude Code 会话
   trace-canvas merge <线程>... --into <线程> [--combine]
   trace-canvas fork <记录|线程> [--name 名字] [--bind]   从另一条线分出新线
-  trace-canvas hand <待办|线程> --to claude|codex|gemini 指定由谁做，并打印启动那个 agent 的命令
+  trace-canvas hand <待办|线程> --to claude|codex|agy 指定由谁做，并打印启动那个 agent 的命令
   trace-canvas dispatch [线|待办...] [--all] [--print]  把每条线新记的待办（或点名的待办）交给做这条线的 agent，并叫醒它
   trace-canvas import <文件|->                     合并导出文件、另一份 data.json 或 JSON 行
   trace-canvas history [线...] [--all] [--off]     仓库的线导入之前的提交和以前的会话（不带参数时只列出）

@@ -2000,7 +2000,9 @@ async function loadLive() {
   try {
     const j = await (await fetch('/api/live', { cache: 'no-store' })).json();
     // Other machines' running sessions (read over ssh by the server) join the list, marked away with their machine.
-    S.live = [...(j.sessions || []), ...(j.away || []).flatMap(m => m.sessions || [])]; S.liveOthers = j.others || []; S.away = j.away || []; S.lineAgents = j.lineAgents || {}; S.liveOk = true;
+    // One order across machines: the ones that need you, then the working ones, then idle; in each, the latest to move first
+    // (another machine's working session came after every idle one here).
+    S.live = [...(j.sessions || []), ...(j.away || []).flatMap(m => m.sessions || [])].sort((x, y) => (LIVE_RANK[x.status] ?? 3) - (LIVE_RANK[y.status] ?? 3) || (y.lastSeen || 0) - (x.lastSeen || 0)); S.liveOthers = j.others || []; S.away = j.away || []; S.lineAgents = j.lineAgents || {}; S.liveOk = true;
   } catch { S.live = []; S.liveOthers = []; S.away = []; S.liveOk = false; }
   render();
 }

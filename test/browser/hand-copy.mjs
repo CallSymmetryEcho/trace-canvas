@@ -32,6 +32,13 @@ await ev(`(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).s
 await ev(`(() => { const b = document.createElement('button'); b.dataset.act = 'read-file'; b.dataset.path = '/x/report.md'; b.id = 'rf'; document.querySelector('#detail').append(b); b.click(); })()`); await wait(500);
 const dl = await ev(`(() => { const b = document.querySelector('#sheet-dl'), shown = !b.hidden; b.click(); return { shown, title: document.querySelector('#sheet-title').textContent, saved: window.saved }; })()`);
 assert.deepEqual(dl, { shown: true, title: 'report.md', saved: [['report.md', 'blob:']] });
-console.log(JSON.stringify({ ok, bad, down, dl }, null, 1));
+// The Live strip is one order across machines: needs you, working, idle; in each the latest to move first.
+await call('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const f = window.fetch, s = (id, status, lastSeen, more) => ({ id, status, lastSeen, title: id, agents: [], threadId: null, ...more });
+  window.fetch = (u, o) => (String(u).startsWith('/api/live') ? Promise.resolve(new Response(JSON.stringify({ sessions: [s('here-work-old', 'working', 10), s('here-idle', 'idle', 99)],
+    away: [{ machine: 'mac', sessions: [s('mac-wait', 'waiting', 5, { away: true, machine: 'mac' }), s('mac-work-new', 'working', 50, { away: true, machine: 'mac' })] }] }), { headers: { 'content-type': 'application/json' } })) : f(u, o)); })()` });
+await call('Page.navigate', { url }); await wait(3000);
+const live = await ev(`[...document.querySelectorAll('#live-bar [data-sid]')].map(b => b.dataset.sid)`);
+assert.deepEqual(live, ['mac-wait', 'mac-work-new', 'here-work-old', 'here-idle']);
+console.log(JSON.stringify({ ok, bad, down, dl, live }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

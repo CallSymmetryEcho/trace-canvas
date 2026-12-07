@@ -562,9 +562,9 @@ body.history-open .hist-btn span { display: inline; }
 .git-svg .bead.hit { stroke: var(--ink); stroke-width: 1.2; }
 .git-body { position: relative; padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-bottom: 56px; } /* room for the floating All / Milestones / Starred: the last rows scroll clear of it */
 .git-svg { position: absolute; top: 0; overflow: visible; }
-.git-svg .lane { stroke-width: 3; stroke-linecap: round; fill: none; }
-.git-svg .lane-open { stroke-width: 3; stroke-dasharray: 2 5; stroke-linecap: round; fill: none; }
-.git-svg .link { stroke-width: 3; fill: none; stroke-linecap: round; }
+.git-svg .lane { stroke-width: var(--lane-w, 3); stroke-linecap: round; fill: none; }
+.git-svg .lane-open { stroke-width: var(--lane-w, 3); stroke-dasharray: 2 5; stroke-linecap: round; fill: none; }
+.git-svg .link { stroke-width: var(--lane-w, 3); fill: none; stroke-linecap: round; }
 .git-svg [data-cid] { cursor: pointer; }
 /* Choosing a line (click it, or its chip) brings it forward and fades the rest. */
 .git-svg .lane-hit { stroke: transparent; pointer-events: stroke; cursor: pointer; }
@@ -3285,6 +3285,36 @@ const machineTag = m => (m && S.machine && m !== S.machine ? `<span class="agent
 const GIT_LEVELS = 3;
 const gitSub = (c, lvl) => lvl === 1 && isTodo(c) && !!c.done && !c.starred && !(S.sel && S.sel.type === 'commit' && S.sel.id === c.id);
 const gitKeep = (c, lvl) => !lvl || !!c.starred || (lvl === 1 && (c.kind === 'decision' || c.kind === 'fork' || c.kind === 'merge' || (isTodo(c) && !!c.done))) || (S.sel && S.sel.type === 'commit' && S.sel.id === c.id);
+// <lanes>
+// Columns of the Branches view. A family sits together: a line that forked off (or merged into) another comes right
+// after it, and the lines of one group follow each other. A column is reused once its line has ended, as in
+// git log --graph, but a fork takes a free column within two of its parent's, and a group's next line one within three
+// of the group's last; else a new column is put in right beside it. So a fork's curve crosses two lines at most.
+// (Columns were handed out in the order the lines were made, across all groups: a fork landed five to eight columns
+// from its parent, its curve over every line between.)
+// ids in the order the lines were made; info: id → { lo, hi } rows; parentOf, groupOf: id → id | null, id → name.
+function gitLanes(ids, info, parentOf, groupOf) {
+  const kids = new Map(), byGroup = new Map();
+  for (const id of ids) {
+    const p = parentOf(id), g = groupOf(id);
+    if (p && p !== id && ids.includes(p) && groupOf(p) === g) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(id); }
+    else { if (!byGroup.has(g)) byGroup.set(g, []); byGroup.get(g).push(id); }
+  }
+  const order = [], seen = new Set(), walk = id => { if (seen.has(id)) return; seen.add(id); order.push(id); (kids.get(id) || []).forEach(walk); };
+  for (const roots of byGroup.values()) roots.forEach(walk);
+  ids.forEach(walk); // a loop of forks has no root: its lines still get a column
+  const cols = [], colOf = new Map(), last = new Map();
+  for (const id of order) {
+    const { lo, hi } = info.get(id), free = c => c.use.every(u => u.hi + 1 < lo || hi + 1 < u.lo);
+    const p = parentOf(id), fork = colOf.has(p) && groupOf(p) === groupOf(id), mate = fork ? colOf.get(p) : last.get(groupOf(id));
+    const at = mate ? cols.indexOf(mate) : -1;
+    let col = at < 0 ? cols.find(free) : (fork ? [1, -1, 2, -2] : [1, -1, 2, -2, 3, -3]).map(d => cols[at + d]).find(c => c && free(c));
+    if (!col) { col = { use: [] }; cols.splice(at < 0 ? cols.length : at + 1, 0, col); }
+    col.use.push({ lo, hi }); colOf.set(id, col); last.set(groupOf(id), col);
+  }
+  return { lane: new Map([...colOf].map(([id, c]) => [id, cols.indexOf(c)])), n: cols.length };
+}
+// </lanes>
 function renderGit() {
   const by = byThread();
   const visible = new Set(viewLines(th => !isFolded(th) && mergedShown(th)).map(th => th.id));
@@ -3317,27 +3347,17 @@ function renderGit() {
     info.set(id, { span, myTips, ys, lo, hi });
   }
   for (const c of list) if (c.kind === 'merge' && info.has(c.mergeOf)) { const m = info.get(c.mergeOf); m.lo = Math.min(m.lo, row.get(c.id) + 1); }
-  // Columns are reused like git log --graph: once a line has ended (merged or gone quiet), a later line takes its column.
-  const lane = new Map(), cols = [];
-  // A fork takes the free column nearest its parent's (right first), a merged line the one nearest its target's,
-  // so the curve between them stays short.
-  for (const id of laneOrder) {
-    const { ys, lo, hi } = info.get(id);
-    if (!ys.length) { lane.set(id, 0); continue; }
-    const th = getThread(id), fc = th.forkOf && S.commits.get(th.forkOf);
-    const near = fc && lane.has(tidOf(fc)) ? lane.get(tidOf(fc)) : th.mergedInto && lane.has(th.mergedInto) ? lane.get(th.mergedInto) : null;
-    const free = k => cols[k].every(u => u.hi + 1 < lo || hi + 1 < u.lo);
-    let k = -1;
-    if (near == null) k = cols.findIndex((_, i) => free(i));
-    else for (let d = 1; d <= cols.length && k < 0; d++) for (const c of [near + d, near - d]) if (c >= 0 && c < cols.length && free(c)) { k = c; break; }
-    if (k < 0) { k = cols.length; cols.push([]); }
-    cols[k].push({ lo, hi }); lane.set(id, k);
-  }
-  const nCols = Math.max(1, cols.length);
+  // A line's family is the line it forked from, else the one it merged into; a line in no group makes a block with its family.
+  const famOf = id => { const th = getThread(id), fc = th.forkOf && S.commits.get(th.forkOf); return fc ? tidOf(fc) : th.mergedInto || null; };
+  const rootOf = (id, n = 0) => { const p = famOf(id); return p && p !== id && info.has(p) && n < 50 ? rootOf(p, n + 1) : id; };
+  const drawn = laneOrder.filter(id => info.get(id).ys.length);
+  const { lane, n: nLanes } = gitLanes(drawn, info, famOf, id => getThread(id).group || '\t' + rootOf(id));
+  for (const id of laneOrder) if (!lane.has(id)) lane.set(id, 0);
+  const nCols = Math.max(1, nLanes);
   // The graph keeps to about two fifths of the screen (a little over a quarter on a phone) so the titles stay readable (many lanes on a tablet pushed
   // the rows off its edge); a phone also gives each row two lines (ROW matches .g-row's height in the narrow-screen CSS).
   const phone = PHONE.matches, ROW = phone ? 52 : 44, PADX = phone ? 10 : 16;
-  const LW = Math.max(phone ? 6 : 9, Math.min(phone ? 22 : 28, Math.floor((innerWidth * (phone ? 0.28 : 0.42) - 2 * PADX) / Math.max(1, nCols - 1))));
+  const LW = Math.max(phone ? 4 : 9, Math.min(phone ? 22 : 28, Math.floor((innerWidth * (phone ? 0.28 : 0.42) - 2 * PADX) / Math.max(1, nCols - 1))));
   // Spacing below the level is schematic, like a transit map, not to scale. A fork or a merge keeps a slot of its own, so
   // its curve has room to turn. A run of plain records between two such points shares a stretch that grows with the
   // square root of how many there are: 3 and 30 look different, and 300 still fit on the screen. runs: where each
@@ -3353,6 +3373,7 @@ function renderGit() {
     runs.set(i, { h, n }); i = j - 1;
   }
   for (const h of hs) yAt.push(yAt[yAt.length - 1] + h);
+  body.style.setProperty('--lane-w', LW < 6 ? 2 : 3); // many lines on a phone: closer and thinner, so the titles keep their room
   const lx = i => PADX + i * LW, ry = i => (i < 0 ? i * ROW + ROW / 2 : yAt[i] + hs[i] / 2);
   const gw = PADX * 2 + (nCols - 1) * LW;
   const selT = selThreadId();

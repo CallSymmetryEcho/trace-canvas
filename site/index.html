@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trace Canvas — A map both people and agents can read</title>
-<meta name="description" content="One map both you and your agents can read: every project is a line, and every Claude Code, Codex and Grok Build session, on any of your machines, lands on it. You see what each agent is doing and what it changed; your agents read the same map to pick up where another left off. Runs locally, needs only Node.js, MIT.">
+<meta name="description" content="One map both you and your agents can read: every project is a line, and every Claude Code, Codex, Antigravity and Grok Build session, on any of your machines, lands on it. You see what each agent is doing and what it changed; your agents read the same map to pick up where another left off. Runs locally, needs only Node.js, MIT.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Trace Canvas — A map both people and agents can read">
-<meta property="og:description" content="One map both you and your agents can read: every project is a line, and every Claude Code, Codex and Grok Build session, on any of your machines, lands on it. You see what each agent is doing and what it changed; your agents read the same map to pick up where another left off. Runs locally, needs only Node.js, MIT.">
+<meta property="og:description" content="One map both you and your agents can read: every project is a line, and every Claude Code, Codex, Antigravity and Grok Build session, on any of your machines, lands on it. You see what each agent is doing and what it changed; your agents read the same map to pick up where another left off. Runs locally, needs only Node.js, MIT.">
 <meta property="og:url" content="https://trace-canvas.bin-lian.com/">
 <meta property="og:image" content="https://trace-canvas.bin-lian.com/media/cover-tutorial.en.jpg">
 <link rel="canonical" href="https://trace-canvas.bin-lian.com/">
@@ -228,6 +228,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; overflow
 .support div { display: grid; gap: 4px 16px; padding: 12px 16px; background: var(--surface); }
 @media (min-width: 640px) { .support div { grid-template-columns: 200px 1fr; } }
 .support dt { font-weight: 600; }
+.support dt .cli { font: 400 .86em var(--f-mono); color: var(--muted); }
 .support dd { margin: 0; color: var(--muted); font-size: 15.5px; }
 .support b { display: inline-block; font: 600 12px/1 var(--f-mono); letter-spacing: .04em; text-transform: uppercase; padding: 4px 7px; border-radius: 5px; margin-right: 6px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--rule); }
 .support b.ok { color: #fff; background: #007A3D; border-color: transparent; }
@@ -332,7 +333,7 @@ footer a { color: inherit; }
 <section class="hero">
   <div class="hero-in">
     <div class="veil">
-      <p class="tagline"><span data-l="en">Claude Code · Codex · Grok Build · every machine you work on</span><span data-l="zh">Claude Code · Codex · Grok Build · 你的每台电脑</span></p>
+      <p class="tagline"><span data-l="en">Claude Code · Codex · Antigravity · Grok Build · every machine you work on</span><span data-l="zh">Claude Code · Codex · Antigravity · Grok Build · 你的每台电脑</span></p>
       <h1><span data-l="en">One map both you and your agents can read</span><span data-l="zh">人和 agent 都<span class="nw">看得懂</span>的<span class="nw">一张地图</span></span></h1>
       <p class="lead" data-l="en">Every project is a line on one transit map, and every session lands on it.</p>
       <p class="lead" data-l="zh">每个项目一条线，画在同一张地铁图上；每个会话都<span class="nw">记在线上。</span></p>
@@ -435,8 +436,8 @@ footer a { color: inherit; }
         <span class="num" aria-hidden="true">03</span>
         <p class="kicker"><span data-l="en">For agents</span><span data-l="zh">给 agent 读</span></p>
         <h3><i class="dot"></i><span data-l="en">A new agent catches up in seconds</span><span data-l="zh">新开的 agent，几秒接上进度</span></h3>
-        <p data-l="en">Over MCP, Claude Code, Codex and Grok Build read the same line you see: the goal, the to-dos, every result. No more explaining it all again.</p>
-        <p data-l="zh">Claude Code、Codex、Grok Build 通过 MCP 读你看到的同一条线：目标、待办、每个结果。不用你再讲一遍。</p>
+        <p data-l="en">Over MCP, Claude Code, Codex, Antigravity and Grok Build read the same line you see: the goal, the to-dos, every result. No more explaining it all again.</p>
+        <p data-l="zh">Claude Code、Codex、Antigravity、Grok Build 通过 MCP 读你看到的同一条线：目标、待办、每个结果。不用你再讲一遍。</p>
       </div>
       <figure class="st-media panel">
         <div class="frame"><video data-clip="sessions" width="1000" height="562" muted loop playsinline preload="none"></video></div>
@@ -605,9 +606,9 @@ footer a { color: inherit; }
   <section id="install" class="install panel">
     <p class="kicker"><span data-l="en">End of the line</span><span data-l="zh">终点站</span></p>
     <h2><i class="dot end"></i><span data-l="en">Install</span><span data-l="zh">安装</span></h2>
-    <p><span data-l="en">Paste this into Claude Code, Codex or Grok Build:</span><span data-l="zh">把这句话贴给 Claude Code、Codex 或 Grok Build：</span></p>
-    <div class="paste" data-l="en"><p>Install Trace Canvas: clone https://github.com/<wbr>CallSymmetryEcho/<wbr>trace-canvas.git into ~/trace-canvas, then run <code>node ~/trace-canvas/bin/trace-canvas.mjs setup --user</code> (add <code>--agents codex</code> if Codex is installed).</p><button class="pill copy" type="button" data-done="Copied">Copy</button></div>
-    <div class="paste" data-l="zh"><p>安装 Trace Canvas：把 https://github.com/<wbr>CallSymmetryEcho/<wbr>trace-canvas.git 克隆到 ~/trace-canvas，然后运行 <code>node ~/trace-canvas/bin/trace-canvas.mjs setup --user</code>（装了 Codex 的话加上 <code>--agents codex</code>）。</p><button class="pill copy" type="button" data-done="已复制">复制</button></div>
+    <p><span data-l="en">Paste this into Claude Code, Codex, Antigravity or Grok Build:</span><span data-l="zh">把这句话贴给 Claude Code、Codex、Antigravity 或 Grok Build：</span></p>
+    <div class="paste" data-l="en"><p>Install Trace Canvas: clone https://github.com/<wbr>CallSymmetryEcho/<wbr>trace-canvas.git into ~/trace-canvas, then run <code>node ~/trace-canvas/bin/trace-canvas.mjs setup --user</code> (add <code>--agents codex,agy</code> if Codex and Antigravity are installed, or just the one you have).</p><button class="pill copy" type="button" data-done="Copied">Copy</button></div>
+    <div class="paste" data-l="zh"><p>安装 Trace Canvas：把 https://github.com/<wbr>CallSymmetryEcho/<wbr>trace-canvas.git 克隆到 ~/trace-canvas，然后运行 <code>node ~/trace-canvas/bin/trace-canvas.mjs setup --user</code>（装了 Codex、Antigravity 的话加上 <code>--agents codex,agy</code>，只装了一个就写那一个）。</p><button class="pill copy" type="button" data-done="已复制">复制</button></div>
     <p><span data-l="en">Or by hand:</span><span data-l="zh">或者手动：</span></p>
     <div class="codebox"><pre><code>git clone https://github.com/CallSymmetryEcho/trace-canvas.git ~/trace-canvas
 node ~/trace-canvas/bin/trace-canvas.mjs setup --user</code></pre><button class="pill copy" type="button"><span data-l="en">Copy</span><span data-l="zh">复制</span></button></div>
@@ -618,7 +619,7 @@ node ~/trace-canvas/bin/trace-canvas.mjs setup --user</code></pre><button class=
       <div><dt>Claude Code</dt><dd><b class="ok"><span data-l="en">Tested</span><span data-l="zh">已实测</span></b> <span data-l="en">Tested with real sessions.</span><span data-l="zh">用真实会话测过。</span></dd></div>
       <div><dt>Codex</dt><dd><b class="ok"><span data-l="en">Tested</span><span data-l="zh">已实测</span></b> <span data-l="en">Tested with real sessions; add <code>--agents codex</code>.</span><span data-l="zh">用真实会话测过；安装时加 <code>--agents codex</code>。</span></dd></div>
       <div><dt>Grok Build</dt><dd><b class="ok"><span data-l="en">Tested</span><span data-l="zh">已实测</span></b> <span data-l="en">A real session lands on the map and uses the tools. No extra flag: it reads the Claude Code setup.</span><span data-l="zh">真实会话会上地图，也能用这些工具。不用另加参数，它读的是 Claude Code 那套安装。</span></dd></div>
-      <div><dt>Gemini CLI</dt><dd><b class="pre"><span data-l="en">Supported, not yet tested</span><span data-l="zh">已支持，待实测</span></b> <span data-l="en">Built in (<code>--agents gemini</code>), following its documented hooks.</span><span data-l="zh">已内置（<code>--agents gemini</code>），按官方 hook 接好。</span></dd></div>
+      <div><dt>Antigravity <span class="cli">(agy)</span></dt><dd><b class="ok"><span data-l="en">Tested</span><span data-l="zh">已实测</span></b> <span data-l="en">Tested with real sessions; add <code>--agents agy</code>, then start a new agy session to load the hooks.</span><span data-l="zh">用真实会话测过；安装时加 <code>--agents agy</code>，之后新开一个 agy 会话加载 hooks。</span></dd></div>
       <div><dt><span data-l="en">Other coding CLIs: Qwen Code, Qoder, TRAE, Kimi Code…</span><span data-l="zh">其他编程 CLI：Qwen Code、Qoder、TRAE、Kimi Code……</span></dt><dd><b class="plan"><span data-l="en">Not tested yet</span><span data-l="zh">待测试</span></b> <span data-l="en">Next on the list.</span><span data-l="zh">排在下一批。</span></dd></div>
     </dl>
     <div class="cta">

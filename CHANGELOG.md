@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-07)
+
+Work you hand out carries on when nobody is watching: dispatch and Autopilot start agents in a background tmux session, a running session is woken instead of resumed twice, and a reply one session leaves for another reaches it on its own. Grok Build joins the agents, `trace-canvas backup-fix` finds a project that moved, merging is the server's alone and can be undone, and the reader downloads what it shows.
+
+- **Docs: a coordinating agent (dawn).** One session that writes to-dos, hands out work and patrols across all your lines, then reports back; it uses only existing features. See [docs/dawn.md](docs/dawn.md) ([中文](docs/dawn.zh-CN.md)), with the three files to copy in `docs/dawn/`.
 
 - **The Live strip is one order across machines.** Another machine's sessions were added after this machine's, so a session working on the Mac sat behind every idle one here. Now: the ones that need you, then the working ones, then idle, and in each the latest to move first.
 

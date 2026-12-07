@@ -39,6 +39,10 @@ await call('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const f 
 await call('Page.navigate', { url }); await wait(3000);
 const live = await ev(`[...document.querySelectorAll('#live-bar [data-sid]')].map(b => b.dataset.sid)`);
 assert.deepEqual(live, ['mac-wait', 'mac-work-new', 'here-work-old', 'here-idle']);
+// The Agent view's trees follow the same order, top to bottom.
+await ev(`document.querySelector('#tab-agents').click()`); await wait(600);
+const trees = await ev(`[...document.querySelectorAll('.ag-session[data-sid]')].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map(n => n.dataset.sid)`);
+assert.deepEqual(trees, live);
 console.log(JSON.stringify({ ok, bad, down, dl, live }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

@@ -2199,14 +2199,14 @@ function agentTree() {
     if (s.parent && byId.has(s.parent)) { if (!kids.has(s.parent)) kids.set(s.parent, []); kids.get(s.parent).push(s); }
     else roots.push(s);
   }
-  // A tree that holds a session needing you comes first, then by thread (in canvas order).
-  const order = new Map(orderedThreads().map((th, i) => [th.id, i]));
+  // The Live strip's order, by tree: one that holds a session needing you comes first, then a working one, then idle;
+  // in each the tree that moved last comes first (it was the lines' order on the canvas).
   const best = s => [s, ...(kids.get(s.id) || [])].reduce((m, x) => {
-    const sub = x === s ? { rank: LIVE_RANK[s.status] ?? 3, ord: order.get(s.threadId) ?? 1e9 } : best(x);
-    return { rank: Math.min(m.rank, sub.rank), ord: Math.min(m.ord, sub.ord) };
-  }, { rank: 3, ord: 1e9 });
+    const sub = x === s ? { rank: LIVE_RANK[s.status] ?? 3, seen: s.lastSeen || 0 } : best(x);
+    return { rank: Math.min(m.rank, sub.rank), seen: Math.max(m.seen, sub.seen) };
+  }, { rank: 3, seen: 0 });
   const key = new Map(roots.map(r => [r.id, best(r)]));
-  roots.sort((a, b) => key.get(a.id).rank - key.get(b.id).rank || key.get(a.id).ord - key.get(b.id).ord || a.startedAt - b.startedAt);
+  roots.sort((a, b) => key.get(a.id).rank - key.get(b.id).rank || key.get(b.id).seen - key.get(a.id).seen || a.startedAt - b.startedAt);
   return { byId, kids, roots };
 }
 // Tidy tree, left to right: every node takes one row slot, a parent sits in the middle of its children.

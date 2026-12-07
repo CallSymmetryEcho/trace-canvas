@@ -6,7 +6,7 @@ Work you hand out carries on when nobody is watching: dispatch and Autopilot sta
 
 - **Docs: a coordinating agent (dawn).** One session that writes to-dos, hands out work and patrols across all your lines, then reports back; it uses only existing features. See [docs/dawn.md](docs/dawn.md) ([中文](docs/dawn.zh-CN.md)), with the three files to copy in `docs/dawn/`.
 
-- **The Live strip is one order across machines.** Another machine's sessions were added after this machine's, so a session working on the Mac sat behind every idle one here. Now: the ones that need you, then the working ones, then idle, and in each the latest to move first.
+- **The Live strip is one order across machines.** Another machine's sessions were added after this machine's, so a session working on the Mac sat behind every idle one here. Now: the ones that need you, then the working ones, then idle, and in each the latest to move first. The Agent view orders its trees the same way (it followed the lines' order on the canvas).
 
 - **The reader can download the file it shows.** A ↓ button next to Close saves the open file (a report, a text file, an image) to the device you read on, under the file's own name. It saves what the reader already holds, so it works the same from a phone or another machine, and for a file pulled from the machine that has it.
 

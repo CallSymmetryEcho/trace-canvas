@@ -1,12 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Branches: many lines slide, they are not squeezed.** Lines stay a fingertip apart (14 px on a phone, 12 elsewhere) and the graph keeps its share of the screen (a good third on a phone, two fifths elsewhere): about ten lines on a phone. With more, slide the graph sideways; the titles stay where they are. A count on each side says how many lines are out of sight and slides the graph that way when tapped. Picking a record or a line brings its line into the window; otherwise the window stays where you left it, and starts on the line that moved last.
+
+- **Branches: a family sits together.** Columns were handed out in the order the lines were made, across all groups, so a fork often landed five to eight columns from its parent and its curve swept over every line between. Now a line that forked off another comes right beside it (within two columns), and the lines of one group follow each other; a column is still reused once its line has ended.
+
+- **A History plaque opens its project as it was.** Click a plaque's name, its little map or **Open the branch view**: the Branches view shows that project's lines only, the archived ones too, and a record opens as on any line (its text, the files it links, its session); the other views follow. It is view only: nothing is unarchived, and a bar on top says so, with **Back to History** and **Put it back on the canvas**.
+
+- **The Agent view orders its trees like the Live strip**: the ones that need you, then working, then idle, the latest to move first (it followed the lines' order on the canvas).
+
 ## 0.4.0 (2026-12-07)
 
 Work you hand out carries on when nobody is watching: dispatch and Autopilot start agents in a background tmux session, a running session is woken instead of resumed twice, and a reply one session leaves for another reaches it on its own. Grok Build joins the agents, `trace-canvas backup-fix` finds a project that moved, merging is the server's alone and can be undone, and the reader downloads what it shows.
 
 - **Docs: a coordinating agent (dawn).** One session that writes to-dos, hands out work and patrols across all your lines, then reports back; it uses only existing features. See [docs/dawn.md](docs/dawn.md) ([中文](docs/dawn.zh-CN.md)), with the three files to copy in `docs/dawn/`.
 
-- **The Live strip is one order across machines.** Another machine's sessions were added after this machine's, so a session working on the Mac sat behind every idle one here. Now: the ones that need you, then the working ones, then idle, and in each the latest to move first. The Agent view orders its trees the same way (it followed the lines' order on the canvas).
+- **The Live strip is one order across machines.** Another machine's sessions were added after this machine's, so a session working on the Mac sat behind every idle one here. Now: the ones that need you, then the working ones, then idle, and in each the latest to move first.
 
 - **The reader can download the file it shows.** A ↓ button next to Close saves the open file (a report, a text file, an image) to the device you read on, under the file's own name. It saves what the reader already holds, so it works the same from a phone or another machine, and for a file pulled from the machine that has it.
 

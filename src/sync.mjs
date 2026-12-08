@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { COLS, canonicalize, dataFile, home, mutate, readConfig, writeConfig } from './store.mjs';
+import { COLS, canonicalize, dataFile, home, jsonLine, mutate, readConfig, writeConfig } from './store.mjs';
 
 const KINDS = [...COLS, 'sessions'];
 const RED = '[redacted]';
@@ -51,7 +51,7 @@ function readFile(file) {
   if (!fs.existsSync(file)) return { head, docs };
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     if (j.k === 'machine') head = j;
     else if (KINDS.includes(j.k) && j.id) docs.set(`${j.k}/${j.id}`, { ...j, h: j.del ? 'del' : canonical(j.doc) });
   }

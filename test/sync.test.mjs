@@ -105,6 +105,16 @@ test("a change made after taking another machine's version wins, even when that 
   assert.equal(a.threads.t1.name, 'Mac, later');
 });
 
+test('another machine\'s file with a line that is JSON but no entry (null, a number) is read past it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-nullline-'));
+  const lab = emptyData(); createThread(lab, { id: 't1', name: 'Methods' });
+  const text = syncDocs(lab, { dir, machine: 'lab', now: 100 }).text;
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), text.replace('\n', '\nnull\n42\n'));
+  const mac = emptyData();
+  syncDocs(mac, { dir, machine: 'mac', now: 200 });
+  assert.equal(mac.threads.t1.name, 'Methods');
+});
+
 test('a sync that cannot reach the server says offline and keeps the commit for next time', () => {
   const { a } = twoMachines();
   git(a.map, 'remote', 'set-url', 'origin', path.join(os.tmpdir(), 'no-such-repo.git'));

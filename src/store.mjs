@@ -18,6 +18,9 @@ const ownHome = env => !!env.TRACE_CANVAS_HOME && path.resolve(env.TRACE_CANVAS_
 const lockDir = env => path.join(home(env), '.lock');
 const configFile = env => path.join(home(env), 'config.json');
 
+// One line of a JSON-lines file as an entry: null for a cut line and for JSON that is not an object (null, a number),
+// which every reader skips; read as an entry, such a line threw and ended the whole read.
+export const jsonLine = l => { try { const j = JSON.parse(l); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
 export const uid = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 // Stable ids: the same session captured twice, or the same repository's line on two machines, gets one id.
 export function hashId(prefix, s) {

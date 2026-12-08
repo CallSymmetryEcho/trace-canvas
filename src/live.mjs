@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { home } from './store.mjs';
+import { home, jsonLine } from './store.mjs';
 import { cleanPrompt, firstLine, headline } from './git-events.mjs';
 
 export const liveDir = env => path.join(home(env), 'live');
@@ -163,7 +163,7 @@ export function lastWords(file) {
     fs.readSync(fd, buf, 0, n, size - n);
     for (const line of buf.toString('utf8').split('\n').reverse()) {
       let d;
-      try { d = JSON.parse(line); } catch { continue; } // the first line of the tail may be cut
+      d = jsonLine(line); if (!d) continue; // the first line of the tail may be cut
       const blocks = d.type === 'assistant' && d.message && Array.isArray(d.message.content) ? d.message.content : [];
       for (const b of [...blocks].reverse()) {
         if (b.type === 'text' && String(b.text || '').trim()) return b.text;

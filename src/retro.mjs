@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { addCommit, readConfig, threadIdOf } from './store.mjs';
+import { addCommit, jsonLine, readConfig, threadIdOf } from './store.mjs';
 import { lineDir, sessionList } from './ops.mjs';
 import { findTranscript, parseTranscript } from './transcript.mjs';
 import { onPath } from './install.mjs';
@@ -38,7 +38,7 @@ function codexFile(id, env) {
 export function codexPrompts(file) {
   const out = [];
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     const p = j.payload || {};
     // Each model call reports its tokens; they count for the message before them.
     if (j.type === 'event_msg' && p.type === 'token_count') { if (out.length && p.info && p.info.last_token_usage) out[out.length - 1].tokens += p.info.last_token_usage.total_tokens || 0; continue; }

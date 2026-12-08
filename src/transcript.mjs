@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gitEvents, commandDir, redirectTargets, isScratch, BASH_WRITES, EDIT_TOOLS, cleanPrompt } from './git-events.mjs';
 import { listLive } from './live.mjs';
-import { samePlace } from './store.mjs';
+import { jsonLine, samePlace } from './store.mjs';
 
 export function projectsRoot(env = process.env) {
   return env.CLAUDE_PROJECTS_DIR || path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
@@ -97,8 +97,7 @@ export function parseTranscript(file) {
   let turn = null;
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
-    let j; try { j = JSON.parse(line); } catch { continue; }
-    if (!j || typeof j !== 'object') continue; // a line that is JSON but not an entry (null, a number) is skipped like a cut one
+    const j = jsonLine(line); if (!j) continue;
     const ts = j.timestamp ? Date.parse(j.timestamp) : null;
     if (ts) { s.startedAt = s.startedAt ?? ts; s.endedAt = ts; }
     if (j.sessionId) s.sessionId = j.sessionId;
@@ -165,7 +164,7 @@ export function canvasTokens(file) {
   const seen = new Set(), ours = new Set();
   let now = 0;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     const m = j.message || {}, a = j.attachment;
     if (j.type === 'system' && j.subtype === 'compact_boundary') now = 0;
     else if (j.type === 'attachment' && a && a.type === 'hook_additional_context') {
@@ -194,7 +193,7 @@ export function sessionTokens(file, since = 0) {
     const r = { calls: 0, fresh: 0, cached: 0, output: 0 }, seen = new Set();
     let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { return r; }
     for (const line of text.split('\n')) {
-      let j; try { j = JSON.parse(line); } catch { continue; }
+      const j = jsonLine(line); if (!j) continue;
       const m = j.message || {}, u = m.usage;
       if (j.type !== 'assistant' || !u || seen.has(m.id) || Date.parse(j.timestamp || 0) < since) continue;
       seen.add(m.id); r.calls++;

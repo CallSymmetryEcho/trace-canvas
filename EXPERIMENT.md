@@ -49,7 +49,7 @@ sleep 0.5; node --input-type=module -e "import {mutate,addCommit} from '$S'; mut
 - 2ab60ba：会话状态里的提示词截到 2 万字。
 
 ### 测了什么
-- 新测试 2 个（test/store-server.test.mjs 最后两个），都在修复前失败、修复后通过（把修复撤掉再跑一遍确认）。
+- 本轮新增 7 个单元测试（store-server 5 个、ops-mcp 2 个、sync 1 个，其中 store-server 有一个是页面服务的）和 1 个浏览器检查。
 - 全量 `node test/run.mjs`：215/215 通过（新增的测试都先在修复前跑过，确认会失败，只有残留锁那一条例外：修复前它会卡死，是用手动复现 `timeout 5` → 124 确认的）。
 - 浏览器 `node test/browser/run.mjs`：5/5 通过。hand-copy 里新加的检查在修复前失败（`{"before":1,"after":0,"toast":""}`）。
 - 子 agent 的同步脚本：修复后 S2 两边一致，S3/S4/S5 结果不变。

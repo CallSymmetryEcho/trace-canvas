@@ -41,13 +41,17 @@ export function doctor(env = process.env, homeDir = os.homedir()) {
   else add('node', true, `Node ${process.versions.node}`);
 
   // Hooks, MCP server and skill for Claude Code (user scope). Hooks name node by its full path: it must still exist.
-  const hooks = JSON.stringify((readJson(path.join(homeDir, '.claude', 'settings.json')) || {}).hooks || {});
+  const settingsFile = path.join(homeDir, '.claude', 'settings.json'), claudeJson = path.join(homeDir, '.claude.json');
+  const unreadable = f => fs.existsSync(f) && readJson(f) === null; // there but not JSON: "not installed" sent people to a setup that stops on it
+  const hooks = JSON.stringify((readJson(settingsFile) || {}).hooks || {});
   const hookNode = (hooks.match(/\\"([^"\\]+)\\" \\"[^"\\]*trace-canvas[^"\\]*\\" hook/) || [])[1];
-  if (!hooks.includes('trace-canvas')) add('hooks', false, 'No Trace Canvas hooks in ~/.claude/settings.json', 'trace-canvas setup --user');
+  if (unreadable(settingsFile)) add('hooks', false, `${settingsFile} is not plain JSON, so Claude Code's hooks can't be read`, 'fix that file (a comment, a stray comma), then run trace-canvas setup --user');
+  else if (!hooks.includes('trace-canvas')) add('hooks', false, 'No Trace Canvas hooks in ~/.claude/settings.json', 'trace-canvas setup --user');
   else if (hookNode && !fs.existsSync(hookNode)) add('hooks', false, `The hooks start ${hookNode}, which is gone`, 'trace-canvas setup --user (writes the current Node into them)');
   else add('hooks', true, 'Claude Code hooks are installed');
-  const mcp = ((readJson(path.join(homeDir, '.claude.json')) || {}).mcpServers || {})['trace-canvas'];
-  add('mcp', mcp ? true : false, mcp ? 'MCP server is registered' : 'No trace-canvas MCP server for Claude Code', 'trace-canvas setup --user');
+  const mcp = ((readJson(claudeJson) || {}).mcpServers || {})['trace-canvas'];
+  if (unreadable(claudeJson)) add('mcp', false, `${claudeJson} is not plain JSON, so the MCP server can't be checked`, 'Claude Code rewrites it: start Claude Code, or restore it from its backup');
+  else add('mcp', mcp ? true : false, mcp ? 'MCP server is registered' : 'No trace-canvas MCP server for Claude Code', 'trace-canvas setup --user');
   const skill = fs.existsSync(path.join(homeDir, '.claude', 'skills', 'trace-canvas', 'SKILL.md'));
   add('skill', skill ? true : false, skill ? '/trace-canvas skill is installed' : 'The /trace-canvas skill is missing', 'trace-canvas setup --user');
 

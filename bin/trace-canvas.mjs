@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 
 const SELF = fileURLToPath(import.meta.url);
 // Every command and what it starts (claude and codex for Retro and AI tidy-up) see the user's own bin folders.
+const USER_PATH = process.env.PATH; // the command goes in a folder on this one: the one below finds more than a terminal does
 process.env.PATH = (await import('../src/install.mjs')).withUserBins(process.env.PATH);
 
 // This computer's name in the location map (tools/where.py --whoami), or '' without one.
@@ -705,10 +706,10 @@ async function main() {
       console.log(`1. Hooks added to ${file}`);
       const m = installMcp(s, SELF);
       allowSafeTools(file);
-      console.log(m.ok ? `2. MCP server added: ${m.where}` : `2. Couldn't add the MCP server. Run this yourself:\n   ${m.hint}`);
+      console.log(m.ok ? `2. MCP server added: ${m.where}` : `2. Couldn't add the MCP server${m.error ? ` (${m.error.split('\n')[0]})` : ''}. Run this yourself:\n   ${m.hint}`);
       console.log(`   Capturing, logging and reading run without asking; merging and importing still ask (${file}).`);
       console.log(`3. Skill installed at ${installSkill(s, SKILL_DIR)}`);
-      if (s.user) { const c = linkCommand(SELF); console.log(c.ok ? `   The trace-canvas command: ${c.where}` : `   To type trace-canvas instead of node ${SELF}, run:\n   ${c.hint}`); }
+      if (s.user) { const c = linkCommand(SELF, { ...process.env, PATH: USER_PATH }); console.log(c.ok ? `   The trace-canvas command: ${c.where}` : `   To type trace-canvas instead of node ${SELF}, run:\n   ${c.hint}`); }
       // Which computer this is: --machine, else what it was set to before, else the location map's name for it.
       {
         const { machineOwner } = await import('../src/sync.mjs');
@@ -734,7 +735,8 @@ async function main() {
         if (a === 'codex') {
           console.log(`   codex: skill installed at ${installSkill(s, SKILL_DIR, 'codex')}; invoke it with $trace-canvas.`);
           const toml = path.join(os.homedir(), '.codex', 'config.toml');
-          if (codexWritable(toml, home())) console.log(`   codex: ${home()} added to the sandbox's writable_roots in ${toml}, so its hooks can record`);
+          const w = codexWritable(toml, home());
+          if (w) console.log(`   codex: ${w === true ? `${home()} added to the sandbox's writable_roots in ${toml}, so its hooks can record` : w}`);
           console.log('   codex: start Codex once and trust the new hooks when it asks.');
         }
       }

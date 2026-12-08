@@ -51,16 +51,16 @@ export function agyHooks(command) {
   return { SessionStart: h(10), PreInvocation: h(), PreToolUse: [{ matcher: '*', hooks: h() }], PostToolUse: [{ matcher: '*', hooks: h() }], Stop: h(10) };
 }
 export function installAgy(file, command) {
-  const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  if (raw) fs.writeFileSync(file + '.bak', raw);
-  const s = raw.trim() ? JSON.parse(raw) : {};
+  const { raw, obj: s } = readJsonFile(file);
+  backup(file, raw);
   s['trace-canvas'] = agyHooks(command);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n');
 }
 // agy asks before every MCP tool; the same safe ones as Claude Code's are allowed in its settings (mcp(server/tool)).
 export function agyAllowSafeTools(home = os.homedir()) {
-  const file = path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), s = readSettings(file);
+  const file = path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), { raw, obj: s } = readJsonFile(file);
+  backup(file, raw);
   s.permissions = s.permissions || {};
   s.permissions.allow = [...new Set([...(s.permissions.allow || []), ...SAFE_TOOLS.map(t => `mcp(trace-canvas/${t.split('__').pop()})`)])];
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -78,18 +78,30 @@ export function settingsPath({ user, project }) {
 // often have a PATH without it (on bsuperstation only the system folders).
 export const NODE = process.execPath;
 export const hookCommand = (cli, agent) => `"${NODE}" "${cli}" hook${agent ? ` --agent ${agent}` : ''}`;
-const isOurs = group => (group.hooks || []).some(x => typeof x.command === 'string' && x.command.includes(MARK));
+const isOurs = x => x && typeof x.command === 'string' && x.command.includes(MARK);
+// Our hooks taken out of each group. A group the user shares with ours (one matcher, as /hooks adds them) keeps the
+// rest: dropping the whole group took the user's own hooks with it.
+const withoutOurs = groups => (groups || []).map(g => g && Array.isArray(g.hooks) && g.hooks.some(isOurs) ? { ...g, hooks: g.hooks.filter(x => !isOurs(x)) } : g).filter(g => !(g && Array.isArray(g.hooks) && !g.hooks.length));
+
+// A settings file as an object, or an error naming it (a comment, a BOM, a list), before anything is written.
+function readJsonFile(file) {
+  if (!fs.existsSync(file)) return { raw: '', obj: {} };
+  const raw = fs.readFileSync(file, 'utf8');
+  let obj;
+  try { obj = raw.trim() ? JSON.parse(raw) : {}; } catch (e) { throw new Error(`${file} is not plain JSON (${e.message}): fix it or move it aside, then run setup again`); }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`${file} does not hold a JSON object: fix it or move it aside, then run setup again`);
+  return { raw, obj };
+}
+// file.bak: the file as it was, with its mode (settings can hold keys; a new file got the umask's 664). Once ours are
+// in the file the .bak there is kept: written again, a second setup or an uninstall put our own edit in the user's copy.
+function backup(file, raw) { if (raw && !(raw.includes('trace-canvas') && fs.existsSync(file + '.bak'))) fs.copyFileSync(file, file + '.bak'); }
 
 export function install(file, command, events = hookConfig(command)) {
-  let settings = {};
-  if (fs.existsSync(file)) {
-    const raw = fs.readFileSync(file, 'utf8');
-    settings = raw.trim() ? JSON.parse(raw) : {};
-    fs.writeFileSync(file + '.bak', raw);
-  }
+  const { raw, obj: settings } = readJsonFile(file);
+  backup(file, raw);
   settings.hooks = settings.hooks || {};
   for (const [ev, groups] of Object.entries(events)) {
-    const kept = (settings.hooks[ev] || []).filter(g => !isOurs(g));
+    const kept = withoutOurs(settings.hooks[ev]);
     settings.hooks[ev] = [...kept, ...groups];
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -99,13 +111,8 @@ export function install(file, command, events = hookConfig(command)) {
 // MCP tools that only add records or read, so asking each time adds nothing. Merging and importing still ask.
 export const SAFE_TOOLS = ['trace_capture_session', 'trace_list_sessions', 'trace_list_threads', 'trace_read_thread', 'trace_log', 'trace_quest', 'trace_open', 'trace_precedents', 'trace_live', 'trace_bind', 'trace_tasks', 'trace_task_done', 'trace_fork', 'trace_where'].map(t => `mcp__trace-canvas__${t}`);
 
-function readSettings(file) {
-  if (!fs.existsSync(file)) return {};
-  const raw = fs.readFileSync(file, 'utf8');
-  return raw.trim() ? JSON.parse(raw) : {};
-}
 export function allowSafeTools(file) {
-  const s = readSettings(file);
+  const s = readJsonFile(file).obj;
   s.permissions = s.permissions || {};
   s.permissions.allow = [...new Set([...(s.permissions.allow || []), ...SAFE_TOOLS])];
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -125,7 +132,7 @@ export function installMcp({ user, project }, cli) {
   }
   const file = path.join(path.resolve(project || process.cwd()), '.mcp.json');
   let cfg = {};
-  if (fs.existsSync(file)) { const raw = fs.readFileSync(file, 'utf8'); cfg = raw.trim() ? JSON.parse(raw) : {}; fs.writeFileSync(file + '.bak', raw); }
+  if (fs.existsSync(file)) { const r = readJsonFile(file); cfg = r.obj; backup(file, r.raw); }
   cfg.mcpServers = { ...(cfg.mcpServers || {}), 'trace-canvas': { command: NODE, args: [cli, 'mcp'] } };
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
   return { ok: true, where: file };
@@ -139,7 +146,8 @@ export function installAgentMcp(agent, cli, home = os.homedir()) {
     catch (e) { return { ok: false, hint: `codex mcp add trace-canvas --env TRACE_CANVAS_AGENT=codex -- "${NODE}" "${cli}" mcp` }; }
   }
   const file = agent === 'agy' ? path.join(home, '.gemini', 'config', 'mcp_config.json') : agentFiles(home).gemini;
-  const s = fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const { raw, obj: s } = readJsonFile(file);
+  backup(file, raw);
   s.mcpServers = { ...(s.mcpServers || {}), 'trace-canvas': { command: NODE, args: [cli, 'mcp'], env: { TRACE_CANVAS_AGENT: agent } } };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n');
@@ -152,17 +160,19 @@ export function codexWritable(file, dir) {
   const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const entry = JSON.stringify(dir); // a TOML basic string too
   if (raw.includes(entry)) return false;
+  // Written as an inline table or dotted keys, a second [sandbox_workspace_write] table would make the file invalid TOML.
+  if (/^[ \t]*"?sandbox_workspace_write"?[ \t]*[.=]/m.test(raw)) return `add ${entry} to sandbox_workspace_write.writable_roots in ${file} yourself, so its hooks can record`;
   let t;
-  const head = /^\[sandbox_workspace_write\][^\n]*(\n|$)/m.exec(raw);
+  const head = /^[ \t]*\[[ \t]*"?sandbox_workspace_write"?[ \t]*\][^\n]*(\n|$)/m.exec(raw);
   if (!head) t = `${raw.replace(/\n*$/, raw ? '\n\n' : '')}[sandbox_workspace_write]\nwritable_roots = [${entry}]\n`;
   else {
     const start = head.index + head[0].length;
-    const end = (/^\[/m.exec(raw.slice(start)) || { index: raw.length - start }).index + start;
+    const end = (/^[ \t]*\[/m.exec(raw.slice(start)) || { index: raw.length - start }).index + start;
     const section = raw.slice(start, end);
     const roots = /^(writable_roots\s*=\s*\[)/m;
     t = raw.slice(0, start) + (roots.test(section) ? section.replace(roots, `$1${entry}, `) : `writable_roots = [${entry}]\n${section}`) + raw.slice(end);
   }
-  if (raw) fs.writeFileSync(file + '.bak', raw);
+  backup(file, raw);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, t);
   return true;
@@ -192,7 +202,10 @@ export function linkCommand(cli, env = process.env, homeDir = os.homedir(), node
     try { fs.accessSync(dir, fs.constants.W_OK); } catch { continue; }
     const dest = path.join(dir, 'trace-canvas');
     let st = null; try { st = fs.lstatSync(dest); } catch {} // not there yet
-    if (st && !st.isSymbolicLink() && !fs.readFileSync(dest, 'utf8').includes(CMD_MARK)) continue; // not ours: leave it
+    // not ours: leave it (a link is ours when it leads to a trace-canvas.mjs, as setup made them before; a folder never)
+    let target = ''; try { target = fs.realpathSync(dest); } catch {} // a broken link: not ours to judge, so left too
+    const ours = !st || (st.isSymbolicLink() ? /trace-canvas\.mjs$/.test(target) : st.isFile() && fs.readFileSync(dest, 'utf8').includes(CMD_MARK));
+    if (!ours) continue;
     if (st) fs.unlinkSync(dest);
     fs.writeFileSync(dest, `#!/bin/sh\n${CMD_MARK}\nexec "${node}" "${cli}" "$@"\n`, { mode: 0o755 });
     return { ok: true, where: dest };
@@ -218,12 +231,11 @@ export function installSkill({ user, project }, skillDir, agent = 'claude') {
 
 export function uninstall(file) {
   if (!fs.existsSync(file)) return false;
-  const raw = fs.readFileSync(file, 'utf8');
-  const settings = raw.trim() ? JSON.parse(raw) : {};
+  const { raw, obj: settings } = readJsonFile(file);
   if (!settings.hooks) return false;
-  fs.writeFileSync(file + '.bak', raw);
+  backup(file, raw);
   for (const ev of Object.keys(settings.hooks)) {
-    settings.hooks[ev] = (settings.hooks[ev] || []).filter(g => !isOurs(g));
+    settings.hooks[ev] = withoutOurs(settings.hooks[ev]);
     if (!settings.hooks[ev].length) delete settings.hooks[ev];
   }
   if (!Object.keys(settings.hooks).length) delete settings.hooks;

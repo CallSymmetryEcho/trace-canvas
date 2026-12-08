@@ -192,3 +192,33 @@ test('opening a terminal reports why it did not open, instead of saying an agent
   assert.match(await openTerminal('claude hi', env('denied')), /Automation/);
   assert.equal(await openTerminal('claude hi', env('ok')), null);
 });
+
+test('setup keeps the user\'s own hooks and the first .bak, with the file\'s mode; odd files are named, not overwritten', async t => {
+  const { uninstall, codexWritable } = await import('../src/install.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-bak-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const f = path.join(dir, 'settings.json'), cmd = hookCommand('/x/bin/trace-canvas.mjs');
+  const original = JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'mine.sh' }, { type: 'command', command: cmd }] }] }, env: { KEY: 's' } });
+  fs.writeFileSync(f, original, { mode: 0o600 }); fs.chmodSync(f, 0o600);
+  install(f, cmd); install(f, cmd);
+  const pre = JSON.parse(fs.readFileSync(f, 'utf8')).hooks.PreToolUse;
+  assert.deepEqual(pre.find(g => g.matcher === 'Bash').hooks.map(h => h.command), ['mine.sh']);
+  assert.equal(fs.readFileSync(f + '.bak', 'utf8'), original); // not our first edit
+  assert.equal(fs.statSync(f + '.bak').mode & 0o777, 0o600);
+  uninstall(f);
+  assert.equal(fs.readFileSync(f + '.bak', 'utf8'), original);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')).hooks, { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'mine.sh' }] }] });
+  for (const odd of ['{ // a comment\n}', '[]']) { fs.writeFileSync(f, odd); assert.throws(() => install(f, cmd), new RegExp(f.replace(/[.\\/]/g, '\\$&'))); assert.equal(fs.readFileSync(f, 'utf8'), odd); }
+  // TOML: a header written with spaces is the same table; an inline table is left for the person
+  const toml = path.join(dir, 'config.toml');
+  fs.writeFileSync(toml, 'model = "x"\n[ sandbox_workspace_write ]\nnetwork_access = true\n');
+  assert.equal(codexWritable(toml, '/d'), true);
+  assert.equal(fs.readFileSync(toml, 'utf8').match(/sandbox_workspace_write/g).length, 1);
+  fs.writeFileSync(toml, 'sandbox_workspace_write = { network_access = true }\n');
+  assert.match(codexWritable(toml, '/d'), /yourself/);
+  assert.equal(fs.readFileSync(toml, 'utf8'), 'sandbox_workspace_write = { network_access = true }\n');
+  // the command: another tool's link and a folder named trace-canvas are left alone
+  const bin = path.join(dir, 'bin'), other = path.join(dir, 'other-tool'); fs.mkdirSync(bin); fs.writeFileSync(other, '#!/bin/sh\n');
+  fs.symlinkSync(other, path.join(bin, 'trace-canvas'));
+  assert.ok(!linkCommand('/x/cli.mjs', { PATH: bin }, dir).ok);
+  assert.equal(fs.readlinkSync(path.join(bin, 'trace-canvas')), other);
+});

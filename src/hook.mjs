@@ -419,7 +419,7 @@ export function sessionThread(d, s, env = process.env) {
 // while the system's works.
 export function python3(args, opts) {
   let err;
-  for (const exe of ['python3', '/usr/bin/python3']) { try { return execFileSync(exe, args, opts); } catch (e) { err = e; if (e.code === 'ETIMEDOUT' || e.signal) break; } } // slow, not broken: a second wait doubled it
+  for (const exe of ['python3', '/usr/bin/python3']) { try { return execFileSync(exe, args, opts); } catch (e) { err = e; if (e.code === 'ETIMEDOUT') break; } } // slow, not broken: a second wait doubled it
   throw err;
 }
 function whereRows(cfg) {

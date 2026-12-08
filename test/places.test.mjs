@@ -96,3 +96,13 @@ test('moved twice, a file opens from the second place; the moved place wins over
   assert.equal(findCopy(readData(s.env), file, 'here', s.env).file, path.join(disk2, 'out', 'report.md'));
   assert.throws(() => mutate(d => addPlace(d, { thread: s.tid, root: os.homedir(), role: 'moved', dir: disk2 }), s.env), /not one project's folder/);
 });
+
+test('moves back and forth, noted twice each, stay a short list; moved back, a backup opens again', async () => {
+  const { candidates, findCopy } = await import('../src/places.mjs');
+  const s = sandbox(), file = path.join(s.proj, 'out', 'report.md');
+  mutate(d => { for (let i = 0; i < 3; i++) for (const [root, dir] of [[s.proj, s.nas], [s.nas, s.proj]]) addPlace(d, { thread: s.tid, root, machine: 'here', role: 'moved', dir, on: 'here' }); }, s.env);
+  assert.ok(candidates(readData(s.env), file, 'here', s.env).length <= 2);
+  mutate(d => addPlace(d, { thread: s.tid, root: s.proj, machine: 'here', role: 'backup', dir: s.bak, on: 'here' }), s.env);
+  fs.writeFileSync(path.join(s.bak, 'out', 'report.md'), '# backup');
+  assert.equal(findCopy(readData(s.env), file, 'here', s.env).role, 'backup'); // the project is back at proj, its file gone
+});

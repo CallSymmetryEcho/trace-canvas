@@ -8,7 +8,7 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
@@ -99,8 +99,11 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   // A newer version on this clone's remote, looked up at start and twice a day; the page offers it under More.
   const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), CLI = path.join(ROOT, 'bin', 'trace-canvas.mjs');
   let update = null;
-  // Never asks: a lapsed credential prompted on the terminal the server runs in, again every 12 hours.
-  const checkUpdate = () => execFile('git', ['-C', ROOT, 'fetch', '-q'], { timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes' } }, err => {
+  // Never asks: a lapsed credential prompted on the terminal the server runs in, again every 12 hours. ssh gets BatchMode
+  // only when the user set no ssh of their own (GIT_SSH_COMMAND would replace a core.sshCommand with its key).
+  const ownSsh = process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || (() => { try { return execFileSync('git', ['-C', ROOT, 'config', 'core.sshCommand'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } })();
+  const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(ownSsh ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }) };
+  const checkUpdate = () => execFile('git', ['-C', ROOT, 'fetch', '-q'], { timeout: 30000, env: gitEnv }, err => {
     if (!err) execFile('git', ['-C', ROOT, 'rev-list', '--count', 'HEAD..@{u}'], (e, out) => { const n = Number(out) || 0; if (n !== ((update && update.behind) || 0)) { update = n ? { behind: n } : null; broadcast(); } });
   });
   checkUpdate();

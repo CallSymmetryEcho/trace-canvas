@@ -44,12 +44,22 @@ export function reachable(dir, timeout = 2500) {
  * Where else on this machine the file `abs` (a full path, as machine `machine` names it) may be: one candidate per
  * place whose project holds it. [{ file, role, path, rec }].
  */
-export function candidates(d, abs, machine, env = process.env, depth = 0) {
-  const me = readConfig(env).machine || '', p = home(abs);
-  const out = placesOf(d).filter(pl => (!pl.on || !me || pl.on === me) && (!pl.machine || !machine || pl.machine === machine) && under(p, home(pl.root)))
+export function candidates(d, abs, machine, env = process.env) {
+  const me = readConfig(env).machine || '', places = placesOf(d), out = [], seen = new Set([home(abs)]);
+  const at = (p, m) => places.filter(pl => (!pl.on || !me || pl.on === me) && (!pl.machine || !m || pl.machine === m) && under(p, home(pl.root)))
     .map(pl => ({ file: path.join(home(pl.path), path.relative(home(pl.root), p)), role: pl.role, path: pl.path, rec: pl.rec }));
-  // Moved twice (proj → nas → disk2): the second move was noted from where the first one put it, so follow it from there.
-  if (depth < 8) for (const c of out.filter(c => c.role === 'moved')) out.push(...candidates(d, c.file, machine, env, depth + 1));
+  // Moved twice (proj → nas → disk2): the second move was noted from where the first put it (a path here), so it is
+  // followed from there; each file once (a move back and forth, noted twice, grew the list exponentially).
+  // `back`: a move led back to the file's own path, the project is where it was: the moves before it no longer count.
+  for (let todo = [[home(abs), machine]]; todo.length;) {
+    const [p, m] = todo.shift();
+    for (const c of at(p, m)) {
+      if (c.role === 'moved' && c.file === home(abs)) { out.back = true; continue; }
+      if (seen.has(c.file + '\0' + c.role)) continue;
+      seen.add(c.file + '\0' + c.role); out.push(c);
+      if (c.role === 'moved') todo.push([c.file, me]);
+    }
+  }
   return out;
 }
 
@@ -58,12 +68,13 @@ export function candidates(d, abs, machine, env = process.env, depth = 0) {
 // asleep) there is no answer: a backup restored then put an old copy at the old path, read from then on instead.
 export function findCopy(d, abs, machine, env = process.env, out = []) {
   let backup = null, movedOut = false;
-  for (const c of candidates(d, abs, machine, env)) {
+  const cs = candidates(d, abs, machine, env);
+  for (const c of cs) {
     const ok = reachable(home(c.path));
     if (ok === null) { if (!out.includes(c.path)) out.push(c.path); if (c.role === 'moved') movedOut = true; continue; }
     if (ok && fs.existsSync(c.file)) { if (c.role === 'moved') return c; backup = backup || c; }
   }
-  return movedOut ? null : backup;
+  return movedOut && !cs.back ? null : backup;
 }
 
 /** A line's project folder as its records name it: the folder the line keeps, else where its sessions here worked. */
@@ -80,8 +91,8 @@ export function projectRoot(d, th, env = process.env) {
 export function addPlace(d, { thread, root, machine = '', role, dir, on = '', agent = '', lang = 'en' }) {
   if (!ROLES.includes(role)) throw new Error(`A place is one of: ${ROLES.join(', ')}`);
   if (!root || !path.isAbsolute(home(root))) throw new Error('Which project? Give its folder as a full path (--project)');
-  // The home folder (a line's sessions started there) or / would map every file on the machine into the new place.
-  if (['/', os.homedir()].includes(path.resolve(home(root)))) throw new Error(`${root} is not one project's folder: give it with --project`);
+  // A move of the home folder (a line's sessions started there) or / would send every file on the machine to the new place.
+  if (role === 'moved' && ['/', os.homedir()].includes(path.resolve(home(root)))) throw new Error(`${root} is not one project's folder: give it with --project`);
   if (!dir || !path.isAbsolute(home(dir))) throw new Error(`Give the ${role === 'moved' ? 'new' : 'backup'} folder as a full path`);
   const name = path.basename(root), zh = lang === 'zh';
   const title = role === 'moved'

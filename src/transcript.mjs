@@ -75,13 +75,14 @@ export function currentSessionId({ sessionId, projectDir, env = process.env, now
 export function findTranscript({ sessionId, projectDir, transcriptPath }, env = process.env) {
   if (transcriptPath) return fs.existsSync(transcriptPath) ? transcriptPath : null;
   if (sessionId) {
-    if (/[\\/]/.test(sessionId) || sessionId.startsWith('.')) return null; // an id, never a path out of the projects folder
+    if (/[\\/]/.test(sessionId) || String(sessionId).startsWith('.')) return null; // an id, never a path out of the projects folder
     const local = projectDir ? findTranscripts(projectDir, env).find(f => f.sessionId === sessionId) : null;
     if (local) return local.path;
     const root = projectsRoot(env);
     let dirs = [];
     try { dirs = fs.readdirSync(root); } catch {} // no such folder: no sessions there
-    for (const d of dirs) { const p = path.join(root, d, sessionId + '.jsonl'); if (fs.existsSync(p)) return p; }
+    const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } }; // a folder named <id>.jsonl is not it
+    for (const d of dirs) { const p = path.join(root, d, sessionId + '.jsonl'); if (isFile(p)) return p; }
     return null;
   }
   const newest = projectDir ? findTranscripts(projectDir, env)[0] : null;

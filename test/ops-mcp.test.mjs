@@ -494,4 +494,6 @@ test('one bad transcript is one session less: a broken link, a folder, odd text 
   assert.equal(parseTranscript(path.join(dir, 'good.jsonl')).turns[0].tokens, 15);
   assert.equal(sessionTokens(path.join(dir, 'good.jsonl')).main.fresh, 0); // '100' and -1000 count as 0
   assert.equal(findTranscript({ sessionId: '../../evil' }, env), null);
+  assert.equal(findTranscript({ sessionId: 'folder' }, env), null); // by id too, a folder is not a transcript
+  assert.equal(findTranscript({ sessionId: 12345 }, env), null); // not a string: looked up, not a TypeError
 });

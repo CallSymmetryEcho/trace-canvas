@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COLS, addCommit, dataFile, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
+import { COLS, addCommit, dataFile, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -74,17 +74,20 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   };
   // Research runs end on their own: their cards catch up every 10 s, whether or not a page is open.
   const activeCards = d => Object.values(d.commits).filter(c => c.research && (c.research.runs || []).some(r => r.status === 'submitted' || r.status === 'running')).map(c => c.id);
+  // The page's own requests report a data file that cannot be read (500); these background reads only skip it, so the
+  // server stays up to say so instead of exiting.
+  const peek = () => { try { return readData(); } catch { return emptyData(); } };
   setInterval(() => {
-    const ids = activeCards(readData());
+    const ids = activeCards(peek());
     if (ids.length && mutate(d => ids.map(id => refreshCard(d, id)).some(Boolean) || false)) broadcast('change');
   }, 10e3).unref();
   // An Autopilot switch that changed here (asked, taken up by a session, stopped, ended by its summary) goes to the
   // other machines at once, not with the next 2-minute sync, so their pages show it too.
-  let apSig = autopilotSig(readData());
+  let apSig = autopilotSig(peek());
   fs.watchFile(dataFile(), { interval: 400 }, (cur, prev) => {
     if (cur.mtimeMs === prev.mtimeMs) return;
     broadcast();
-    const sig = autopilotSig(readData());
+    const sig = autopilotSig(peek());
     if (sig !== apSig) { apSig = sig; syncSoon(CLI, process.env, { now: true }); }
   });
   fs.mkdirSync(liveDir(), { recursive: true });

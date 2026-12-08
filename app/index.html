@@ -2309,6 +2309,8 @@ async function loadServer() {
   try {
     const r = await fetch('/api/data', { cache: 'no-store' });
     const data = await r.json();
+    // The server could not read the data file: say why, keep what is shown, and do not take the empty answer as the canvas.
+    if (!r.ok) { toast(data.error || r.statusText); throw new Error(data.error); }
     if (seq < shownSeq) return; // a later refresh already answered; this one is older
     shownSeq = seq;
     for (const col of COLS) applyRows(col, data[col] || [], seq);

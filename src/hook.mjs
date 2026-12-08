@@ -270,7 +270,8 @@ export function handleHook(input, env = process.env) {
       if (person && Object.values(d.threads).some(t => t.autopilot && t.autopilot.session === sid)) { state.apTurn = Date.now(); state.apNudged = 0; }
       // The person speaking to a session Autopilot was turned off in lets it work again (autopilotGate).
       if (person) for (const t of Object.values(d.threads)) if (t.apStopped && t.apStopped.session === sid) { delete t.apStopped; changed = true; }
-      state.turnPrompt = !isCommand && prompt && !handoff && !notTask(prompt) ? prompt : '';
+      // Kept for the turn's end (Q&A notes, the record's title and body): a pasted 5 MB log need not ride in this state file, read and written on every event.
+      state.turnPrompt = !isCommand && prompt && !handoff && !notTask(prompt) ? prompt.slice(0, 20000) : '';
       const log = !isCommand && prompt && !handoff && !notTask(prompt) && (cfg.prompts === 'all' || (cfg.prompts === 'first' && !s.prompted) || (cfg.prompts === 'long' && prompt.length >= 60));
       if (log) {
         const t = thread(prompt);

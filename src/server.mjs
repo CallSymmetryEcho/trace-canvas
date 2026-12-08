@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COLS, addCommit, dataFile, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
+import { COLS, addCommit, badField, dataFile, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -62,12 +62,6 @@ function readBody(req, limit = 4 << 20) {
   });
 }
 
-// The fields every reader of a record or line takes as they are (a list, text, a time): one of the wrong type, written
-// from the page or the phone, made every file reader answer 500 (links "abc": .some is not a function).
-const FIELD = { links: Array.isArray, files: Array.isArray, parents: Array.isArray, aliases: Array.isArray,
-  ts: v => typeof v === 'number' && isFinite(v), title: v => typeof v === 'string', body: v => typeof v === 'string', name: v => typeof v === 'string',
-  thread: v => typeof v === 'string', group: v => typeof v === 'string', parent: v => typeof v === 'string' };
-const badField = doc => Object.keys(FIELD).find(k => doc[k] != null && !FIELD[k](doc[k]));
 export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   fs.mkdirSync(home(), { recursive: true });
   const ai = claudeAvailable();

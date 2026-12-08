@@ -393,6 +393,14 @@ test('an imported record whose time is not a number gets one, so reading its lin
   assert.doesNotThrow(() => listThreads(d, { query: 'z' }));
 });
 
+test('an imported file with a field of the wrong type (group 7, links "abc") is refused whole, naming it: it left the page empty', async () => {
+  const { importText } = await import('../src/store.mjs');
+  const d = emptyData();
+  assert.throws(() => mergeDataset(d, { threads: [{ id: 'a', name: 'A', group: 7 }], commits: [], edges: [] }), /threads a: group has the wrong type/);
+  assert.throws(() => importText(d, JSON.stringify({ threads: [], commits: [{ id: 'c', thread: 'inbox', title: 'C', ts: 1, links: 'abc' }] })), /commits c: links/);
+  assert.deepEqual([Object.keys(d.threads), Object.keys(d.commits)], [[], []]);
+});
+
 test('mcp refuses text given as an object (it made a line named [object Object]) and takes one text as a list of one', async () => {
   const { spawnSync } = await import('node:child_process');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-types-'));

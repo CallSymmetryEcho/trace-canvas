@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 // Operations shared by the MCP server and the command line:
 // putting a session on the canvas, merging threads, and merging data sets.
-import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, createThread, findThreadByName, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
+import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, findThreadByName, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
@@ -660,6 +660,7 @@ export function unmergeThread(d, ref) {
  * the same name are treated as one line.
  */
 export function mergeDataset(d, incoming) {
+  checkImport(incoming);
   const src = { threads: [], commits: [], edges: [] };
   for (const col of COLS) {
     const v = incoming && incoming[col];

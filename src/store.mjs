@@ -20,6 +20,15 @@ const configFile = env => path.join(home(env), 'config.json');
 
 // One line of a JSON-lines file as an entry: null for a cut line and for JSON that is not an object (null, a number),
 // which every reader skips; read as an entry, such a line threw and ended the whole read.
+// The fields every reader of a record or line takes as they are (a list, text, a time): one of the wrong type, from the
+// page, the phone or an imported file, made every file reader answer 500 (links "abc") or left the page empty (group 7).
+const FIELD = { links: Array.isArray, files: Array.isArray, parents: Array.isArray, aliases: Array.isArray,
+  ts: v => typeof v === 'number' && isFinite(v), title: v => typeof v === 'string', body: v => typeof v === 'string', name: v => typeof v === 'string',
+  thread: v => typeof v === 'string', group: v => typeof v === 'string', parent: v => typeof v === 'string' };
+export const badField = doc => Object.keys(FIELD).find(k => doc[k] != null && !FIELD[k](doc[k]));
+// An imported file's time may be text ("2026-12-08") and its title anything: both are read into shape on the way in.
+const badImport = (col, doc) => { const bad = doc && typeof doc === 'object' && badField({ ...doc, ts: null, title: null }); if (bad) throw new Error(`${col} ${doc.id}: ${bad} has the wrong type, so nothing was imported`); };
+export const checkImport = data => { for (const col of COLS) { const v = data && data[col]; for (const doc of Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []) badImport(col, doc); } };
 export const jsonLine = l => { try { const j = JSON.parse(l); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
 export const uid = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 // Stable ids: the same session captured twice, or the same repository's line on two machines, gets one id.
@@ -331,6 +340,7 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
   const validId = id => typeof id === 'string' && /^[\w\-.~:@+]{1,180}$/.test(id);
   if (data && !Array.isArray(data) && typeof data === 'object' && (Array.isArray(data.threads) || Array.isArray(data.commits))) {
     let n = 0;
+    checkImport(data);
     for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = col === 'commits' ? { ...doc, ts: parseTs(doc.ts), title: String(doc.title ?? '') } : { ...doc }; n++; }
     return n;
   }

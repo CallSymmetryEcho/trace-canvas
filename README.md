@@ -388,6 +388,7 @@ Records
 
 Goals and to-dos
   trace-canvas tasks [--thread T] [--all]          Each thread's goal and open to-dos
+  trace-canvas find <words> [--json]               Where something came up: the closest lines, archived too, with their closest records
   trace-canvas done <to-do> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title
 

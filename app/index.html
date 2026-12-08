@@ -1907,13 +1907,17 @@ function parseQ(v) {
   // "#pre" that begins no scope's name is a line's name, as "#" is in the capture box.
   return m[2] === undefined && Object.keys(SCOPES).some(k => [k, t('sc_' + k).toLowerCase(), ...SCOPES[k]].some(n => n.startsWith(pick))) ? { q: '', scope: '', pick } : { q: [m[1], m[2] || ''].join(' ').trim(), scope: 'thread' };
 }
-const hasQ = vs => vs.some(v => v && String(v).toLowerCase().includes(S.q.toLowerCase()));
+// Words apart by a space are each looked for ("Autopilot 手机"): all of them must be there, in any order and any field.
+const hasQ = vs => { const s = vs.filter(Boolean).join('\n').toLowerCase(); return S.q.toLowerCase().split(/\s+/).every(w => s.includes(w)); };
 const REC_FIELDS = { title: c => [c.title], body: c => [c.body], kind: c => [c.kind, kindLabel(c.kind)], links: c => c.links || [] };
-const recHit = c => !!S.q && (S.qScope ? !!REC_FIELDS[S.qScope] && hasQ(REC_FIELDS[S.qScope](c)) : hasQ([c.starred ? '★' : '', c.title, c.body, c.agent, ...(c.links || [])]));
-const lineHit = th => !!S.q && !!th && (!S.qScope || S.qScope === 'thread') && hasQ([th.name, th.group, th.note, ...(th.aliases || [])]);
+const recVals = c => [c.starred ? '★' : '', c.title, c.body, c.agent, ...(c.links || [])], lineVals = th => [th.name, th.group, th.note, ...(th.aliases || [])];
+const recHit = c => !!S.q && (S.qScope ? !!REC_FIELDS[S.qScope] && hasQ(REC_FIELDS[S.qScope](c)) : hasQ(recVals(c)));
+const lineHit = th => !!S.q && !!th && (!S.qScope || S.qScope === 'thread') && hasQ(lineVals(th));
 function matches(c) {
   if (S.kinds.size && !S.kinds.has(c.kind)) return false;
-  return !S.q || recHit(c) || lineHit(S.threads.get(tidOf(c)));
+  const th = S.threads.get(tidOf(c));
+  // "DURIP 待办": one word in the line's name, the other in the record.
+  return !S.q || recHit(c) || lineHit(th) || (!S.qScope && !!th && hasQ([...recVals(c), ...lineVals(th)]));
 }
 function hasExamples() { return COLS.some(col => [...S[col].values()].some(d => d.example)); }
 function threadByName(name) {

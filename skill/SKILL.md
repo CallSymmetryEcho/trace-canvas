@@ -57,6 +57,11 @@ When the user wants a forked line to stand on its own (no longer drawn as a bran
 
 When the user refers to earlier work ("we did this before", "what did we decide about X"), or you need what a finished line found, search before reading: call `trace_list_threads` with `query` (a few words; it matches by words and covers archived lines). Each thread it returns carries `hits`, its closest records. Read those with `trace_read_thread` (`ids`), and read the whole line only if they show it is the one you need. For how a like case was decided or judged, use `trace_precedents`.
 
+Two things that look like a search and are not one:
+
+- A line's to-dos ("what is open on the DURIP line"): `trace_tasks` with `thread` set to the line's name or id. A name you only half remember: find the line first with `trace_list_threads` and a word of its name as `query`.
+- Without the canvas tools (a script, a shell): `trace-canvas find <words>` gives the same lines and records, `--json` for the same data; `trace-canvas tasks --thread <name>` lists a line's to-dos.
+
 ## merge: combine sessions or threads
 
 1. Call `trace_list_threads` and identify the threads the user means. If it is unclear, show the candidates and ask.

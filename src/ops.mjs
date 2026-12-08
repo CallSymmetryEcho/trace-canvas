@@ -699,9 +699,15 @@ export const keyRecords = cs => cs.filter(c => c.starred || (c.kind === 'note' &
   .sort((a, b) => !!b.starred - !!a.starred || b.ts - a.ts).slice(0, 5);
 export function listThreads(d, { query, includeDone = true, limit = 8 } = {}) {
   // A query matches by words (for Chinese, character pairs: precedents' terms), so "where did this come up" finds a
-  // record that says it in other words; a record scores the query's words it holds, the ones in its title twice.
-  const q = norm(query), qt = q ? terms(q) : new Set(), has = (s, t = terms(s)) => { let n = 0; for (const w of qt) if (t.has(w)) n++; return n; };
-  const score = c => has(`${c.title} ${c.body || ''}`) + has(c.title);
+  // record that says it in other words. Each word weighs by how rare it is on the canvas ("DURIP" in 48 records
+  // against "待办" in 1,100), so the words a question is asked with do not outvote the one that names the thing;
+  // a record scores the weight of the query's words it holds, the ones in its title twice.
+  const q = norm(query), qt = q ? [...terms(q)] : [], all = Object.values(d.commits);
+  const tOf = new Map(), df = new Map();
+  if (q) for (const c of all) { const t = terms(`${c.title} ${c.body || ''}`); tOf.set(c, t); for (const w of qt) if (t.has(w)) df.set(w, (df.get(w) || 0) + 1); }
+  const w8 = w => { const n = df.get(w) || 0; return Math.log(1 + (all.length - n + 0.5) / (n + 0.5)); };
+  const has = t => { let n = 0; for (const w of qt) if (t.has(w)) n += w8(w); return n; };
+  const score = c => { const s = has(tOf.get(c)); return s ? s + has(terms(c.title)) : 0; }; // a title's words are read only for a record that holds any
   const by = {};
   for (const c of Object.values(d.commits)) (by[threadIdOf(d, c)] ||= []).push(c);
   const rows = [{ id: INBOX, name: 'Inbox', status: 'active' }, ...Object.values(d.threads).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))]
@@ -711,7 +717,8 @@ export function listThreads(d, { query, includeDone = true, limit = 8 } = {}) {
       const hits = q ? cs.map(c => ({ c, s: score(c) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s || b.c.ts - a.c.ts) : [];
       const best = hits.length ? hits[0].s : 0;
       return {
-        ...(q ? { _s: best + (norm(t.name).includes(q) ? 2 * qt.size + 1 : has(t.name)) } : {}),
+        // The line's own name (and its earlier names) counts twice: "the DURIP line's to-dos" is about that line.
+        ...(q ? { _s: best + 2 * has(terms(`${t.name} ${(t.aliases || []).join(' ')}`)) + (norm(t.name).includes(q) ? 1 : 0) } : {}),
         id: t.id, name: t.name, ...(t.group ? { group: t.group } : {}), status: t.status || 'active', records: cs.length,
         lastUpdate: cs.length ? new Date(cs[cs.length - 1].ts).toISOString() : null,
         ...(cs.some(c => c.session) ? { sessions: new Set(cs.map(c => c.session).filter(Boolean)).size } : {}),
@@ -725,7 +732,7 @@ export function listThreads(d, { query, includeDone = true, limit = 8 } = {}) {
         latest: cs.length ? cs[cs.length - 1].title.slice(0, 80) : '',
       };
     });
-  // ponytail: the closest `limit` lines, scored record by record on every search; an index if a canvas outgrows it (6,000 records: ~0.2 s).
+  // ponytail: the closest `limit` lines, every record's words read again on every search; keep them between searches if a canvas outgrows it (see CHANGELOG for the measured times).
   return q ? rows.filter(r => r._s > 0).sort((a, b) => b._s - a._s).slice(0, limit).map(({ _s, ...r }) => r) : rows;
 }
 

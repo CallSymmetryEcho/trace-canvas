@@ -419,6 +419,7 @@ node bin/trace-canvas.mjs log "文献对比表完成" \
 
 目标和待办
   trace-canvas tasks [--thread 线程] [--all]       每条线的目标和未完成的待办
+  trace-canvas find <词> [--json]                  哪里提到过：最接近的几条线（含归档线）和每条线最接近的记录
   trace-canvas done <待办> [--thread 线程] [--agent 来源] [--undo]
                                                    按 id 或标题勾选待办
 

@@ -90,6 +90,8 @@ Records
 
 Goals and to-dos
   trace-canvas tasks [--thread T] [--all]          Each thread's goal and open to-dos (--all: finished too)
+  trace-canvas find <words> [--json]               Where something came up: the closest lines (archived too), each with
+                                                   its closest records
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title (--undo reopens it)
   trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy
@@ -451,6 +453,21 @@ async function main() {
       if (!ref) { console.error('Usage: trace-canvas done <task id or title> [--thread T] [--agent A] [--undo]'); process.exit(1); }
       const c = mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human' }));
       console.log(`${undo ? 'Reopened' : 'Ticked'} "${c.title}"`);
+      break;
+    }
+    case 'find': {
+      // trace-canvas find <words>: where something came up, on archived lines too; what trace_list_threads gives an
+      // agent for a query (the same function), for a person or a script at a shell.
+      const { listThreads } = await import('../src/ops.mjs');
+      const q = argv.join(' ').trim();
+      if (!q) { console.error('Usage: trace-canvas find <words>'); process.exitCode = 1; break; }
+      const rows = listThreads(readData(), { query: q });
+      if (flag('json', false)) { console.log(JSON.stringify(rows)); break; }
+      if (!rows.length) console.log('Nothing found.');
+      for (const r of rows) {
+        console.log(`${r.name}${r.group ? `  [${r.group}]` : ''}${r.archived ? '  (archived)' : ''}  ${r.matches} of ${r.records}  [${r.id}]`);
+        for (const h of r.hits) console.log(`  ${h.kind}  ${h.title}  [${h.id}]`);
+      }
       break;
     }
     case 'cases': {

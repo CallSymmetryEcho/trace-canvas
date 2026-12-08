@@ -48,3 +48,14 @@ test('log takes every --link, and none of them ends up in the title', async () =
   const cs = Object.values(JSON.parse(fs.readFileSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'), 'utf8')).commits).map(c => [c.title, c.links]);
   assert.deepEqual(cs, [['t', ['/a', '/b']], ['no links', []]]);
 });
+
+test('find: the closest lines with their closest records, an archived line among them; nothing found says so', () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-find-')), TRACE_CANVAS_DISABLE: '1' };
+  const run = (...a) => execFileSync(process.execPath, [cli, ...a], { encoding: 'utf8', env, timeout: 10000 });
+  run('log', '--thread', 'Visa', '--kind', 'note', 'When2meet 的时间收齐了');
+  run('log', '--thread', 'Taxes', '--kind', 'note', 'Filed the return');
+  const out = run('find', '哪条线有', 'When2meet');
+  assert.match(out, /^Visa {2}1 of 1 {2}\[\w+\]\n {2}note {2}When2meet 的时间收齐了 {2}\[\w+\]\n$/);
+  assert.equal(JSON.parse(run('find', '--json', 'when2meet'))[0].name, 'Visa');
+  assert.match(run('find', 'zebra'), /Nothing found/);
+});

@@ -65,6 +65,11 @@ assert.deepEqual(spot, { git: true, row: true, onScreen: true });
 const after = await ev(`(async () => { document.querySelector('.g-row[data-cid]:not(.is-spot)').click(); await new Promise(r => setTimeout(r, 500));
   const d = await fetch('/api/data').then(r => r.json()); return { spot: !!document.querySelector('.g-row.is-spot'), old: ${gitText}.includes('Kept the plan'), archived: Object.values(d.threads).filter(t => t.archived).length }; })()`);
 assert.deepEqual(after, { spot: false, old: false, archived: 1 });
+// The search box looks for each word apart: in any order, one in the record and one in its line's name; a word that is nowhere finds nothing.
+const lit = q => ev(`(async () => { const b = document.querySelector('#q'); b.value = ${JSON.stringify(q)}; b.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 500));
+  return [...document.querySelectorAll('.g-row[data-cid]:not(.is-dim)')].some(r => r.textContent.includes('Book the train')); })()`);
+assert.deepEqual([await lit('train book'), await lit('train trip'), await lit('train zebra'), await lit('Book the train')], [true, true, false, true]);
+await lit('');
 console.log(JSON.stringify({ ok, bad, down, dl, live, peek }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

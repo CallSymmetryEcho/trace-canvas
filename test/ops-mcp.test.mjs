@@ -362,3 +362,15 @@ test('a query finds where something came up by its words, on an archived line to
   assert.deepEqual(listThreads(d, { query: 'taxes' }).map(r => r.name), ['Taxes']); // a line's name still finds it
   assert.equal(listThreads(d, { query: 'zebra' }).length, 0);
 });
+
+test('in a query, the rare word that names the thing outweighs the common words it is asked with', () => {
+  const d = { threads: {}, commits: {}, sessions: {} };
+  const a = createThread(d, { name: 'DURIP 合作' }), b = createThread(d, { name: '杂事' });
+  addCommit(d, { thread: a.id, kind: 'note', title: '约周四见面' });
+  for (let i = 0; i < 30; i++) addCommit(d, { thread: b.id, kind: 'task', title: `最近的待办 ${i}：整理最近的待办` });
+  addCommit(d, { thread: b.id, kind: 'note', title: 'When2meet 的时间收齐了' });
+  // "最近的待办" is in thirty records of the other line and "DURIP" only in one line's name: that line comes first
+  assert.equal(listThreads(d, { query: 'DURIP 线最近的待办' })[0].name, 'DURIP 合作');
+  // one rare word against four common pairs: the record holding the rare one is the line's closest
+  assert.match(listThreads(d, { query: '最近的待办里哪条有 When2meet' })[0].hits[0].title, /When2meet/);
+});

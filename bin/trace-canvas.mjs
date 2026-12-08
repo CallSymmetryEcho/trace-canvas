@@ -243,7 +243,9 @@ async function main() {
       try {
         if (process.env.TRACE_CANVAS_DISABLE !== '1' && raw.trim()) {
           const { autopilotStop, autopilotGate, handedStop } = await import('../src/hook.mjs'), p = agent === 'agy' ? normalize(agent, JSON.parse(raw)) : JSON.parse(raw);
-          const stop = (event === 'Stop' || event === 'AfterAgent') && !p.agent_id && (autopilotStop(p) || handedStop(p)); // not an agy subagent's Stop: it is not the session's
+          // not an agy subagent's Stop: it is not the session's. Both: with the push alone, what other sessions left for it
+          // ("I am on todo 1, leave it") waited the whole round while it was pushed on to that very to-do.
+          const stop = (event === 'Stop' || event === 'AfterAgent') && !p.agent_id && [autopilotStop(p), handedStop(p)].filter(Boolean).join('\n');
           if (stop) process.stdout.write(JSON.stringify({ decision: agent === 'agy' ? 'continue' : 'block', reason: stop }));
           const gate = agent !== 'claude' && (event === 'PreToolUse' || event === 'BeforeTool') && autopilotGate(p);
           if (gate) process.stdout.write(JSON.stringify(agent === 'gemini' || agent === 'agy' ? { decision: 'deny', reason: gate } : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: gate } }));

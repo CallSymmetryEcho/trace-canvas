@@ -468,3 +468,12 @@ test('an Autopilot round follows its line into a merge, starts with fresh push c
   assert.equal(s.data().threads[D].autopilot.session, 's2-session');
   assert.match(autopilotStop({ session_id: 's2-session' }, s.env), /next: Write post/);
 });
+
+test('a Stop that pushes an Autopilot agent on also hands it what other sessions left for it', () => {
+  const s = sandbox(), env = s.env;
+  const tid = mutate(d => { const th = createThread(d, { name: 'Shared' }); th.autopilot = { at: Date.now(), session: 'sess-auto-1', on: Date.now() }; addCommit(d, { thread: th.id, kind: 'task', title: 'todo 1' }); addCommit(d, { thread: th.id, kind: 'note', title: 'I am on todo 1, leave it', extra: { to: 'sess-auto-1' } }); return th.id; }, env);
+  const out = JSON.parse(execFileSync(process.execPath, [BIN, 'hook'], { input: JSON.stringify({ session_id: 'sess-auto-1', cwd: s.repo, hook_event_name: 'Stop' }), env, encoding: 'utf8' }));
+  assert.equal(out.decision, 'block');
+  assert.match(out.reason, new RegExp(`thread ${tid}.*next: todo 1`));
+  assert.match(out.reason, /I am on todo 1, leave it/);
+});

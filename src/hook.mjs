@@ -535,7 +535,10 @@ export function autopilotStop(input, env = process.env) {
   // The push counters belong to one round (its line and start): kept from an earlier round (another line, lit by a dispatch
   // note), they let the new one stop at its first Stop, its line's done count measured against the old line's.
   const st = st0.apRound === `${th.id}@${ap.on || 0}` ? st0 : { ...st0, apNudged: 0, apDoneAtNudge: 0 }, since = Math.max(ap.on || 0, st.apTurn || 0);
-  const cs = Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === th.id);
+  // The round stays on the line it was lit on (the gate, the person's switch); its to-dos are where that line leads: merged
+  // into another, its to-dos went there, and a round counting the old line's let its agent stop with work left.
+  const line = leadsTo(d, th);
+  const cs = Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === line.id);
   // Stopped to ask. To-dos waiting for review do not hold it: it clears the line, the person reviews them together.
   if (cs.some(c => c.ts > since && AUTOPILOT_END.test(c.title || ''))) return '';
   let reason = '';
@@ -553,9 +556,9 @@ export function autopilotStop(input, env = process.env) {
     if ((!open.length && !evolving) || (st.apNudged && progress <= st.apDoneAtNudge)) return '';
     if (!todo.length && open.some(c => named(handed, c) && !named(asks, c))) return ''; // waiting for its workers: their results wake it
     saveState(sid, { ...st, apRound: `${th.id}@${ap.on || 0}`, apNudged: (st.apNudged || 0) + 1, apDoneAtNudge: progress }, env);
-    const head = `${HEADS.nudge} "${th.name}" (thread ${th.id}), to clear its to-dos: ${open.length} open`;
+    const head = `${HEADS.nudge} "${line.name}" (thread ${line.id}), to clear its to-dos: ${open.length} open`;
     reason = !todo.length && evolving
-      ? `${HEADS.evolve} "${th.name}" (thread ${th.id}): ${rounds} of ${ev.rounds} rounds done, its to-dos are ${open.length ? 'all waiting on the person' : 'cleared'}. Measure by "${firstLine(ev.metric, 200)}", log "Evolve round ${rounds + 1}: kept|reverted · <before → after>" for the round just done if not yet logged, then set the next 1-3 "Evolve: …" to-dos that should move the measure and do them. Stop with the "Autopilot summary" only when two rounds in a row kept nothing or the next step needs the person.`
+      ? `${HEADS.evolve} "${line.name}" (thread ${line.id}): ${rounds} of ${ev.rounds} rounds done, its to-dos are ${open.length ? 'all waiting on the person' : 'cleared'}. Measure by "${firstLine(ev.metric, 200)}", log "Evolve round ${rounds + 1}: kept|reverted · <before → after>" for the round just done if not yet logged, then set the next 1-3 "Evolve: …" to-dos that should move the measure and do them. Stop with the "Autopilot summary" only when two rounds in a row kept nothing or the next step needs the person.`
       : todo.length
       ? `${head}, next: ${firstLine(todo[0].title, 120)} [${todo[0].id}]. Go on by the decision profile, with this line's to-dos only. One you cannot decide: log "Question: <the question> [<its id>]" and go on with the next; write the "Autopilot summary" only when the rest all wait on the person or on another running session.`
       : `${head}, each with a question asked. Log the "Autopilot summary" with the count (cleared N · M wait on you · K with others) and the questions together, close the round's Quest with its conclusion (trace_quest), then stop.`;
@@ -581,15 +584,20 @@ export function autopilotGate(input, env = process.env) {
 // Replies other sessions logged for this one (trace_log to): handed over once, at its next turn. A session whose
 // process changes every turn (the Agent SDK) has a new messaging name each time, so a SendMessage reply misses it.
 // A reply that hands over an Autopilot round carries its whole prompt (the rules are the point); others stay short.
-const AUTOPILOT_PROMPT = /^Autopilot \(beta\) on the Trace Canvas line /m;
-// A round handed over in a dispatch note or a reply lights its switch for this session, as the prompt typed in would.
-const lightSwitch = (d, sid, text) => { if (AUTOPILOT_PROMPT.test(text)) for (const t of Object.values(d.threads)) if (t.autopilot && !t.autopilot.session && text.includes(t.id)) t.autopilot = { ...t.autopilot, session: sid, on: Date.now() }; };
+const AUTOPILOT_PROMPT = /^Autopilot \(beta\) on the Trace Canvas line /;
+// A round handed over in a dispatch note or a reply lights its switch for this session, as the prompt typed in would: a text
+// that is the round's prompt (it starts with it), for the line its first line names. A reply that only quotes one, or
+// names another line waiting, lit a round another session was sent (which then ran unlit, ungated).
+const lightSwitch = (d, sid, text) => {
+  const m = /^Autopilot \(beta\) on the Trace Canvas line ".*?" \(thread ([\w-]+)\)/.exec(String(text).trimStart()), t = m && d.threads[m[1]];
+  if (t && t.autopilot && !t.autopilot.session) t.autopilot = { ...t.autopilot, session: sid, on: Date.now() };
+};
 export function takeReplies(sid, env = process.env, now = Date.now()) {
   const mine = c => c.to && !c.deliveredAt && sid.startsWith(c.to);
   if (!Object.values(readData(env).commits).some(mine)) return '';
   // Delivered at Stop (to a session that was working) a round's reply was marked delivered before UserPromptSubmit could
   // light its switch from it: the round ran unlit, never pushed on nor gated. It lights here.
-  const got = mutate(d => Object.values(d.commits).filter(mine).sort((a, b) => a.ts - b.ts).map(c => { c.deliveredAt = now; lightSwitch(d, sid, `${c.title}\n${c.body || ''}`); return c; }), env);
+  const got = mutate(d => Object.values(d.commits).filter(mine).sort((a, b) => a.ts - b.ts).map(c => { c.deliveredAt = now; lightSwitch(d, sid, c.body || ''); return c; }), env);
   return got.length ? `Replies other sessions left for you on Trace Canvas: ${got.map(c => `[${c.id}] ${firstLine(c.title, 160)}${c.body ? ` — ${String(c.body).replace(/\s+/g, ' ').slice(0, AUTOPILOT_PROMPT.test(c.body) ? 8000 : 600)}` : ''}`).join(' | ')}` : '';
 }
 

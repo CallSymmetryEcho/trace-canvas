@@ -54,8 +54,9 @@ export function listTasks(d, { thread, includeDone = false, assignee, ids = null
     const th = id === INBOX ? { name: 'Inbox', status: 'active' } : d.threads[id];
     const tasks = (by[id] || []).sort((a, b) => a.ts - b.ts);
     const open = tasks.filter(c => !c.done).sort((a, b) => !!b.returned - !!a.returned), review = tasks.filter(c => c.done && c.toReview).length; // a returned one first
+    // autopilot: also a round lit on a line merged into this one (its to-dos are here, autopilotStop counts them here)
     return {
-      id, name: th.name, ...(th.group ? { group: th.group } : {}), goal: goalOf(th), status: th.status || 'active', ...(th.autopilot && th.autopilot.session ? { autopilot: true } : {}), done: tasks.length - open.length, total: tasks.length, ...(review ? { toReview: review } : {}),
+      id, name: th.name, ...(th.group ? { group: th.group } : {}), goal: goalOf(th), status: th.status || 'active', ...(id !== INBOX && Object.values(d.threads).some(t => t.autopilot && t.autopilot.session && leadsTo(d, t) === th) ? { autopilot: true } : {}), done: tasks.length - open.length, total: tasks.length, ...(review ? { toReview: review } : {}),
       tasks: (includeDone || ids ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.on ? { on: c.on } : {}),
         ...(c.returned && !c.done ? { returned: c.returned.note || '(no reason given)', ...(c.returned.n > 1 ? { returns: c.returned.n } : {}) } : {}),
         ...(c.done ? { done: true, doneBy: c.doneBy || null, doneAt: c.doneAt ? new Date(c.doneAt).toISOString() : null, ...(c.toReview ? { toReview: true } : {}) } : {}) })),
@@ -633,9 +634,6 @@ export function mergeThreads(d, { sources = [], target, newName, mode = 'merge' 
       // What undoing the merge puts back (unmergeThread): a merged line takes its target's group (settleMerged).
       src.mergedPrev ||= { status: src.status === 'merged' ? 'active' : src.status || 'active', group: src.group || '' };
       src.status = 'merged'; src.mergedInto = tid;
-      // Its to-dos go on on the target (settleMerged), and so does an Autopilot round on it: left behind, the round found no
-      // to-dos on the old line and let its agent stop, and trace_tasks on the target did not say Autopilot was on.
-      if (src.autopilot && !d.threads[tid].autopilot) { d.threads[tid].autopilot = src.autopilot; delete src.autopilot; }
     }
   }
   return { target: d.threads[tid], sources: names, mode, ...(again.length ? { already: again.map(id => d.threads[id].name) } : {}) };

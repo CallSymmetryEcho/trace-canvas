@@ -460,7 +460,7 @@ test('an Autopilot round follows its line into a merge, starts with fresh push c
   assert.match(autopilotStop({ session_id: 's1' }, s.env), new RegExp(`line "LineB" \\(thread ${B}\\).*next: Left on A`));
   // the same session pushed on line B, then handed a round on line C: C's first stop pushes, the old counters are B's
   autopilotStop({ session_id: 's1' }, s.env);
-  const C = mutate(d => { const c = createThread(d, { name: 'LineC' }); addCommit(d, { thread: c.id, kind: 'task', title: 'C first', ts: now }); delete d.threads[B].autopilot; c.autopilot = { at: now, session: 's1', on: now + 1 }; return c.id; }, s.env);
+  const C = mutate(d => { const c = createThread(d, { name: 'LineC' }); addCommit(d, { thread: c.id, kind: 'task', title: 'C first', ts: now }); delete d.threads[A].autopilot; c.autopilot = { at: now, session: 's1', on: now + 1 }; return c.id; }, s.env);
   assert.match(autopilotStop({ session_id: 's1' }, s.env), new RegExp(`line "LineC" \\(thread ${C}\\).*next: C first`));
   // a round left as a reply for a working session, delivered at Stop, lights its switch there
   const D = mutate(d => { const t = createThread(d, { name: 'Promo' }); t.autopilot = { at: now }; addCommit(d, { thread: t.id, kind: 'task', title: 'Write post', ts: now }); addCommit(d, { thread: t.id, kind: 'note', title: 'Round for you', body: `Autopilot (beta) on the Trace Canvas line "Promo" (thread ${t.id}): go`, extra: { to: 's2-session' } }); return t.id; }, s.env);
@@ -476,4 +476,22 @@ test('a Stop that pushes an Autopilot agent on also hands it what other sessions
   assert.equal(out.decision, 'block');
   assert.match(out.reason, new RegExp(`thread ${tid}.*next: todo 1`));
   assert.match(out.reason, /I am on todo 1, leave it/);
+});
+
+test('a merge leaves an Autopilot round on its line: undone, it goes on there; a reply that only quotes a round lights nothing', async () => {
+  const { autopilotStop, handedStop } = await import('../src/hook.mjs');
+  const { mergeThreads, unmergeThread, listTasks } = await import('../src/ops.mjs');
+  const { settleMerged } = await import('../src/store.mjs');
+  const s = sandbox(), now = Date.now();
+  const [A, B] = mutate(d => { const a = createThread(d, { name: 'LineA' }), b = createThread(d, { name: 'LineB' }); a.autopilot = { at: now - 9e4, session: 's1', on: now - 6e4 }; addCommit(d, { thread: a.id, kind: 'task', title: 'A todo', ts: now - 5e4 }); addCommit(d, { thread: b.id, kind: 'task', title: 'B own todo', ts: now - 4e4 }); return [a.id, b.id]; }, s.env);
+  mutate(d => { mergeThreads(d, { sources: [A], target: B }); settleMerged(d); }, s.env);
+  assert.equal(listTasks(s.data(), {}).find(t => t.id === B).autopilot, true); // the round's to-dos are on B now
+  mutate(d => { unmergeThread(d, A); settleMerged(d); }, s.env);
+  assert.equal(s.data().threads[A].autopilot.session, 's1');
+  assert.match(autopilotStop({ session_id: 's1' }, s.env), /line "LineA".*next: A todo/);
+  // a reply that quotes another session's round, and names a waiting line, lights neither
+  const [X, Y] = mutate(d => { const x = createThread(d, { name: 'X' }), y = createThread(d, { name: 'Y' }); x.autopilot = { at: now }; y.autopilot = { at: now };
+    addCommit(d, { thread: x.id, kind: 'note', title: 'Look', body: `Quoting what the page sent:\nAutopilot (beta) on the Trace Canvas line "X" (thread ${x.id}): go\nand line Y (${y.id}) is waiting`, extra: { to: 'sR-session' } }); return [x.id, y.id]; }, s.env);
+  handedStop({ session_id: 'sR-session' }, s.env);
+  assert.deepEqual([s.data().threads[X].autopilot.session, s.data().threads[Y].autopilot.session], [undefined, undefined]);
 });

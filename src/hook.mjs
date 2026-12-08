@@ -697,23 +697,24 @@ export function sessionBody(lang, files, commits, reason) {
 }
 
 // Writes the records for one command's git events. Returns true if anything was logged.
-export function logGitEvents(d, g, { info, cfg, sid, thread, state, ts, agent = AGENT }) {
+// `made`: collects the records added, for a caller that moves them (capture), instead of comparing every key before and after.
+export function logGitEvents(d, g, { info, cfg, sid, thread, state, ts, agent = AGENT, made = [] }) {
   let changed = false;
   const at = ts ? { ts } : {};
   for (const { sha, subject } of g.commits) {
     const t = thread();
-    addCommit(d, { thread: t.id, kind: 'agent', title: tr(cfg.lang, 'commit', sha.slice(0, 7), subject.slice(0, 160)), agent, ...at, extra: { session: sid, gitCommit: sha, ...(g.repo ? { repo: g.repo } : {}) } });
+    made.push(addCommit(d, { thread: t.id, kind: 'agent', title: tr(cfg.lang, 'commit', sha.slice(0, 7), subject.slice(0, 160)), agent, ...at, extra: { session: sid, gitCommit: sha, ...(g.repo ? { repo: g.repo } : {}) } }));
     if (state) state.commits.push(`${sha.slice(0, 7)} ${subject.slice(0, 100)}`);
     changed = true;
   }
   if (g.push) {
     const t = thread();
-    addCommit(d, { thread: t.id, kind: 'note', title: tr(cfg.lang, 'pushed', g.push), agent, ...at, extra: { session: sid } });
+    made.push(addCommit(d, { thread: t.id, kind: 'note', title: tr(cfg.lang, 'pushed', g.push), agent, ...at, extra: { session: sid } }));
     changed = true;
   }
   if (g.pr) {
     const t = thread();
-    addCommit(d, { thread: t.id, kind: 'decision', title: tr(cfg.lang, 'prOpened', g.pr.number), links: [g.pr.url], agent, ...at, extra: { session: sid } });
+    made.push(addCommit(d, { thread: t.id, kind: 'decision', title: tr(cfg.lang, 'prOpened', g.pr.number), links: [g.pr.url], agent, ...at, extra: { session: sid } }));
     changed = true;
   }
   if (g.merge && info) {
@@ -721,7 +722,7 @@ export function logGitEvents(d, g, { info, cfg, sid, thread, state, ts, agent = 
     const t = thread();
     if (src && src.id !== t.id) {
       const srcTip = lastCommit(d, src.id), tip = lastCommit(d, t.id);
-      addCommit(d, { thread: t.id, kind: 'merge', title: tr(cfg.lang, 'merged', src.name), parents: [tip && tip.id, srcTip && srcTip.id].filter(Boolean), agent, ...at, extra: { session: sid, mergeOf: src.id } });
+      made.push(addCommit(d, { thread: t.id, kind: 'merge', title: tr(cfg.lang, 'merged', src.name), parents: [tip && tip.id, srcTip && srcTip.id].filter(Boolean), agent, ...at, extra: { session: sid, mergeOf: src.id } }));
       src.status = 'merged'; src.mergedInto = t.id;
       changed = true;
     }

@@ -518,9 +518,12 @@ export function captureSession(d, parsed, { sessionId, thread, separate = false,
 
   const seenTitles = new Set(Object.values(d.commits).filter(c => c.session === sid).map(c => norm(c.title)));
   let added = 0, skipped = 0;
+  // Each line's last record, kept across the turns: a scan of every record per turn held the lock 10 s for a 1000-turn
+  // session on a 40000-record canvas. Git moments below move and drop records, so it starts over after each.
+  const lastOf = new Map();
   const put = (id, rec) => {
     if (d.commits[id] || seenTitles.has(norm(rec.title))) { skipped++; return; }
-    const c = addCommit(d, { thread: tid, ...rec, extra: { session: sid, ...(rec.extra || {}) } });
+    const c = addCommit(d, { thread: tid, ...rec, extra: { session: sid, ...(rec.extra || {}) } }, lastOf);
     delete d.commits[c.id]; c.id = id; d.commits[id] = c;
     seenTitles.add(norm(rec.title)); added++;
   };
@@ -536,11 +539,11 @@ export function captureSession(d, parsed, { sessionId, thread, separate = false,
       if (i === 0) put(hashId('c', `${sid}:${t.uuid}:prompt`), { kind: 'task', title: firstLine(t.prompt, 120), body: t.prompt.slice(0, 3000), agent: AGENT, ts: t.ts, links, extra: { actor: 'human' } });
       for (const g of t.git) {
         // Git moments go through the same writer as the hooks, keyed by their content.
-        const before = new Set(Object.keys(d.commits));
-        logGitEvents(d, { ...g, repo: g.dir ? rootOf(g.dir) : null }, { info, cfg, sid, ts: g.ts, thread: () => d.threads[tid] || { id: tid } });
-        for (const id of Object.keys(d.commits)) if (!before.has(id)) {
-          const c = d.commits[id];
-          delete d.commits[id];
+        const made = [];
+        logGitEvents(d, { ...g, repo: g.dir ? rootOf(g.dir) : null }, { info, cfg, sid, ts: g.ts, thread: () => d.threads[tid] || { id: tid }, made });
+        lastOf.clear();
+        for (const c of made) {
+          delete d.commits[c.id];
           if (seenTitles.has(norm(c.title))) { skipped++; continue; }
           c.thread = tid; c.id = hashId('c', `${sid}:${c.title}`);
           if (d.commits[c.id]) { skipped++; continue; }

@@ -285,7 +285,8 @@ export function createThread(d, { id, name, key = null, parent = null, forkOf = 
 
 export function ensureThread(d, name) {
   const t = threadById(d, name); // an id, also one a line had before it got a stable one
-  return t ? t.id : findThreadByName(d, name) || createThread(d, { name: String(name).trim() }).id;
+  const nm = String(name).trim().slice(0, 120); // as a line keeps it: found by the full name, a longer one made a new line every time
+  return t ? t.id : findThreadByName(d, nm) || createThread(d, { name: nm }).id;
 }
 
 // A to-do is a task meant to be ticked. The first instruction of a session, which hooks and

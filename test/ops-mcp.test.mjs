@@ -427,3 +427,32 @@ test('a transcript with odd lines (null, a cut line, a null block, a path that i
   assert.deepEqual([s.turns.length, s.turns[0].prompt, s.turns[0].files], [1, 'Fix the bug please', []]);
   assert.doesNotThrow(() => captureSession(emptyData(), s, { summary: 'x' }, env));
 });
+
+test('a to-do by id keeps the rules it has by title; a prototype name is no record; long names and capture without a session', async () => {
+  const { setTaskDone, forkThread, detachThread, bindLiveSession } = await import('../src/ops.mjs');
+  const { ensureThread } = await import('../src/store.mjs');
+  const d = emptyData(); createThread(d, { id: 'inbox', name: 'Inbox' }); createThread(d, { id: 'ta', name: 'Alpha' }); createThread(d, { id: 'tb', name: 'Beta' });
+  const t = addCommit(d, { thread: 'ta', kind: 'task', title: 'todo one' });
+  setTaskDone(d, { task: t.id, by: 'Claude Code', evidence: 'npm test ok' });
+  assert.throws(() => setTaskDone(d, { task: t.id, by: 'Claude Code' }), /already done/);
+  assert.equal(d.commits[t.id].evidence, 'npm test ok');
+  const t2 = addCommit(d, { thread: 'ta', kind: 'task', title: 'todo two' });
+  assert.throws(() => setTaskDone(d, { task: t2.id, thread: 'Beta' }), /not on "Beta"/);
+  const p = addCommit(d, { thread: 'ta', kind: 'task', title: 'first prompt' }); p.session = 's1';
+  assert.throws(() => setTaskDone(d, { task: p.id }), /not a to-do on the list/);
+  // a prototype name as a record id
+  assert.throws(() => forkThread(d, { from: '__proto__' }), /No /);
+  const f = forkThread(d, { from: 'Alpha', name: 'AF' });
+  assert.throws(() => detachThread(d, { thread: f.thread.id, take: 'constructor' }), /No record/);
+  // a name longer than a line keeps: one line, not one per record
+  const long = 'b'.repeat(121);
+  assert.equal(ensureThread(d, long), ensureThread(d, long));
+  // a session on a merged line is on the line it leads to, and says so
+  mergeThreads(d, { sources: ['tb'], target: 'ta' }); settleMerged(d);
+  assert.equal(bindLiveSession(d, { sessionId: '11111111-2222-3333-4444-555555555555', thread: 'Beta' }).id, 'ta');
+  // two captures without a session id, to two lines, each keep their highlight
+  captureSession(d, null, { thread: 'Cap', highlights: [{ title: 'h1' }] });
+  const r = captureSession(d, null, { thread: 'Cap2', highlights: [{ title: 'h1' }] });
+  assert.equal(r.added, 1);
+  assert.equal(captureSession(d, null, { thread: 'Cap2', highlights: [{ title: 'h1' }] }).added, 0, 'the same capture twice adds nothing');
+});

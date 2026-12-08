@@ -71,9 +71,17 @@ export function listTasks(d, { thread, includeDone = false, assignee, ids = null
 export function findTodo(d, { task, thread, done = false }) {
   const ref = String(task || '').trim();
   if (!ref) throw new Error('Which task? Pass its id or title');
-  if (d.commits[ref] && d.commits[ref].kind === 'task') return d.commits[ref];
   const tid = thread ? findThreadLoose(d, thread) : null;
   if (thread && !tid) throw new Error(`No thread "${thread}"`);
+  // By id the same rules hold as by title: ticking a done one again overwrote the person's tick and the agent's evidence,
+  // and a session's first prompt (a task, not a to-do) could be ticked where no one reviews it.
+  const byId = Object.hasOwn(d.commits, ref) && d.commits[ref];
+  if (byId && byId.kind === 'task') {
+    if (!isTodo(byId)) throw new Error(`"${byId.title}" is a session's first prompt, not a to-do on the list`);
+    if (!!byId.done !== !!done) throw new Error(`"${byId.title}" is ${byId.done ? 'already done' : 'still open'}`);
+    if (tid && threadIdOf(d, byId) !== tid) throw new Error(`"${byId.title}" is not on "${thread}"`);
+    return byId;
+  }
   const pool = Object.values(d.commits).filter(x => isTodo(x) && !!x.done === !!done && (!tid || threadIdOf(d, x) === tid));
   const want = norm(ref), exact = pool.filter(x => norm(x.title) === want);
   const hits = exact.length ? exact : pool.filter(x => norm(x.title).includes(want));
@@ -113,13 +121,11 @@ function startDir(d, th, env, on = '') {
   }
   return '';
 }
-// By id, findTodo gives any task record: a done to-do, or the first prompt of a session the hooks logged (not on the list).
-const openTodo = c => { if (!isTodo(c)) throw new Error(`"${c.title}" is a session's first prompt, not a to-do on the list`); if (c.done) throw new Error(`"${c.title}" is already done`); return c; };
 export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null }, env = process.env) {
   const ag = Object.hasOwn(AGENTS, to) ? AGENTS[to] : null;
   if (!ag) throw new Error(`Hand to whom? One of ${Object.keys(AGENTS).join(', ')}`);
-  let todo = null, tid = d.commits[ref] && d.commits[ref].kind !== 'task' ? null : resolveThreadRef(d, ref);
-  if (!tid || tid === INBOX) { todo = openTodo(findTodo(d, { task: ref, thread })); tid = threadIdOf(d, todo); todo.assignee = to; }
+  let todo = null, tid = Object.hasOwn(d.commits, ref) && d.commits[ref].kind !== 'task' ? null : resolveThreadRef(d, ref);
+  if (!tid || tid === INBOX) { todo = findTodo(d, { task: ref, thread }); tid = threadIdOf(d, todo); todo.assignee = to; }
   // A merged line's work goes on on the line it leads to, as a record logged to it does (addCommit).
   if (tid !== INBOX && d.threads[tid]) tid = leadsTo(d, d.threads[tid]).id;
   const th = tid === INBOX ? null : d.threads[tid];
@@ -211,12 +217,13 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
     // What a ref names, the exact first: a record's id, a line's id or whole name, an open to-do's whole title; only then
     // a line or a to-do whose name contains the words ("Fix login" was taken for the line "Fix login flow" while a to-do
     // was titled exactly that).
-    const want = norm(ref), exact = d.commits[ref] ? [d.commits[ref]] : want ? Object.values(d.commits).filter(x => isTodo(x) && !x.done && norm(x.title) === want) : [];
-    let id = d.commits[ref] ? null : resolveThreadRef(d, ref), several = null;
+    const rec = Object.hasOwn(d.commits, ref), want = norm(ref); // a record's id goes to findTodo, which checks it is an open to-do
+    const exact = !rec && want ? Object.values(d.commits).filter(x => isTodo(x) && !x.done && norm(x.title) === want) : [];
+    let id = rec ? null : resolveThreadRef(d, ref), several = null;
     if (!id && exact.length !== 1) try { id = findThreadLoose(d, ref); } catch (e) { several = e; }
     if (id && id !== INBOX) { lines.add(id); continue; }
     let c;
-    try { c = openTodo(exact.length === 1 ? exact[0] : findTodo(d, { task: ref })); } catch (e) { throw several || (/^No /.test(e.message) ? new Error(`No line or open to-do "${ref}"`) : e); }
+    try { c = exact.length === 1 ? exact[0] : findTodo(d, { task: ref }); } catch (e) { throw several || (/^No /.test(e.message) ? new Error(`No line or open to-do "${ref}"`) : e); }
     if (threadIdOf(d, c) === INBOX) throw new Error(`"${c.title}" is in the inbox: put it on a line first`);
     named.add(c.id);
   }
@@ -417,7 +424,7 @@ export function liveSessions(d, env = process.env) {
  */
 export function forkThread(d, { from, name, agent = '' } = {}, env = process.env) {
   const cfg = readConfig(env);
-  let c = d.commits[from];
+  let c = Object.hasOwn(d.commits, from) ? d.commits[from] : null; // `__proto__` forked a record with no time
   if (!c) {
     const tid = resolveThreadRef(d, from);
     if (!tid) throw new Error(`No record or thread "${from}"`);
@@ -439,7 +446,7 @@ export function detachThread(d, { thread, take = '' }) {
   const tid = resolveThreadRef(d, thread), th = tid && tid !== INBOX && d.threads[tid];
   if (!th) throw new Error(`No thread "${thread}"`);
   if (!th.parent && !th.forkOf) throw new Error(`"${th.name}" is not a fork; it is a line of its own already`);
-  const first = take ? d.commits[take] : null;
+  const first = take && Object.hasOwn(d.commits, take) ? d.commits[take] : null;
   if (take && !first) throw new Error(`No record "${take}"`);
   if (first && threadIdOf(d, first) === tid) throw new Error(`"${first.title}" is on "${th.name}" already`);
   const old = th.parent, on = c => threadIdOf(d, c) === tid;
@@ -469,7 +476,7 @@ export function bindLiveSession(d, { sessionId, thread, agent }, env = process.e
   // (or at all, when Codex has not trusted them), and the line's session list needs it.
   const e = d.sessions[sessionId], ag = AGENTS[agent];
   if (e && ag && !e.agent) Object.assign(e, { agent: ag.name, agentKey: agent, resume: ag.resume(sessionId), machine: e.machine || readConfig(env).machine, last: Date.now() });
-  return tid ? d.threads[tid] : null;
+  return tid ? leadsTo(d, d.threads[tid]) : null; // a merged line's session is on the line it was merged into
 }
 
 /**
@@ -479,7 +486,9 @@ export function bindLiveSession(d, { sessionId, thread, agent }, env = process.e
  */
 export function captureSession(d, parsed, { sessionId, thread, separate = false, name, summary, highlights = [], detail = 'key', agent = 'Claude' } = {}, env = process.env) {
   const cfg = readConfig(env);
-  const sid = sessionId || (parsed && parsed.sessionId) || 'manual';
+  // No session id: one 'manual' for every such capture made the second one's highlights "already there" (and its line
+  // the first one's). Captures to the same line still share one, so sending the same one twice adds nothing.
+  const sid = sessionId || (parsed && parsed.sessionId) || (thread || name ? hashId('manual-', String(thread || name)) : 'manual');
   const existing = Object.values(d.commits).filter(c => c.session === sid);
   const sessionTitle = name || (parsed && (parsed.title || (parsed.turns[0] && firstLine(parsed.turns[0].prompt, 60)))) || `Session ${sid.slice(0, 8)}`;
 

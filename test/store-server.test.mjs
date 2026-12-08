@@ -114,3 +114,16 @@ test('a process knows when its clone has moved on under it: only a change to src
   assert.equal(staleAgainst(started, root), repoHead(root));
   assert.equal(staleAgainst('', root), ''); assert.equal(staleAgainst(started, px.join(root, 'nowhere')), ''); // not a clone: never stale
 });
+
+test('a data file that cannot be read is never replaced: a write refuses instead of wiping the canvas', () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-corrupt-')) };
+  const file = path.join(env.TRACE_CANVAS_HOME, 'data.json');
+  assert.deepEqual(readData(env), emptyData()); // no file yet: an empty canvas
+  mutate(d => { d.threads.a = { id: 'a', name: 'A' }; }, env);
+  const good = fs.readFileSync(file, 'utf8');
+  for (const bad of [good.slice(0, -5), '', '[]', 'null']) {
+    fs.writeFileSync(file, bad);
+    assert.throws(() => mutate(d => { d.threads.b = { id: 'b' }; }, env), /could not be read/);
+    assert.equal(fs.readFileSync(file, 'utf8'), bad);
+  }
+});

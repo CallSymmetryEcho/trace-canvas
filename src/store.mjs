@@ -32,14 +32,18 @@ function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 
 // hooks and the bind tools write it.
 export function emptyData() { return { version: 1, threads: {}, commits: {}, edges: {}, sessions: {} }; }
 
+// Only a missing file is an empty canvas. A file that cannot be read (cut short, not JSON) throws: read as empty, the
+// next write (any hook, the page, a sync) would replace the whole canvas with nothing.
 export function readData(env) {
-  try {
-    const d = JSON.parse(fs.readFileSync(dataFile(env), 'utf8'));
-    for (const c of [...COLS, 'sessions']) if (!d[c] || typeof d[c] !== 'object' || Array.isArray(d[c])) d[c] = {};
-    return d;
-  } catch {
-    return emptyData();
+  let text;
+  try { text = fs.readFileSync(dataFile(env), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return emptyData(); throw e; }
+  let d;
+  try { d = JSON.parse(text); } catch (e) { d = e; }
+  if (!d || typeof d !== 'object' || Array.isArray(d) || d instanceof Error) {
+    throw new Error(`${dataFile(env)} could not be read (${d instanceof Error ? d.message : 'not a canvas'}), so nothing was written. Repair the file or put a backup in its place.`);
   }
+  for (const c of [...COLS, 'sessions']) if (!d[c] || typeof d[c] !== 'object' || Array.isArray(d[c])) d[c] = {};
+  return d;
 }
 
 function writeData(d, env) {

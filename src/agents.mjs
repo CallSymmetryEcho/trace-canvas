@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { dataFile, readConfig } from './store.mjs';
+import { dataFile, mutate, readConfig } from './store.mjs';
 import { listLive, terminalOf, tmuxBin } from './live.mjs';
 
 export const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`; // POSIX shell quoting
@@ -236,7 +236,14 @@ export function typeInto({ machine = '', socket = '', pane = '', tty = '' }, tex
   return new Promise(done => exec(file, args, { timeout: 20e3 }, err => done(!err)));
 }
 /** What a dispatch or Autopilot row needs done: typed into the idle session's tmux pane (row.pane), else its window opened. */
-export async function deliverRow(r, { type = typeInto, ...deps } = {}) {
+export async function deliverRow(r, opts = {}) {
+  const res = await deliver(r, opts);
+  // A hand-over counts once the agent runs (H2). One that did not start leaves its to-dos as they were, so the next
+  // dispatch offers them again instead of taking them for the agent's.
+  if (res.failed && r.assigned) mutate(d => { for (const id of r.assigned) if (d.commits[id] && d.commits[id].assignee === r.agent) delete d.commits[id].assignee; });
+  return res;
+}
+async function deliver(r, { type = typeInto, ...deps } = {}) {
   // A command the system refuses to run at all (E2BIG: an argument past 128 KB) is this row's failure, not the end of the run:
   // the rows after it are still delivered.
   try {

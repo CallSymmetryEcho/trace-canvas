@@ -426,3 +426,18 @@ test('who a line\'s agent is: one answer, a row for each time it went wrong', as
   handleHook({ session_id: 'second', cwd: tmp, hook_event_name: 'UserPromptSubmit', prompt }, env);
   assert.equal(readData(env).threads[tid].autopilot.session, 'first');
 });
+
+test('a dispatch whose agent did not start leaves the to-do unassigned, so the next dispatch offers it again', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-undo-'));
+  const { mutate, readData, createThread, addCommit } = await import('../src/store.mjs');
+  const { dispatch } = await import('../src/ops.mjs');
+  const { deliverRow } = await import('../src/agents.mjs');
+  const ids = mutate(d => { const t = createThread(d, { name: 'Trip' }); return [addCommit(d, { thread: t.id, kind: 'task', title: 'Book' }).id, addCommit(d, { thread: t.id, kind: 'task', title: 'Pack', extra: { assignee: 'codex' } }).id]; });
+  const rows = mutate(d => dispatch(d, { refs: [ids[0]] }));
+  assert.equal(readData().commits[ids[0]].assignee, 'claude');
+  const r = await deliverRow(rows[0], { open: async () => 'no display', detach: () => false });
+  assert.equal(r.failed, 'no display');
+  assert.equal(readData().commits[ids[0]].assignee, undefined); // taken back
+  assert.equal(readData().commits[ids[1]].assignee, 'codex'); // one set before stays
+  assert.equal(mutate(d => dispatch(d, { refs: ['Trip'] })).length, 1); // offered again
+});

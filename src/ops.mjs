@@ -240,6 +240,8 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const away = s ? (s.machine && s.machine !== me ? s.machine : '') : (machine && machine !== me ? machine : '');
       const run = sid && runOf(sid);
       const key = agent || (s ? Object.keys(AGENTS).find(k => AGENTS[k].name === s.agent) || 'claude' : 'claude');
+      // Those this dispatch assigns: deliverRow takes the assignee back off them when the agent does not start.
+      const assigned = todos.filter(c => !c.assignee).map(c => c.id);
       for (const c of todos) c.assignee ||= key; // an assignee someone set stays
       // What the agent is told: the new to-dos by id and the start of their titles (cut, so a terminal never cuts the
       // message; the id reads the rest), to do first; then the line's other written to-dos that are ready. One that waits
@@ -252,7 +254,7 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const whole = lines.has(tid) && (ownSession || g === '\t');
       const say = fresh => oneLine(promptFor ? promptFor(th, tid, todos) : `${HEADS.todos} "${brief(th.name, 80)}" (thread ${tid}) are yours: ${shown.map((c, i) => `${i + 1}) ${brief(c.title)} [${c.id}]`).join('; ')}${todos.length > shown.length ? `; and ${todos.length - shown.length} more, assigned to you on the line` : ''}. ${fresh ? `First call the MCP tool trace_bind with thread "${tid}". ` : ''}Titles may be cut short here: read each in full with trace_tasks (ids: ${ids}) and do them in order; read the line with trace_read_thread for context. Tick each with trace_task_done (task: its id, result: what you did and where it is) when it is done; use trace_log (thread "${tid}") only for a decision you made or a question. ${whole ? `Then call trace_tasks with thread "${tid}" for the other open to-dos on the line and do the ones that are ready to be done and are yours or unassigned, reading each in full (ids) before you start it. Leave as it is a to-do that waits for the person, is to be discussed first, is shelved, or is assigned to another agent.` : 'Only these: the other to-dos on the line are not part of this.'} Ask before anything outward or hard to undo (publishing, email or messages to people, a force-push, deleting, permissions or credentials): get it ready, leave the to-do open and log its question with trace_log (kind "note", title "Question: <the question> [<its id>]"); the same for a to-do you cannot decide: do not guess, go on with the next.`);
       const prompt = say(false);
-      const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}) };
+      const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}), ...(assigned.length ? { assigned } : {}) };
       if (!s) {
         // A new session; on another machine over ssh, from its home folder (the line's folder is this machine's).
         const cmd = handTo(d, { ref: todos[0].id, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;

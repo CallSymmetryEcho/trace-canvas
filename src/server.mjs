@@ -99,7 +99,8 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   // A newer version on this clone's remote, looked up at start and twice a day; the page offers it under More.
   const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), CLI = path.join(ROOT, 'bin', 'trace-canvas.mjs');
   let update = null;
-  const checkUpdate = () => execFile('git', ['-C', ROOT, 'fetch', '-q'], { timeout: 30000 }, err => {
+  // Never asks: a lapsed credential prompted on the terminal the server runs in, again every 12 hours.
+  const checkUpdate = () => execFile('git', ['-C', ROOT, 'fetch', '-q'], { timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes' } }, err => {
     if (!err) execFile('git', ['-C', ROOT, 'rev-list', '--count', 'HEAD..@{u}'], (e, out) => { const n = Number(out) || 0; if (n !== ((update && update.behind) || 0)) { update = n ? { behind: n } : null; broadcast(); } });
   });
   checkUpdate();

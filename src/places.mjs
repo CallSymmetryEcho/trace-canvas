@@ -44,20 +44,26 @@ export function reachable(dir, timeout = 2500) {
  * Where else on this machine the file `abs` (a full path, as machine `machine` names it) may be: one candidate per
  * place whose project holds it. [{ file, role, path, rec }].
  */
-export function candidates(d, abs, machine, env = process.env) {
+export function candidates(d, abs, machine, env = process.env, depth = 0) {
   const me = readConfig(env).machine || '', p = home(abs);
-  return placesOf(d).filter(pl => (!pl.on || !me || pl.on === me) && (!pl.machine || !machine || pl.machine === machine) && under(p, home(pl.root)))
+  const out = placesOf(d).filter(pl => (!pl.on || !me || pl.on === me) && (!pl.machine || !machine || pl.machine === machine) && under(p, home(pl.root)))
     .map(pl => ({ file: path.join(home(pl.path), path.relative(home(pl.root), p)), role: pl.role, path: pl.path, rec: pl.rec }));
+  // Moved twice (proj → nas → disk2): the second move was noted from where the first one put it, so follow it from there.
+  if (depth < 8) for (const c of out.filter(c => c.role === 'moved')) out.push(...candidates(d, c.file, machine, env, depth + 1));
+  return out;
 }
 
 /** The first candidate that is there: { file, role, path, rec }, or null; `out` collects the places out of reach. */
+// Where the project moved comes before a backup: that is the current file. While the new place is out of reach (the NAS
+// asleep) there is no answer: a backup restored then put an old copy at the old path, read from then on instead.
 export function findCopy(d, abs, machine, env = process.env, out = []) {
+  let backup = null, movedOut = false;
   for (const c of candidates(d, abs, machine, env)) {
     const ok = reachable(home(c.path));
-    if (ok === null) { if (!out.includes(c.path)) out.push(c.path); continue; }
-    if (ok && fs.existsSync(c.file)) return c;
+    if (ok === null) { if (!out.includes(c.path)) out.push(c.path); if (c.role === 'moved') movedOut = true; continue; }
+    if (ok && fs.existsSync(c.file)) { if (c.role === 'moved') return c; backup = backup || c; }
   }
-  return null;
+  return movedOut ? null : backup;
 }
 
 /** A line's project folder as its records name it: the folder the line keeps, else where its sessions here worked. */
@@ -74,6 +80,8 @@ export function projectRoot(d, th, env = process.env) {
 export function addPlace(d, { thread, root, machine = '', role, dir, on = '', agent = '', lang = 'en' }) {
   if (!ROLES.includes(role)) throw new Error(`A place is one of: ${ROLES.join(', ')}`);
   if (!root || !path.isAbsolute(home(root))) throw new Error('Which project? Give its folder as a full path (--project)');
+  // The home folder (a line's sessions started there) or / would map every file on the machine into the new place.
+  if (['/', os.homedir()].includes(path.resolve(home(root)))) throw new Error(`${root} is not one project's folder: give it with --project`);
   if (!dir || !path.isAbsolute(home(dir))) throw new Error(`Give the ${role === 'moved' ? 'new' : 'backup'} folder as a full path`);
   const name = path.basename(root), zh = lang === 'zh';
   const title = role === 'moved'

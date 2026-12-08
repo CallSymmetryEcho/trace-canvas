@@ -419,20 +419,20 @@ export function sessionThread(d, s, env = process.env) {
 // while the system's works.
 export function python3(args, opts) {
   let err;
-  for (const exe of ['python3', '/usr/bin/python3']) { try { return execFileSync(exe, args, opts); } catch (e) { err = e; } }
+  for (const exe of ['python3', '/usr/bin/python3']) { try { return execFileSync(exe, args, opts); } catch (e) { err = e; if (e.code === 'ETIMEDOUT' || e.signal) break; } } // slow, not broken: a second wait doubled it
   throw err;
 }
 function whereRows(cfg) {
   const py = cfg.map && path.join(cfg.map, 'tools', 'where.py');
   if (!py || !fs.existsSync(py)) return [];
-  try { return JSON.parse(python3([py, '--json'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return []; }
+  try { const rows = JSON.parse(python3([py, '--json'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })); return Array.isArray(rows) ? rows.filter(r => r && typeof r === 'object') : []; } catch { return []; }
 }
 // Location-map entries matching every word of query (in their id, title, notes, tags or paths),
 // with only the places on `machine` when one is given.
 export function whereFind(cfg, query, machine = '') {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   return whereRows(cfg).filter(r => words.every(w => JSON.stringify(r).toLowerCase().includes(w)))
-    .map(r => ({ id: r.id, title: r.title, notes: r.notes || '', where: (r.where || []).filter(w => !machine || w.host === machine) }))
+    .map(r => ({ id: r.id, title: r.title, notes: r.notes || '', where: (Array.isArray(r.where) ? r.where : []).filter(w => w && (!machine || w.host === machine)) }))
     .filter(r => !machine || r.where.length);
 }
 function whereHere(cfg, cwd) {

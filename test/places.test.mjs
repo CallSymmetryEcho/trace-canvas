@@ -79,3 +79,20 @@ test('a backup folder that is not there is not the same as a file that is lost',
   assert.deepEqual([r.missing, r.items.every(i => i.copy === null)], [2, true]);
   assert.throws(() => addPlace({ commits: {}, threads: {} }, { root: 'relative', role: 'backup', dir: '/x' }), /full path/);
 });
+
+test('moved twice, a file opens from the second place; the moved place wins over a backup; the home folder is not a project', async () => {
+  const { findCopy } = await import('../src/places.mjs');
+  const s = sandbox(), file = path.join(s.proj, 'out', 'report.md'), disk2 = path.join(s.top, 'disk2', 'proj');
+  fs.mkdirSync(path.join(disk2, 'out'), { recursive: true });
+  fs.rmSync(s.proj, { recursive: true });
+  mutate(d => addPlace(d, { thread: s.tid, root: s.proj, machine: 'here', role: 'backup', dir: s.bak, on: 'here' }), s.env);
+  fs.writeFileSync(path.join(s.bak, 'out', 'report.md'), '# OLD backup');
+  mutate(d => addPlace(d, { thread: s.tid, root: s.proj, machine: 'here', role: 'moved', dir: s.nas, on: 'here' }), s.env);
+  fs.writeFileSync(path.join(s.nas, 'out', 'report.md'), '# At the NAS');
+  assert.equal(findCopy(readData(s.env), file, 'here', s.env).role, 'moved'); // not the older backup noted first
+  // then from the NAS to disk2, noted from where the line now keeps it (the NAS)
+  fs.renameSync(path.join(s.nas, 'out', 'report.md'), path.join(disk2, 'out', 'report.md'));
+  mutate(d => addPlace(d, { thread: s.tid, root: s.nas, machine: 'here', role: 'moved', dir: disk2, on: 'here' }), s.env);
+  assert.equal(findCopy(readData(s.env), file, 'here', s.env).file, path.join(disk2, 'out', 'report.md'));
+  assert.throws(() => mutate(d => addPlace(d, { thread: s.tid, root: os.homedir(), role: 'moved', dir: disk2 }), s.env), /not one project's folder/);
+});

@@ -17,7 +17,7 @@
   <a href="#只看页面"><img alt="需要 Node.js 18.17 或更新版本" src="https://img.shields.io/badge/node-%E2%89%A5%2018.17-339933?logo=nodedotjs&logoColor=white"></a>
   <a href="package.json"><img alt="没有依赖" src="https://img.shields.io/badge/dependencies-0-00A0B0"></a>
   <a href="#mcp-工具"><img alt="MCP 服务" src="https://img.shields.io/badge/MCP-server-8E3A96"></a>
-  <a href="#一台机器上多个-agent-分工claude-codecodexantigravity"><img alt="支持 Claude Code、Codex 和 Antigravity" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Antigravity-E4002B"></a>
+  <a href="#支持哪些-agent"><img alt="支持 Claude Code、Codex、Antigravity 和 Grok Build" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Antigravity%20%C2%B7%20Grok-E4002B"></a>
   <a href="https://github.com/CallSymmetryEcho/trace-canvas/commits/main"><img alt="最近提交" src="https://img.shields.io/github/last-commit/CallSymmetryEcho/trace-canvas?color=5B6B7F"></a>
 </p>
 
@@ -30,6 +30,8 @@
 </p>
 
 每个 AI 编程会话都是同一张地铁图上的一条线：你的指令、改动、提交和决定是线上的站点，分叉与合并像 git 一样画出来，你的 agent 也读同一张图，接着别人停下的地方继续做。本地运行，只需要 Node.js 18.17+，MIT 开源。
+
+它也负责把活派出去。在一条线上记下待办（页面、命令行、手机上的 Claude app 都行），**分派**就把每条交给正在做这条线的 agent：正在运行的 Claude Code 会话收到一条消息，在 tmux 里空闲的直接把话打进去，停了的会话带着待办恢复，没人做的线在终端新开一个会话；本机和经 ssh 的其他机器都可以。agent 用 `trace_tasks` 读自己的待办，做完用 `trace_task_done` 勾掉；对外或难以撤回的事，它们被要求先问你（是要求，不是拦截）。所以它是「地图加轻量调度」，不是调度器：它负责拉起和唤醒 agent，不替你运行或监管它们。[分派](#分派) · [支持哪些 agent](#支持哪些-agent) · [多台电脑](#多台电脑同一张画布)。
 
 **安装：把这句话贴给 Claude Code**（或 Codex）：
 
@@ -272,7 +274,20 @@ agent 用的是同一份清单：开工时用 `trace_tasks` 读目标和待办�
 
 ![Autopilot 怎么做决定](docs/autopilot.zh-CN.svg)
 
-## 一台机器上多个 agent 分工：Claude Code、Codex、Antigravity
+## 一台机器上多个 agent 分工：Claude Code、Codex、Antigravity、Grok
+
+### 支持哪些 agent
+
+| Agent | 怎么接入 | 用什么核对过 | 已知的缺口 |
+| --- | --- | --- | --- |
+| **Claude Code** | hooks、MCP 服务、`/trace-canvas` skill（`setup --user`） | 日常使用，CLI 和桌面 app；分派的三条路（发消息、tmux、恢复）和新开会话 | 暂无已知 |
+| **Codex** | hooks、MCP 服务、`$trace-canvas` skill（`--agents codex`） | 真实的 Codex 0.164 会话（`test/fixtures/codex/`）：指令、命令、改文件、提交、通过 MCP 勾待办 | 没有通知事件，用权限请求代替「等你」；分派不在这次核对范围内 |
+| **Antigravity**（`agy`） | hooks、MCP 服务（`--agents agy`） | 真实的 agy 1.5 会话：指令、命令、写文件、MCP 调用、子 agent | 分派不在这次核对范围内 |
+| **Grok Build**（`grok`） | 不用单独接：它直接运行 Claude Code 的 hooks 和 MCP 配置 | 真实的 Grok Build 1.0.92、1.0.106 会话，分派三条路都试过 | 不接收 hook 打印的提示，要自己用 `trace_tasks` 读线 |
+| **其他 MCP 客户端** | `node bin/trace-canvas.mjs mcp`，stdio 上的 MCP 服务（17 个工具） | 能正常回应 `initialize` 和 `tools/list`；没有用别的客户端完整跑过 | 没有 hooks：agent 不调用工具就什么都不记；不能分派 |
+| **没有 MCP 的 agent** | 在 shell 里用 `trace-canvas log …`，或把 JSON 行贴进页面（[见下文](#其他-agent-和脚本)） | 命令行和 JSON 导入 | 没有实时状态，不能分派 |
+
+skill 就是一个 Markdown 文件（`skill/SKILL.md`），能从文件读 skill 或系统提示的客户端可以直接用。各家的细节见下。
 
 Claude Code、Codex 和 Antigravity（`agy`）可以共用同一张画布，通过待办分工：
 
@@ -291,7 +306,7 @@ node bin/trace-canvas.mjs setup --user --agents codex,agy
   - 第一次用时，macOS 会问是否允许页面控制终端，点允许即可。之后可以在「系统设置 → 隐私与安全性 → 自动化」里改。
 
   agent 也可以自己领下一条待办：`/trace-canvas pick`（Codex 里是 `$trace-canvas pick`）。
-- **分派**：对一个 agent 说「分派」（`/trace-canvas dispatch`，在手机上的 Claude app 里也行），每条线上新记的待办就交给正在做这条线的 agent，也就是最后在这条线上干过活的那个会话（只是在这里结束、只是从别的线给它记待办、或者之后已经绑到别的线的会话，都不算；从别的线在这里记过结果的会话，只有这条线自己的会话都没在这里干过活时才算）。几台机器都做过这条线时，先给正在运行的会话（本机的优先），再给本机最新的，最后是哪台都算的最新的。指定了机器的待办（`trace-canvas dispatch --on bsuperstation`，或者记待办时带 `on`）交给那台机器上这条线最新的会话，那边没有就通过 ssh 在那边新开一个。正在运行的 Claude Code 会话由这个 agent 发消息过去；已经停了的会话带着待办恢复；没人做的线新开一个会话（Claude Code 会打开 Remote Control，在 Claude app 里看得到）。在 macOS 和 Linux 桌面上，每个都在新的终端标签页或窗口里打开，规则同上。「新」是指还没人认领、那个 agent 也还不知道的待办：你自己记的（在页面、手机或命令行上），或者别的会话替这条线记的。分出去的待办就有了主人，不会再分一次（`--all` 连这条线的 agent 自己记的也分）。点名一条待办（而不是一条线），就只分这一条，不管是谁记的。指定给某个 agent（Claude Code、Codex 或 Antigravity）的待办，只交给这条线上那个 agent 的会话，没有就新开一个，指定人不会被改掉；Codex 的 `<heartbeat>` 这类自动会话不算这条线上干活的人。命令行：`trace-canvas dispatch [线|待办…]`，加 `--print` 只打印命令（不指定、不保存）。agent 收到的是：新待办的 id 加各自标题的前 40 个字（最多列 20 条，全文它用 `trace_tasks` 读），先做这些；然后接着做这条线上其他写好、能做、归它或没人认领的待办。写着等你、先讨论、搁置的，或指给别的 agent 的，原样不动；对外或难以撤回的事（发布、发邮件、强推、删除）先记成一个问题问你。正在运行的会话不会被再开一个窗口：在 tmux 里空闲的直接把话打进去，否则留一张便条，等它这一轮结束时交给它。
+- <a id="分派"></a>**分派**：对一个 agent 说「分派」（`/trace-canvas dispatch`，在手机上的 Claude app 里也行），每条线上新记的待办就交给正在做这条线的 agent，也就是最后在这条线上干过活的那个会话（只是在这里结束、只是从别的线给它记待办、或者之后已经绑到别的线的会话，都不算；从别的线在这里记过结果的会话，只有这条线自己的会话都没在这里干过活时才算）。几台机器都做过这条线时，先给正在运行的会话（本机的优先），再给本机最新的，最后是哪台都算的最新的。指定了机器的待办（`trace-canvas dispatch --on bsuperstation`，或者记待办时带 `on`）交给那台机器上这条线最新的会话，那边没有就通过 ssh 在那边新开一个。正在运行的 Claude Code 会话由这个 agent 发消息过去；已经停了的会话带着待办恢复；没人做的线新开一个会话（Claude Code 会打开 Remote Control，在 Claude app 里看得到）。在 macOS 和 Linux 桌面上，每个都在新的终端标签页或窗口里打开，规则同上。「新」是指还没人认领、那个 agent 也还不知道的待办：你自己记的（在页面、手机或命令行上），或者别的会话替这条线记的。分出去的待办就有了主人，不会再分一次（`--all` 连这条线的 agent 自己记的也分）。点名一条待办（而不是一条线），就只分这一条，不管是谁记的。指定给某个 agent（Claude Code、Codex 或 Antigravity）的待办，只交给这条线上那个 agent 的会话，没有就新开一个，指定人不会被改掉；Codex 的 `<heartbeat>` 这类自动会话不算这条线上干活的人。命令行：`trace-canvas dispatch [线|待办…]`，加 `--print` 只打印命令（不指定、不保存）。agent 收到的是：新待办的 id 加各自标题的前 40 个字（最多列 20 条，全文它用 `trace_tasks` 读），先做这些；然后接着做这条线上其他写好、能做、归它或没人认领的待办。写着等你、先讨论、搁置的，或指给别的 agent 的，原样不动；对外或难以撤回的事（发布、发邮件、强推、删除）先记成一个问题问你。正在运行的会话不会被再开一个窗口：在 tmux 里空闲的直接把话打进去，否则留一张便条，等它这一轮结束时交给它。
 - **回到那次对话**：agent 记下的每条记录都保存了是在哪个会话里记的。记录面板里**记在这个会话里**一栏可以打开那次对话或复制恢复命令，`trace_read_thread` 里是 `from`。
 - **开局就知道情况**：三个 agent 无论哪个开新会话，hook 都会告诉它：在哪条线上、线的目标、分给它的待办、还有谁在这条线上，以及（配好位置地图时）本机上的东西在哪里。
 - 记录、实时线头和 Agent 视图都会标出是哪个 agent 做的。每个会话都有自己的恢复命令：`claude --resume`、`codex resume` 或 `agy --conversation`。
@@ -318,6 +333,21 @@ node bin/trace-canvas.mjs sync
 - **在这台电脑上接着做另一台的活：** 在另一台电脑上跑过的会话，会经 ssh 在那台机器的 tmux 会话里恢复，关掉窗口或断网都不影响它继续跑（线路面板里的**在 <机器> 上恢复**）。agent 在另一台电脑上写的报告和图，这台也能打开：**从 <机器> 拉取**经 ssh 把它拷过来（只支持密钥登录），并标明副本来自哪台。
 - **别的机器上正在跑的会话**：在**更多 → 其他电脑的会话**里打开（默认关闭；画布知道还有别的电脑时才出现这个选项）。打开后，页面开着时服务每 15 秒用 `ssh <机器> trace-canvas live --json` 读一次别的机器上的会话（要配好密钥免密码，用的是 `BatchMode`），所以实时栏里能看到它们，前面带着机器名；点开后给出 ssh 恢复命令。**分派**也能找到别的机器上的 agent：那边停着的会话，通过 ssh 在那边恢复；那边正在跑的会话发不了消息，交给你处理。每台机器都要有 `trace-canvas` 命令，`setup --user` 会配好。
 - **新电脑：** 如果这个仓库里还有一张位置地图（`tools/where.py`，记录代码、数据和 NAS 目录在每台机器上的位置），那里的会话一开始就会被告知东西在哪；`trace_where` 和 `trace-canvas where <关键词>` 可以查询；仓库里的 `bootstrap.sh` 能一次装好一台新电脑。另一台电脑已经在用的名字，`setup` 会拒绝。
+
+### 同步可能在哪里出错，有什么保护
+
+同步按单份文档进行，取最新的那份；它不会把两处修改合并。
+
+- **同一条记录在两次同步之间被两台机器都改了：** 后改的生效，另一处修改丢失。同一条线上的不同记录不会互相冲突。画布服务开着时最多 2 分钟同步一次，所以要在这个时间窗里两边都改，或者其中一台中途离线，才会发生。
+- **删除会同步：** 一台机器上删掉的记录，其他机器上也会删掉（在那台机器的文件里记成一条删除标记）。
+- **一份过时的数据副本**看起来就像一次大批量删除。2026-11-04 出过一次，删掉 124 条记录，连着两次，当时还没有下面这些保护：
+  - 一次同步要删超过 50 条时什么都不写，并说明原因；确实要删就用 `trace-canvas sync --allow-deletes`；
+  - 每台机器的文件写明由哪个数据目录写入，同一个机器名下的第二个目录（测试或演示副本）会被拒绝；新目录确实要接替旧的时用 `--adopt`；
+  - 从没同步过的数据目录，第一次同步不删任何东西。
+- **离线：** 什么都传不过去；同步会说明，上次同步失败或别的机器超过一天没更新时，**更多**上会出现一个点。
+- **实时状态**（谁正在跑）不同步；打开**其他电脑的会话**后改为经 ssh 读取。
+
+**备份和修复。** 第一次同步改写线 id 之前，数据文件会先复制一份到 `~/.trace-canvas/data.json.before-first-sync`。之后，位置地图仓库的 git 历史保留每台机器文件的每个版本。画布本身目前还没有恢复命令：要回退，只能从那段历史里手动取出旧文件。`trace-canvas backup-fix` 管的是你的项目文件，不是画布：它列出记录里提到、但本机上找不到的文件，记下项目搬到了哪里、备份在哪里，加 `--restore` 时在你同意后把文件拷回来。`trace-canvas doctor` 会检查同步是否正常，以及哪些项目没有备份记录。
 
 ![笔记本上把待办交给 Codex，同步之后它回来时已由 Codex 勾选，产出标着「在 workstation 上」（虚构数据）](docs/gif-machines.zh.gif)
 

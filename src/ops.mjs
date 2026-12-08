@@ -120,6 +120,8 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
   if (!ag) throw new Error(`Hand to whom? One of ${Object.keys(AGENTS).join(', ')}`);
   let todo = null, tid = d.commits[ref] && d.commits[ref].kind !== 'task' ? null : resolveThreadRef(d, ref);
   if (!tid || tid === INBOX) { todo = openTodo(findTodo(d, { task: ref, thread })); tid = threadIdOf(d, todo); todo.assignee = to; }
+  // A merged line's work goes on on the line it leads to, as a record logged to it does (addCommit).
+  if (tid !== INBOX && d.threads[tid]) tid = leadsTo(d, d.threads[tid]).id;
   const th = tid === INBOX ? null : d.threads[tid];
   if (!th) throw new Error('Put the to-do on a line first; the inbox has no folder or goal to hand over');
   // Ids go into shell commands as they are (TRACE_CANVAS_THREAD=…, a tmux session's name), and imported data may carry any id.

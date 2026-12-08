@@ -453,3 +453,14 @@ test('a stopped session here whose folder is gone is not resumed (cd would fail)
   const by = Object.fromEntries(dispatch(d, { refs: ['Kept', 'Moved'] }, env).map(r => [r.thread.name, [r.action, r.session && r.session.id]]));
   assert.deepEqual(by, { Kept: ['resume', 'a'], Moved: ['start', undefined] });
 });
+
+test('handing over a merged line hands over the line it was merged into', async () => {
+  const { handTo, mergeThreads } = await import('../src/ops.mjs');
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-handmerged-')) };
+  const d = emptyData(), [a, b] = ['Line A', 'Line B'].map(name => createThread(d, { name }).id);
+  addCommit(d, { thread: b, kind: 'task', title: 'y' });
+  mergeThreads(d, { sources: [b], target: a }, env);
+  const r = handTo(d, { ref: 'Line B', to: 'claude' }, env);
+  assert.equal(r.thread.id, a);
+  assert.match(r.command, new RegExp(`TRACE_CANVAS_THREAD=${a} `));
+});

@@ -217,3 +217,15 @@ test('a page write with a time given as text (an exported file, a record from be
     assert.deepEqual([readData().commits.c1.ts, readData().commits.c1.title], [Date.parse('2026-12-08T10:00:00Z'), '42']);
   } finally { server.close(); server.closeAllConnections(); }
 });
+
+test('a record written without a title gets an empty one, so precedents and retro do not fail on every query', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-srv-notitle-'));
+  const { startServer } = await import('../src/server.mjs');
+  const { cases } = await import('../src/precedents.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  try {
+    assert.equal((await fetch(url + 'api/docs/commits/c1', { method: 'PUT', headers: { 'X-Trace-Canvas': '1' }, body: JSON.stringify({ thread: 'inbox', kind: 'decision', ts: 1 }) })).status, 200);
+    assert.equal(readData().commits.c1.title, '');
+    assert.doesNotThrow(() => cases(readData()));
+  } finally { server.close(); server.closeAllConnections(); }
+});

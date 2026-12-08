@@ -115,8 +115,9 @@ Write title, stuck and rule in ${lang === 'zh' ? 'Chinese' : 'English'}. Reply w
 // Rounds, time, corrections and sessions per piece, worst first by rounds per unit of difficulty.
 export function rankRetro(prompts, items) {
   const by = new Map(prompts.map(p => [p.i, p]));
-  return (items || []).map(it => {
-    const ps = [...new Set((it.messages || []).map(Number))].map(n => by.get(n)).filter(Boolean).sort((a, b) => a.ts - b.ts);
+  // The model's answer as it came: a list where one is asked for may be text or an object ("1,2"), which threw away the whole retro.
+  return (Array.isArray(items) ? items : []).filter(it => it && typeof it === 'object').map(it => {
+    const ps = [...new Set((Array.isArray(it.messages) ? it.messages : []).map(Number))].map(n => by.get(n)).filter(Boolean).sort((a, b) => a.ts - b.ts);
     // Time spent: the gaps between messages, each capped at 30 minutes, so a night away does not count.
     let ms = 0;
     for (let k = 1; k < ps.length; k++) ms += Math.min(ps[k].ts - ps[k - 1].ts, 30 * 60e3);
@@ -147,10 +148,13 @@ export function askAgent(prompt, { timeout = 600000, env = process.env } = {}) {
     child.on('error', e => { clearTimeout(timer); reject(e); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code !== 0) return reject(new Error(err.trim().slice(-500) || `${cmd} exited with ${code}`));
+      if (code !== 0) { if (outFile) fs.rmSync(outFile, { force: true }); return reject(new Error(err.trim().slice(-500) || `${cmd} exited with ${code}`)); }
       if (!codex) return resolve(out);
       try { resolve(fs.readFileSync(outFile, 'utf8')); fs.rmSync(outFile, { force: true }); } catch (e) { reject(e); }
     });
+    // An agent that exits without reading (not logged in, out of quota) breaks the pipe under a long prompt: with no listener
+    // that EPIPE ended the page server. 'close' reports the exit.
+    child.stdin.on('error', () => {});
     child.stdin.end(prompt);
   });
 }
@@ -200,7 +204,8 @@ export function applyRetro(d, { record, n, layer }, env = process.env) {
   const tid = threadIdOf(d, c);
   let where;
   if (layer === 'line') {
-    addCommit(d, { thread: tid, kind: 'decision', title: it.rule, body: [it.stuck, it.clear && `「${it.clear}」`].filter(Boolean).join('\n'), agent: 'Trace Canvas' });
+    // Once, as a rule goes into CLAUDE.md once: a double click or a second tab made a second decision.
+    if (!Object.values(d.commits).some(x => threadIdOf(d, x) === tid && x.kind === 'decision' && x.title === it.rule)) addCommit(d, { thread: tid, kind: 'decision', title: it.rule, body: [it.stuck, it.clear && `「${it.clear}」`].filter(Boolean).join('\n'), agent: 'Trace Canvas' });
     where = d.threads[tid] ? d.threads[tid].name : tid;
   } else if (layer === 'project') {
     // The line's folder: its path, or the folder most of its sessions ran in.

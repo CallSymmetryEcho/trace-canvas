@@ -43,6 +43,7 @@ export const terms = s => { const t = String(s).toLowerCase(); return new Set([.
 
 /** The cases most like query, the ones where the person spoke (an answer, a return, a pass) first among equals. */
 export function precedents(d, query, { limit = 8, thread } = {}) {
+  limit = Math.max(1, Number(limit) || 8); // -1 gave all but one (slice(0, -1))
   const q = terms(query);
   if (!q.size) return [];
   const said = c => (c.type === 'question' && c.outcome !== 'unanswered') || (c.type === 'review' && c.outcome !== 'pending');

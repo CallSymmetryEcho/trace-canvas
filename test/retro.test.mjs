@@ -156,3 +156,22 @@ test('a retro reads from where the last one ended up to now by default, or the r
   // Everything again: since 0.
   assert.equal((await runRetro(d, th.id, { env, ask, lang: 'en', since: 0 })).prompts, all.length);
 });
+
+test('an agent that exits without reading a long prompt is an error, not the end of the server; odd answers and repeats do no harm', async () => {
+  const { askAgent, rankRetro } = await import('../src/retro.mjs');
+  const { precedents } = await import('../src/precedents.mjs');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-ask-'));
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await assert.rejects(askAgent('x'.repeat(400000), { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } }), /exited with 1/);
+  // the model's answer with text where a list goes
+  assert.doesNotThrow(() => rankRetro([{ i: 1, ts: 1 }], [{ title: 'a', messages: '1,2' }, 'x', null]));
+  assert.deepEqual(rankRetro([], { items: 1 }), []);
+  // a rule applied to the line twice is one decision
+  const d = emptyData(), th = createThread(d, { name: 'L' });
+  const c = addCommit(d, { thread: th.id, kind: 'note', title: 'Retro', extra: { retro: { items: [{ rule: 'Ask first', layer: 'line' }] } } });
+  applyRetro(d, { record: c.id, n: 1, layer: 'line' }); applyRetro(d, { record: c.id, n: 1, layer: 'line' });
+  assert.equal(Object.values(d.commits).filter(x => x.kind === 'decision' && x.title === 'Ask first').length, 1);
+  // a negative limit is not "all but one"
+  for (let i = 0; i < 5; i++) addCommit(d, { thread: th.id, kind: 'decision', title: `Ask first ${i}` });
+  assert.ok(precedents(d, 'ask', { limit: -1 }).length <= 1);
+});

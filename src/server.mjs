@@ -40,7 +40,8 @@ function page(cfg, ai) {
   return `<!doctype html><html lang="${cfg.lang === 'zh' ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style><script>window.TRACE_CANVAS_SERVER=${boot.replace(/</g, '\\u003c')}</script></head><body>${body}</body></html>`;
 }
 
-const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Byte lengths: 'é' × 24 has the token's length in characters, not in bytes, and timingSafeEqual threw (a 500, not a 403).
+const same = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string') return false; const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 // ▶ Start opens a Terminal window on this Mac: from the phone only after trace-canvas phone --allow-start.
 // A terminal to open here: Terminal on macOS, a Linux desktop's terminal (agents.mjs terminalCommand).
 const canStart = remote => !!terminalCommand('') && (!remote || !!(readConfig().phone || {}).start);
@@ -198,6 +199,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
           doc = JSON.parse(await readBody(req));
           if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return send(res, 400, { error: 'body must be an object' });
           doc = shapeDoc(doc);
+          if (col === 'commits' && doc.title == null) doc.title = ''; // every reader takes a record's title as text (precedents, retro threw)
           const bad = badField(doc);
           if (bad) return send(res, 400, { error: `${bad} has the wrong type` });
         }

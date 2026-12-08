@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { importText, emptyData, mutate, readData, ensureThread, addCommit, readConfig, writeConfig } from '../src/store.mjs';
+import { importText, parseTs, emptyData, mutate, readData, ensureThread, addCommit, readConfig, writeConfig } from '../src/store.mjs';
 import { allowSafeTools, install, uninstall } from '../src/install.mjs';
 
 test('importText reads agent JSON lines and creates missing threads', () => {
@@ -228,4 +228,18 @@ test('a record written without a title gets an empty one, so precedents and retr
     assert.equal(readData().commits.c1.title, '');
     assert.doesNotThrow(() => cases(readData()));
   } finally { server.close(); server.closeAllConnections(); }
+});
+
+test('an import hangs each record from its line\'s last one exactly as one-by-one adds do, without a scan per record', () => {
+  const build = viaImport => {
+    const d = emptyData(); let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const lines = ['A', 'B', 'C'].map(n => ensureThread(d, n));
+    for (let i = 0; i < 20; i++) addCommit(d, { thread: lines[i % 3], title: 'pre' + i, ts: 1000 + Math.floor(rnd() * 40) });
+    const recs = Array.from({ length: 120 }, (_, i) => ({ title: 'imp' + i, thread: ['A', 'B', 'C'][i % 3], ts: 1000 + Math.floor(rnd() * 50) })); // ties too
+    if (viaImport) importText(d, recs.map(r => JSON.stringify(r)).join('\n'));
+    else for (const r of recs) addCommit(d, { thread: ensureThread(d, r.thread), kind: 'agent', title: r.title, ts: parseTs(r.ts) });
+    const title = id => d.commits[id].title;
+    return Object.values(d.commits).map(c => `${c.title}<-${c.parents.map(title)}`);
+  };
+  assert.deepEqual(build(true), build(false));
 });

@@ -314,10 +314,12 @@ export function evolveConfig(e) {
   if (!metric) throw new Error('Self-iteration needs a measure: how a round is judged better or worse');
   return { metric, rounds: num(e.rounds, 1, 20, 5), hours: num(e.hours, 1, 168, 24), limits: String(e.limits || '').trim().slice(0, 600) };
 }
-export function addCommit(d, { thread, kind = 'idea', title, body = '', links = [], agent = '', ts = Date.now(), parents, extra = {} }) {
+// `last`: a Map of each line's last record, kept across many calls (an import): finding it by a scan of every record each
+// time made importing 5000 records into a 40000-record canvas take 34 s, past the 15 s after which others take the lock.
+export function addCommit(d, { thread, kind = 'idea', title, body = '', links = [], agent = '', ts = Date.now(), parents, extra = {} }, last = null) {
   // A record for a merged line goes to the line it was merged into (the merge record itself stays where it is put).
   const at = thread === INBOX ? null : threadById(d, thread), tid = at ? (kind === 'merge' ? at : leadsTo(d, at)).id : INBOX;
-  const prev = extra.quest ? null : lastCommit(d, tid);
+  const prev = extra.quest ? null : last && last.has(tid) ? last.get(tid) : lastCommit(d, tid);
   const c = {
     id: uid('c'), thread: tid, kind: KINDS.includes(kind) ? kind : 'agent',
     title: String(title || '').slice(0, 500), body: String(body || '').slice(0, 8000),
@@ -325,6 +327,7 @@ export function addCommit(d, { thread, kind = 'idea', title, body = '', links = 
     parents: parents || (prev ? [prev.id] : []), done: false, machine: machineName(current), ...extra,
   };
   d.commits[c.id] = c;
+  if (last && !extra.quest) last.set(tid, prev && !(c.ts > prev.ts) ? prev : c); // as lastCommit would find it: the latest, the first of equals
   const t = d.threads[tid];
   if (t && t.status === 'parked' && kind !== 'merge') t.status = 'active';
   return c;
@@ -354,6 +357,7 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
   else if (data && typeof data === 'object') recs = [data];
   else recs = text.split('\n').map(l => { const s = l.trim().replace(/,$/, ''); if (!s.startsWith('{')) return null; try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
   let n = 0;
+  const last = new Map(); // each line's last record, for the next one to hang from
   for (const r of recs) {
     if (!r || typeof r !== 'object') continue;
     const title = String(r.title || r.summary || r.text || '').trim();
@@ -365,7 +369,7 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
       body: typeof r.body === 'string' ? r.body : (r.body ? JSON.stringify(r.body) : ''),
       links: Array.isArray(r.links) ? r.links : (r.link ? [r.link] : []),
       agent: r.agent || '', ts: parseTs(r.ts),
-    });
+    }, last);
     n++;
   }
   return n;

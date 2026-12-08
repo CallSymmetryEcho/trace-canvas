@@ -363,8 +363,7 @@ async function main() {
       // new session, each in a new terminal window (macOS, or a Linux desktop); a running Claude Code session is messaged by the agent
       // that called this (the skill), since only an agent can reach it.
       const { dispatch, awayCache } = await import('../src/ops.mjs');
-      const { terminalCommand } = await import('../src/agents.mjs');
-      const on = str(flag('on', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print && !!terminalCommand('');
+      const on = str(flag('on', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
       // --print only shows what would happen: nothing is assigned or saved.
       let rows = [];
       // Other machines are read over ssh in a dry run on a copy, never under the data lock (awayCache in src/ops.mjs).
@@ -379,7 +378,6 @@ async function main() {
       // decision profile; it works until it cannot decide, writes a summary and asks, and goes on after the answer (the
       // hook reminds it the switch is still on). --stop turns it off.
       const { startAutopilot, stopAutopilot, awayCache } = await import('../src/ops.mjs');
-      const { terminalCommand } = await import('../src/agents.mjs');
       const stop = !!flag('stop', false), json = !!flag('json', false), print = !!flag('print', false), ref = argv.join(' ').trim();
       if (!ref) { console.error('Usage: trace-canvas autopilot <line> [--stop] [--print] [--json]'); process.exit(1); }
       if (stop) { const th = mutate(d => stopAutopilot(d, { thread: ref })); console.log(`Autopilot is off on "${th.name}"; its agent stops before the next to-do.`); break; }
@@ -387,7 +385,7 @@ async function main() {
       const ask = { thread: ref, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
       try { startAutopilot(readData(), ask); } catch {} // a dry run that only reads other machines; the real one below reports any error
       mutate(d => { rows = startAutopilot(d, ask); return print ? false : rows; });
-      await runRows(rows, { run: !print && !!terminalCommand(''), json });
+      await runRows(rows, { run: !print, json });
       if (!json && !print) console.log('\nAutopilot is asked: it turns on when a session takes the prompt (its hook says so) and stays on: the agent stops to ask what it cannot decide and goes on after your answer, until you stop it with trace-canvas autopilot <line> --stop.');
       break;
     }

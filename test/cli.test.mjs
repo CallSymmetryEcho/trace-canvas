@@ -59,3 +59,15 @@ test('find: the closest lines with their closest records, an archived line among
   assert.equal(JSON.parse(run('find', '--json', 'when2meet'))[0].name, 'Visa');
   assert.match(run('find', 'zebra'), /Nothing found/);
 });
+
+test('dispatch on a machine with no terminal starts the agent in tmux, as MCP and the page do, instead of only printing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-headless-')), bin = path.join(root, 'bin'), said = path.join(root, 'tmux.txt');
+  fs.mkdirSync(bin);
+  // A stand-in tmux: records what it is asked, has no sessions, starts nothing.
+  fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\necho "$1" >> '${said}'\n[ "$1" = has-session ] && exit 1\nexit 0\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TRACE_CANVAS_HOME: path.join(root, 'home'), TRACE_CANVAS_PLATFORM: 'freebsd', TRACE_CANVAS_DISABLE: '1', TRACE_CANVAS_MAP: '' };
+  execFileSync(process.execPath, [cli, 'log', 'Fix it', '--thread', 'Line A', '--kind', 'task'], { env, timeout: 10000 });
+  const out = execFileSync(process.execPath, [cli, 'dispatch'], { encoding: 'utf8', env, timeout: 20000 });
+  assert.match(out, /in tmux session tc-/);
+  assert.match(fs.readFileSync(said, 'utf8'), /new-session/);
+});

@@ -238,3 +238,18 @@ test('a data folder of its own (TRACE_CANVAS_HOME) never syncs to ~/agent-map un
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ map: '/from/config' }));
   assert.equal(readConfig({ TRACE_CANVAS_HOME: home }).map, '/from/config');
 });
+
+test('the map repository is packed as syncs add to it: loose objects do not pile up, history stays', () => {
+  const { a } = twoMachines();
+  fs.mkdirSync(path.join(a.map, 'x'));
+  for (let i = 0; i < 1500; i++) fs.writeFileSync(path.join(a.map, 'x', `f${i}`), `blob ${i}\n`);
+  git(a.map, 'add', 'x'); git(a.map, 'commit', '-q', '-m', 'many'); // as many loose objects as a few hundred syncs leave
+  const loose = () => Number(/^count: (\d+)/m.exec(git(a.map, 'count-objects', '-v'))[1]);
+  assert.ok(loose() >= 1500);
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'L' }).id, kind: 'note', title: 'one' }); }, a.env);
+  const r = a.sync();
+  assert.ok(r.committed, JSON.stringify(r));
+  assert.ok(loose() < 100, `still loose: ${loose()}`);
+  assert.match(git(a.map, 'log', '--format=%s'), /canvas: mac\nmany\ninit/); // every commit is still there
+  assert.equal(git(a.map, 'fsck', '--connectivity-only'), '');
+});

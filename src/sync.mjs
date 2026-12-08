@@ -237,6 +237,10 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     if (!error && git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out !== '0') {
       pushed = git(mapDir, ['push', '-q']).ok || (pull(mapDir).ok && git(mapDir, ['push', '-q']).ok);
     }
+    // Each sync commits a whole snapshot: few objects, each megabytes, so git's own trigger (6,700 loose objects) never
+    // came and the repository reached 436 MB where 38 MB packed. Packed here once about a hundred are loose (git
+    // estimates the count), after the push so a sync is not held up; history is kept as it is.
+    if (committed) git(mapDir, ['-c', 'gc.auto=100', '-c', 'gc.autoDetach=false', 'gc', '--auto', '-q'], 0);
     fs.writeFileSync(path.join(home(env), '.sync-last'), String(Date.now()));
     // Commits that are still not on the remote mean the other machines do not have them: a failure, not a quiet "Committed".
     const unpushed = Number(git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out) || 0;

@@ -27,8 +27,10 @@ export function remoteLiveSync(machine) {
 /** The machines this canvas has heard of (its sessions and records say where they ran), other than this one. */
 export function otherMachines(d, env = process.env) {
   const me = readConfig(env).machine, seen = new Set();
-  for (const s of Object.values(d.sessions || {})) if (s.machine) seen.add(s.machine);
-  for (const c of Object.values(d.commits)) if (c.machine) seen.add(c.machine);
+  // A name from synced or imported data goes to ssh as its host: "-oProxyCommand=…" would be an option there (sync --nudge
+  // took it as it was). Only a name that can be a host is one.
+  for (const s of Object.values(d.sessions || {})) if (isMachine(s.machine)) seen.add(s.machine);
+  for (const c of Object.values(d.commits)) if (isMachine(c.machine)) seen.add(c.machine);
   seen.delete(me);
   return [...seen].sort();
 }

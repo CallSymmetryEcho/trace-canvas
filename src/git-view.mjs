@@ -282,13 +282,14 @@ export function pullFile(d, want, rec, env = process.env, run = execFile) {
   if (!isMachine(a.machine)) return Promise.resolve({ error: 'pull', machine: String(a.machine).slice(0, 60) });
   const f = v => (v.startsWith('~/') ? `"$HOME"/${q(v.slice(2))}` : q(v));
   // $f: the report on that machine; a relative one is looked for from the session's folder upward, as here.
-  const find = a.abs ? `f=${f(p)}; [ -f "$f" ] || exit 3; `
-    : `d=${q(a.cwd)}; while :; do [ -f "$d"/${q(p)} ] && break; [ "$d" = / ] && exit 3; d=$(dirname "$d"); done; f="$d"/${q(p)}; `;
+  // a.p: the path as place() made it (joined to the record's root, or the full one its text names), not the one asked for.
+  const find = a.abs ? `f=${f(a.p)}; [ -f "$f" ] || exit 3; `
+    : `d=${q(a.cwd)}; while :; do [ -f "$d"/${q(a.p)} ] && break; [ "$d" = / ] && exit 3; d=$(dirname "$d"); done; f="$d"/${q(a.p)}; `;
   const get = (sh, to) => new Promise(resolve => run('ssh', [...ARGS, a.machine, find + sh], { timeout: 30000, maxBuffer: cap + 2, encoding: 'buffer' }, (e, out) => {
     if (e) return resolve({ error: e.code === 3 ? 'gone' : 'pull', machine: a.machine });
     if (out.length > cap) return resolve({ error: 'bigImg' });
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.writeFileSync(to, out);
+    // In a callback a throw is no rejection but the end of the process (the page server, on a copy path that is a file).
+    try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, out); } catch { return resolve({ error: 'pull', machine: a.machine }); }
     resolve({ ok: true });
   }));
   return get(`exec head -c ${cap + 1} "$f"`, a.copy).then(async r => {

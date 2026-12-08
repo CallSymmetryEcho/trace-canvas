@@ -225,3 +225,18 @@ test('a PDF a record links goes the images\' way: handed over as it is, only whe
   assert.deepEqual(readLinkedImage(d, f), { type: 'application/pdf', data: Buffer.from('%PDF-1.4') });
   assert.equal(readLinkedImage(d, path.join(dir, 'other.pdf')).error, 'unlinked');
 });
+
+test('a pull asks the other machine for the path as placed (from the record root), and a copy it cannot write is an error, not the end of the process', async () => {
+  const { pullFile } = await import('../src/git-view.mjs');
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-pull-')), TRACE_CANVAS_MACHINE: 'here' };
+  const there = '/nonexistent-tc/there';
+  const d = { sessions: { s1: { id: 's1', cwd: there, machine: 'mac' } }, commits: { k: { id: 'k', session: 's1', machine: 'mac', links: [], files: ['talk/OUT.md'], root: there + '/proj' } } };
+  const calls = [];
+  await pullFile(d, 'talk/OUT.md', 'k', env, (bin, args, opts, cb) => { calls.push(args.at(-1)); cb(Object.assign(new Error('x'), { code: 3 })); });
+  assert.match(calls[0], new RegExp(`f='${there}/proj/talk/OUT.md'`));
+  // the copy's folder is a file: the write fails inside the ssh callback
+  const d2 = { sessions: { s1: { id: 's1', cwd: there, machine: 'mac' } }, commits: { a: { id: 'a', session: 's1', machine: 'mac', links: [there + '/a.md', there + '/a.md/b.md'] } } };
+  const ok = (bin, args, opts, cb) => cb(null, Buffer.from('# hi'));
+  assert.deepEqual(await pullFile(d2, there + '/a.md', 'a', env, ok), { ok: true });
+  assert.equal((await pullFile(d2, there + '/a.md/b.md', 'a', env, ok)).error, 'pull');
+});

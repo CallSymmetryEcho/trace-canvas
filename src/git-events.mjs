@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // `git commit`, also with options before the subcommand (`git -C dir -c k=v commit`), as a command
 // of its own: not `git log --grep commit`, and not code that merely mentions git and commit.
-export const GIT_COMMIT = /(?:^|[\s;&|(`])git(?:\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)|--?[\w-]+(?:=\S*)?))*\s+commit\b/m;
+export const GIT_COMMIT = /(?:^|[\s;&|(`])git(?:\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)|--?\w[\w-]*(?:=\S*)?))*\s+commit\b/m; // \w first: "--a" read as "-"+"-a" or "--"+"a" made it exponential
 
 // The folder a commit command ran in: `git -C <dir>`, else after the `cd <dir>`s before the commit,
 // else cwd. Quotes, ~ and $HOME are handled; anything cleverer (other variables, subshells) gives cwd.

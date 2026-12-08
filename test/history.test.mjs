@@ -139,3 +139,25 @@ test('sessions in the repository\'s worktrees count, a sibling folder\'s do not;
   const plan = collect(d, folder, s.env);
   assert.deepEqual([plan.commits, plan.older, plan.sessions.map(x => x.id)], [[], null, ['n-1']]);
 });
+
+test('a branch named like an option is no branch, a subject with record separators is one commit, and a machine name like an ssh option is no machine', async () => {
+  const s = sandbox(), d = emptyData();
+  const git = (...a) => execFileSync('git', ['-C', s.repo, ...a], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'Me', GIT_AUTHOR_EMAIL: 'me@x', GIT_COMMITTER_NAME: 'Me', GIT_COMMITTER_EMAIL: 'me@x', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  // a ref named "--output=<file>": as a branch it was an option to git log, which wrote (emptied) that file
+  const out = path.join(s.root, 'PWNED');
+  git('update-ref', `refs/heads/--output=${out}`, 'HEAD');
+  const bad = createThread(d, { name: 'x', key: `tripsplit@--output=${out}`, note: s.repo });
+  collect(d, bad, s.env);
+  assert.equal(fs.existsSync(out), false);
+  // a subject carrying \x1e and \x1f: one commit, not a made-up one with any sha and time
+  fs.writeFileSync(path.join(s.root, 'msg'), `evil\x1e${'d'.repeat(40)}\x1f1\x1fx\x1fy\x1fpwned`);
+  fs.writeFileSync(path.join(s.repo, 'a.md'), 'evil'); git('add', '.'); git('commit', '-q', '--cleanup=verbatim', '-F', path.join(s.root, 'msg'));
+  const th = createThread(d, { name: 'tripsplit', key: 'tripsplit', note: s.repo });
+  const shas = collect(d, th, s.env).commits.map(c => c.sha);
+  assert.equal(shas.length, s.shas.length + 1);
+  assert.ok(!shas.includes('d'.repeat(40)));
+  const { otherMachines } = await import('../src/remote.mjs');
+  const { GIT_COMMIT } = await import('../src/git-events.mjs');
+  assert.deepEqual(otherMachines({ sessions: { a: { machine: '-oProxyCommand=touch /tmp/x' }, b: { machine: 'lab-pc' } }, commits: {} }, s.env), ['lab-pc']);
+  const t = Date.now(); GIT_COMMIT.test('git ' + '--a=b '.repeat(30)); assert.ok(Date.now() - t < 200, 'no exponential backtracking');
+});

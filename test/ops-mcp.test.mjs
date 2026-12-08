@@ -407,3 +407,15 @@ test('mcp refuses text given as an object (it made a line named [object Object])
   assert.equal(c.isError, undefined); // a number given as text is fine
   assert.ok(!fs.existsSync(path.join(home, 'data.json')) || !JSON.stringify(JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8')).threads).includes('[object Object]'));
 });
+
+test('a transcript with odd lines (null, a cut line, a null block, a path that is not text) is read past them and captured', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tc-odd-')), 's.jsonl');
+  const e = o => JSON.stringify(o);
+  fs.writeFileSync(file, [e({ type: 'user', sessionId: 's', cwd: '/tmp', timestamp: '2026-12-08T00:00:00Z', message: { role: 'user', content: 'Fix the bug please' } }),
+    '{"type":"assistant","message":{"content":[{"type":"text","text":"half', 'null', '42', '[]',
+    e({ type: 'assistant', message: { content: [null, { type: 'tool_use', id: 'u1', name: 'Edit', input: { file_path: 5 } }, { type: 'tool_use', id: 'u2', name: 'Bash', input: null }] } }),
+    e({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u2', content: { weird: 1 } }] } })].join('\n'));
+  const s = parseTranscript(file);
+  assert.deepEqual([s.turns.length, s.turns[0].prompt, s.turns[0].files], [1, 'Fix the bug please', []]);
+  assert.doesNotThrow(() => captureSession(emptyData(), s, { summary: 'x' }, env));
+});

@@ -98,6 +98,7 @@ export function parseTranscript(file) {
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     let j; try { j = JSON.parse(line); } catch { continue; }
+    if (!j || typeof j !== 'object') continue; // a line that is JSON but not an entry (null, a number) is skipped like a cut one
     const ts = j.timestamp ? Date.parse(j.timestamp) : null;
     if (ts) { s.startedAt = s.startedAt ?? ts; s.endedAt = ts; }
     if (j.sessionId) s.sessionId = j.sessionId;
@@ -132,11 +133,12 @@ export function parseTranscript(file) {
       const u = j.message.usage;
       if (u && !counted.has(j.message.id)) { counted.add(j.message.id); turn.tokens += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0); }
       for (const b of content) {
+        if (!b) continue;
         if (b.type === 'text' && b.text && b.text.trim()) { turn.text = b.text.trim(); turn.textTs = ts; }
         else if (b.type === 'tool_use') {
           const input = b.input || {};
           pending.set(b.id, { name: b.name, input });
-          if (EDIT_TOOLS.has(b.name)) { const f = input.file_path || input.notebook_path; if (f && !isScratch(f, j.cwd || s.cwd || '') && !turn.files.includes(f)) turn.files.push(f); }
+          if (EDIT_TOOLS.has(b.name)) { const f = input.file_path || input.notebook_path; if (typeof f === 'string' && f && !isScratch(f, j.cwd || s.cwd || '') && !turn.files.includes(f)) turn.files.push(f); }
           else if (b.name === 'Bash') {
             const targets = redirectTargets(input.command || '', j.cwd || s.cwd || '').filter(f => !isScratch(f, j.cwd || s.cwd || ''));
             for (const f of targets) if (!turn.files.includes(f)) turn.files.push(f);

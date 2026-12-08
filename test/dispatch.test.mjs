@@ -441,3 +441,15 @@ test('a dispatch whose agent did not start leaves the to-do unassigned, so the n
   assert.equal(readData().commits[ids[1]].assignee, 'codex'); // one set before stays
   assert.equal(mutate(d => dispatch(d, { refs: ['Trip'] })).length, 1); // offered again
 });
+
+test('a stopped session here whose folder is gone is not resumed (cd would fail): its line gets a new session', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-gonecwd-'));
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
+  const d = emptyData(), now = Date.now();
+  const [kept, moved] = ['Kept', 'Moved'].map(name => createThread(d, { name }).id);
+  d.sessions.a = { id: 'a', thread: kept, agent: 'Claude Code', cwd: tmp, last: now - 7e6 };
+  d.sessions.b = { id: 'b', thread: moved, agent: 'Claude Code', cwd: path.join(tmp, 'deleted'), last: now - 7e6 };
+  for (const t of [kept, moved]) addCommit(d, { thread: t, kind: 'task', title: 'Go on', ts: now - 6e5 });
+  const by = Object.fromEntries(dispatch(d, { refs: ['Kept', 'Moved'] }, env).map(r => [r.thread.name, [r.action, r.session && r.session.id]]));
+  assert.deepEqual(by, { Kept: ['resume', 'a'], Moved: ['start', undefined] });
+});

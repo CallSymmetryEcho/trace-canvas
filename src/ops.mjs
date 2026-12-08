@@ -179,7 +179,9 @@ export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agent
   // here from its own line, when none has worked here); of those a running one, this machine's before another's (whose
   // messages do not reach it yet); then this machine's latest; then the latest anywhere. A to-do assigned to an agent
   // goes only to that agent's sessions (or a new one of it).
-  const pool = ctx.ranked.get(tid).filter(id => (!machine || machineOf(id) === machine) && (!agent || known.get(id).agent === AGENTS[agent].name) && !known.get(id).gone), own = pool.filter(onLine), c = own.length ? own : pool;
+  const pool = ctx.ranked.get(tid).filter(id => (!machine || machineOf(id) === machine) && (!agent || known.get(id).agent === AGENTS[agent].name) && !known.get(id).gone
+    // A stopped session here whose folder is gone cannot be resumed (cd fails): the to-dos get a new session, as handTo does.
+    && !(machineOf(id) === me && !runOf(id) && known.get(id).cwd && !fs.existsSync(known.get(id).cwd))), own = pool.filter(onLine), c = own.length ? own : pool;
   return c.find(id => machineOf(id) === me && runOf(id)) || c.find(id => runOf(id)) || c.find(id => machineOf(id) === me) || c[0];
 }
 /**
@@ -752,8 +754,8 @@ const awayRun = (machine, cmd, id) => ({ command: remote(machine, cmd), tmux: { 
 /**
  * True when a Claude Code session of this machine can no longer be resumed: its project's folder of conversations is
  * there and its own file is not, there or under any other project (`claude --resume` answers "No conversation found").
- * ponytail: Claude Code only, and only while the project's folder exists; a Codex session or a vanished folder is
- * not judged (then the resume command is offered as before). Add them when one is met.
+ * ponytail: Claude Code only, and only while the project's folder exists; a Codex session is not judged (then the
+ * resume command is offered as before). A session whose working folder is gone: lineAgent passes it over.
  */
 export function conversationGone(s, env = process.env) {
   if (!s || !s.cwd || !/^claude --resume /.test(s.resume || '') || (s.machine && s.machine !== readConfig(env).machine)) return false;

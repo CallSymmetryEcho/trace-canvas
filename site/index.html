@@ -191,6 +191,8 @@ h3 { position: relative; font: 700 clamp(28px, 3vw, 38px)/1.15 var(--f-display);
 .fact { background: var(--surface-2); border: 1px solid var(--rule-soft); border-radius: 12px; padding: 18px 20px; }
 .fact b { display: block; font: 700 40px/1 var(--f-display); margin-bottom: 10px; }
 .fact p { font-size: 15.5px; color: var(--muted); }
+.news .fact b { font-size: 26px; line-height: 1.1; }
+.news-more { margin-top: 20px; font-size: 15.5px; }
 
 /* demos and tutorials */
 .grid { display: grid; gap: 22px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); padding: 12px 0 24px; }
@@ -317,6 +319,7 @@ footer a { color: inherit; }
   <nav>
     <a href="#tutorial"><span data-l="en">Tutorial</span><span data-l="zh">教程</span></a>
     <a href="#tour"><span data-l="en">Tour</span><span data-l="zh">导览</span></a>
+    <a href="#new"><span data-l="en">0.4.0</span><span data-l="zh">0.4.0</span></a>
     <a href="#demos"><span data-l="en">Demos</span><span data-l="zh">功能演示</span></a>
     <a href="#videos"><span data-l="en">Videos</span><span data-l="zh">视频</span></a>
     <a href="#install"><span data-l="en">Install</span><span data-l="zh">安装</span></a>
@@ -348,8 +351,8 @@ footer a { color: inherit; }
       <p class="small"><span data-l="en">Runs locally · open source (MIT) · light on tokens</span><span data-l="zh">本地运行 · 开源（MIT）· 很省 token</span></p>
     </div>
     <figure class="panel">
-      <div class="frame"><video data-clip="demo" width="760" height="428" muted loop playsinline preload="none"></video></div>
-      <figcaption><span data-l="en">Records from agents arrive on the canvas, a new session appears as its own line, and two lines are merged back. Made-up data.</span><span data-l="zh">agent 的记录陆续出现在画布上，新会话成为一条新线路，再把两条线合并回来。虚构数据。</span></figcaption>
+      <div class="frame"><video data-clip="demo" width="1280" height="720" muted loop playsinline preload="none"></video></div>
+      <figcaption><span data-l="en">Codex, Grok Build and Antigravity add to two lines as they work, and your decision lands beside theirs. Made-up data.</span><span data-l="zh">Codex、Grok Build、Antigravity 边做边往两条线上记，你的决定也记在旁边。虚构数据。</span></figcaption>
     </figure>
   </div>
 </section>
@@ -361,7 +364,7 @@ footer a { color: inherit; }
     <header class="sec-head veil">
       <p class="kicker"><span data-l="en">Start here</span><span data-l="zh">从这里开始</span></p>
       <h2><i class="dot"></i><span data-l="en">The full 0.3.0 tutorial</span><span data-l="zh">0.3.0 完整教程</span></h2>
-      <p><span data-l="en">Ten minutes from install to running agents on several machines.</span><span data-l="zh">10 分钟，从装好到几台电脑一起用 agent。</span></p>
+      <p><span data-l="en">Ten minutes from install to running agents on several machines. Recorded with 0.3.0; what 0.4.0 adds is <a href="#new">below</a>.</span><span data-l="zh">10 分钟，从装好到几台电脑一起用 agent。这是 0.3.0 版录的，0.4.0 新增的内容见<a href="#new">下面</a>。</span></p>
     </header>
     <div class="player panel">
       <!-- data-embed: the player URL, {t} is the start second (an empty one says "plays here once it is published"). YouTube: https://www.youtube-nocookie.com/embed/<id>?autoplay=1&amp;rel=0&amp;start={t} · Bilibili: https://player.bilibili.com/player.html?bvid=<bv>&amp;autoplay=1&amp;high_quality=1&amp;t={t} -->
@@ -496,9 +499,22 @@ footer a { color: inherit; }
         <figcaption><span data-l="en">Goals on a phone: tap to edit.</span><span data-l="zh">手机上的目标页，点一下就改。</span></figcaption>
       </figure>
     </article>
-    <article class="st wide">
+    <article class="st">
       <div class="st-text panel">
         <span class="num" aria-hidden="true">08</span>
+        <p class="kicker"><span data-l="en">A coordinating agent</span><span data-l="zh">统筹 agent（dawn）</span></p>
+        <h3><i class="dot"></i><span data-l="en">One session looks after every line</span><span data-l="zh">一个会话，管所有线</span></h3>
+        <p data-l="en">Not a new feature: a way to use the ones here. One Claude Code session you talk to, often from your phone. What you say becomes a to-do on the right line; it asks before handing it to that line's agent, and its patrol tells you what needs you, what is done, what is stuck and what to follow up. <a href="https://github.com/CallSymmetryEcho/trace-canvas/blob/main/docs/dawn.md" target="_blank" rel="noopener">Set it up ↗</a></p>
+        <p data-l="zh">不是新功能，是现有功能的一种用法：单独开一个 Claude Code 会话，你只和它说话，常常是在手机上。你说一句，它记成待办，落到对的线上；派给那条线的 agent 之前先问你；巡检时告诉你哪些等你、哪些做完了、哪些卡住了、哪些该跟进。<a href="https://github.com/CallSymmetryEcho/trace-canvas/blob/main/docs/dawn.zh-CN.md" target="_blank" rel="noopener">怎么搭 ↗</a></p>
+      </div>
+      <figure class="st-media phone panel">
+        <div class="frame"><video data-clip="dawn" width="540" height="912" muted loop playsinline preload="none"></video></div>
+        <figcaption><span data-l="en">From the phone: a to-do on the right line, then a patrol.</span><span data-l="zh">在手机上说一句：待办落到对的线上，再看一次巡检。</span></figcaption>
+      </figure>
+    </article>
+    <article class="st wide">
+      <div class="st-text panel">
+        <span class="num" aria-hidden="true">09</span>
         <p class="kicker"><span data-l="en">Local and light</span><span data-l="zh">本地、轻量</span></p>
         <h3><i class="dot"></i><span data-l="en">On your computer, light on tokens</span><span data-l="zh">跑在你的电脑上，很省 token</span></h3>
         <div class="facts">
@@ -506,6 +522,27 @@ footer a { color: inherit; }
           <div class="fact"><b>MIT</b><p data-l="en">Open source, free to use.</p><p data-l="zh">开源，免费用。</p></div>
           <div class="fact"><b>~2%</b><p data-l="en">Measured over a week on my machine: about 2% of the tokens sessions processed was Trace Canvas text. <code>trace-canvas tokens</code> measures yours. The hooks run outside the model.</p><p data-l="zh">我这台电脑实测一周：会话处理的 token 里约 2% 来自 Trace Canvas，用 <code>trace-canvas tokens</code> 能测你自己的。hooks 在模型之外运行。</p></div>
         </div>
+      </div>
+    </article>
+  </section>
+
+  <section id="new">
+    <header class="sec-head veil">
+      <p class="kicker"><span data-l="en">New release</span><span data-l="zh">新版本</span></p>
+      <h2><i class="dot"></i><span data-l="en">What's new in 0.4.0</span><span data-l="zh">0.4.0 新在哪</span></h2>
+      <p><span data-l="en">Out on 7 December 2026. Work you hand out carries on when nobody is watching.</span><span data-l="zh">2026 年 12 月 7 日发布。派出去的活，没人盯着也接着干。</span></p>
+    </header>
+    <article class="st wide">
+      <div class="st-text panel news">
+        <div class="facts">
+          <div class="fact"><b><span data-l="en">Runs unattended</span><span data-l="zh">没人盯也接着干</span></b><p data-l="en">Dispatch and Autopilot can start agents in a background tmux session; a session that is running is woken, never resumed a second time.</p><p data-l="zh">分派和 Autopilot 可以在后台的 tmux 里启动 agent；正在跑的会话会被叫醒，不会被恢复第二遍。</p></div>
+          <div class="fact"><b><span data-l="en">Notes between sessions</span><span data-l="zh">会话之间留话</span></b><p data-l="en">A reply one session leaves for another reaches it on its own, without you passing it on.</p><p data-l="zh">一个会话给另一个留的话，对方自己会收到，不用你转。</p></div>
+          <div class="fact"><b>Grok Build</b><p data-l="en">xAI's <code>grok</code> joins Claude Code, Codex and Antigravity: its sessions show on the map and can be handed to-dos.</p><p data-l="zh">xAI 的 <code>grok</code> 和 Claude Code、Codex、Antigravity 一起上了画布：会话显示在图上，待办也能交给它。</p></div>
+          <div class="fact"><b><span data-l="en">Merges undo</span><span data-l="zh">合并能撤销</span></b><p data-l="en">Merging is done in one place, with checks, and can be undone.</p><p data-l="zh">合并统一由画布服务来做，先检查再合，合完还能撤销。</p></div>
+          <div class="fact"><b><span data-l="en">Save from the reader</span><span data-l="zh">阅读器能下载</span></b><p data-l="en">↓ saves the report, text or image you are reading to the device in your hand.</p><p data-l="zh">点 ↓，把正在看的报告、文本或图片存到手边这台设备上。</p></div>
+          <div class="fact"><b><code>backup-fix</code></b><p data-l="en">A project that moved to another disk, or lost files, is found again.</p><p data-l="zh">项目挪到别的盘、或者丢了文件，记录里的文件还能找回来。</p></div>
+        </div>
+        <p class="news-more"><a href="https://github.com/CallSymmetryEcho/trace-canvas/releases/tag/v0.4.0" target="_blank" rel="noopener"><span data-l="en">Release notes ↗</span><span data-l="zh">发布说明 ↗</span></a> · <a href="https://github.com/CallSymmetryEcho/trace-canvas/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span data-l="en">Changelog ↗</span><span data-l="zh">更新日志 ↗</span></a></p>
       </div>
     </article>
   </section>

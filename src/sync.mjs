@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { COLS, canonicalize, dataFile, home, jsonLine, mutate, readConfig, writeConfig } from './store.mjs';
+import { COLS, badField, canonicalize, dataFile, home, jsonLine, mutate, readConfig, shapeDoc, writeConfig } from './store.mjs';
 
 const KINDS = [...COLS, 'sessions'];
 const RED = '[redacted]';
@@ -55,7 +55,14 @@ function readFile(file) {
     if (j.k === 'machine') head = j;
     // a document that is no record (null, missing, a list: a file cut short or edited by hand) would be saved as it is and
     // stop every reader of the data on every machine that syncs, and be written back out: it is not an entry
-    else if (KINDS.includes(j.k) && j.id && (j.del || (j.doc && typeof j.doc === 'object' && !Array.isArray(j.doc)))) docs.set(`${j.k}/${j.id}`, { ...j, h: j.del ? 'del' : canonical(j.doc) });
+    // nor is one with a field of the wrong type (a ts of "soon", links as one string): an import refuses it, and taken
+    // here it stopped the readers that format it (find, trace_list_threads) and went on to every machine. A ts or title
+    // that is only written differently (a date as text, a number) is read as an import reads it; a ts that is no date is
+    // not made "now" as an import makes it: read again at every sync it would change every time and travel back and forth.
+    else if (KINDS.includes(j.k) && j.id && (j.del || (j.doc && typeof j.doc === 'object' && !Array.isArray(j.doc) && !(typeof j.doc.ts === 'string' && isNaN(Date.parse(j.doc.ts))) && !badField(shapeDoc(j.doc))))) {
+      const doc = j.del ? j.doc : shapeDoc(j.doc);
+      docs.set(`${j.k}/${j.id}`, { ...j, ...(j.del ? {} : { doc }), h: j.del ? 'del' : canonical(doc) });
+    }
   }
   return { head, docs };
 }
@@ -142,7 +149,7 @@ export function tidyRebase(mapDir) {
 function pull(mapDir) {
   tidyRebase(mapDir);
   const f = git(mapDir, ['fetch', '-q']);
-  if (!f.ok) return f;
+  if (!f.ok) return { ...f, net: true }; // the remote could not be reached: offline, pushed next time
   const r = git(mapDir, ['rebase', '-q', '--autostash', '@{u}'], 0);
   if (!r.ok) git(mapDir, ['rebase', '--abort'], 0);
   return r;
@@ -187,7 +194,9 @@ function noteStatus(env, failed, others) {
   const old = syncStatus(env) || {}, at = Date.now();
   try { fs.writeFileSync(statusFile(env), JSON.stringify({ at, failed: failed || null, failedSince: failed ? old.failedSince || at : null, lastOk: failed ? old.lastOk || null : at, others: others || old.others || {} })); } catch {} // it feeds the page's notice only: this sync's own result still goes back to the caller
 }
-const firstErr = out => String(out || '').split('\n').map(l => l.trim()).filter(Boolean).pop() || 'unknown error';
+// git's own "fatal:" or "error:" line when there is one: it names the cause (the index.lock that is in the way), where the
+// last line was the advice after it.
+const firstErr = out => { const ls = String(out || '').split('\n').map(l => l.trim()).filter(Boolean); return ls.find(l => /^(fatal|error):/.test(l)) || ls.pop() || 'unknown error'; };
 
 export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALLOW_DELETES === '1', adopt = env.TRACE_CANVAS_ADOPT === '1' } = {}) {
   const cfg = readConfig(env), mapDir = cfg.map, machine = cfg.machine;
@@ -233,15 +242,17 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     if (res.text !== before) fs.writeFileSync(file, res.text);
     fs.writeFileSync(keysFile, res.keys.join('\n'));
-    let committed = false, pushed = false, error = null;
+    let committed = false, pushed = false, error = null, pushError = null;
     if (git(mapDir, ['status', '--porcelain', '--', `canvas/${machine}.jsonl`]).out) {
       git(mapDir, ['add', '--', `canvas/${machine}.jsonl`]);
       const c = git(mapDir, ['commit', '-q', '-m', `canvas: ${machine}`, '--', `canvas/${machine}.jsonl`]);
       committed = c.ok;
-      if (!c.ok) error = c.out.split('\n').slice(-3).join(' ');
+      if (!c.ok) error = firstErr(c.out);
     }
     if (!error && git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out !== '0') {
-      pushed = git(mapDir, ['push', '-q']).ok || (pull(mapDir).ok && git(mapDir, ['push', '-q']).ok);
+      const p1 = git(mapDir, ['push', '-q']), again = p1.ok ? null : pull(mapDir), p2 = again && again.ok ? git(mapDir, ['push', '-q']) : null;
+      pushed = p1.ok || !!(p2 && p2.ok);
+      if (!pushed) { const out = (p2 || (again && !again.ok ? again : p1)).out; pushError = (String(out).split('\n').map(l => l.trim()).find(l => /^remote:\s*\S/.test(l) && !/^remote:\s*(error:)?\s*$/.test(l)) || firstErr(out)); } // the remote's own reason (a hook that refused it) before git's "failed to push"
     }
     // Each sync commits a whole snapshot: few objects, each megabytes, so git's own trigger (6,700 loose objects) never
     // came and the repository reached 436 MB where 38 MB packed. Packed here once about a hundred are loose (git
@@ -252,9 +263,12 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     const unpushed = Number(git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out) || 0;
     const others = {};
     for (const f of fs.readdirSync(dir)) if (f.endsWith('.jsonl') && f !== `${machine}.jsonl`) { const ct = Number(git(mapDir, ['log', '-1', '--format=%ct', '--', `canvas/${f}`]).out) * 1000; if (ct) others[f.slice(0, -6)] = ct; }
-    const failed = error || (!pulled.ok ? `could not pull: ${firstErr(pulled.out)}` : unpushed ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed` : null);
+    // A pull that failed with the remote reached (a conflict, a detached HEAD, a file in the way) is no "offline": said
+    // so, it was never looked into and the commits piled up unpushed.
+    if (!error && !pulled.ok && !pulled.net) error = `could not pull: ${firstErr(pulled.out)}`;
+    const failed = error || (!pulled.ok ? `could not pull: ${firstErr(pulled.out)}` : unpushed ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed${pushError ? `: ${pushError}` : ''}` : null);
     noteStatus(env, failed, others);
-    return { machine, imported: res.imported, changed: res.changed, moved: res.moved, committed, pushed, unpushed, offline: !pulled.ok, error };
+    return { machine, imported: res.imported, changed: res.changed, moved: res.moved, committed, pushed, unpushed, offline: !pulled.ok && !!pulled.net, error, ...(pushError ? { pushError } : {}) };
   } catch (e) {
     noteStatus(env, String(e && e.message || e));
     return { error: String(e && e.message || e) };

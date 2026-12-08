@@ -319,7 +319,8 @@ export function evolveConfig(e) {
 export function addCommit(d, { thread, kind = 'idea', title, body = '', links = [], agent = '', ts = Date.now(), parents, extra = {} }, last = null) {
   // A record for a merged line goes to the line it was merged into (the merge record itself stays where it is put).
   const at = thread === INBOX ? null : threadById(d, thread), tid = at ? (kind === 'merge' ? at : leadsTo(d, at)).id : INBOX;
-  const prev = extra.quest ? null : last && last.has(tid) ? last.get(tid) : lastCommit(d, tid);
+  // Given parents (git history, a merge, a fork) need no scan for the line's last record: it went unused.
+  const prev = extra.quest || parents ? null : last && last.has(tid) ? last.get(tid) : lastCommit(d, tid);
   const c = {
     id: uid('c'), thread: tid, kind: KINDS.includes(kind) ? kind : 'agent',
     title: String(title || '').slice(0, 500), body: String(body || '').slice(0, 8000),
@@ -327,7 +328,7 @@ export function addCommit(d, { thread, kind = 'idea', title, body = '', links = 
     parents: parents || (prev ? [prev.id] : []), done: false, machine: machineName(current), ...extra,
   };
   d.commits[c.id] = c;
-  if (last && !extra.quest) last.set(tid, prev && !(c.ts > prev.ts) ? prev : c); // as lastCommit would find it: the latest, the first of equals
+  if (last && !extra.quest) { if (parents) last.delete(tid); else last.set(tid, prev && !(c.ts > prev.ts) ? prev : c); } // as lastCommit would find it: the latest, the first of equals
   const t = d.threads[tid];
   if (t && t.status === 'parked' && kind !== 'merge') t.status = 'active';
   return c;

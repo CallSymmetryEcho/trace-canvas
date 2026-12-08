@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A changed file opens after the agent moved into its project.** A turn's record kept the folder its files are listed from only when that differed from the hook's current folder. A session begun in the home folder whose agent then `cd`'d into the project reported the project as its folder, so no root was kept, and the reader looked from where the session began: "missing", on every machine. A record with files now always keeps its root (an imported conversation's too).
+
 - **Finding where something came up before.** `trace_list_threads` with a query matched the exact string only and said how many records a line had, not which. It now matches by words (character pairs for Chinese), ranks the lines, returns the closest 8, archived ones too, and gives each line's 3 closest records to read with `trace_read_thread` (ids) before a whole line is read. On a canvas of 5,700 records a search is about 0.15 s and 1,500 tokens; the skill says to search this way when earlier work is mentioned.
 
 - **Records Grok Build logs with the canvas tools are Grok's.** The check that tells who started the tool server never matched (it expected `ps` output without its line end), so a `trace_log` from Grok was signed Claude Code, and `mine: true` gave it Claude's to-dos. The same slip sat in the check for Codex's shared daemon, which could hand one session's line to every later Codex session. Both are fixed; a Grok session is also known by its `GROK_SESSION_ID`. Dispatch to Grok is now checked with real sessions: started, typed into while idle, and resumed.

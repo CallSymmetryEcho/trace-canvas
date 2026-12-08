@@ -201,3 +201,19 @@ test('a turn that writes in two repositories lists both files, and both open', a
   assert.deepEqual([one.files, one.root], [['only.md'], path.join(top, 'north')], 'one repository: as before');
   assert.equal(readLinkedMd(d1, 'only.md', one.id, env).text, '# only.md');
 });
+
+// 2026-12-08: a session started in ~ whose agent cd'd into ~/Desktop/Graduation_Affair. The hook's cwd was the project
+// by then, so the record kept no root ("same as the session's folder") and the reader looked from ~: "missing".
+test('a changed file opens when the agent moved into the project after the session began: the record always keeps its root', async () => {
+  const { handleHook } = await import('../src/hook.mjs'); const { readData } = await import('../src/store.mjs');
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tc-cd-'))), proj = path.join(top, 'Desktop', 'proj');
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(top, 'home'), TRACE_CANVAS_MAP: '' };
+  fs.mkdirSync(proj, { recursive: true }); fs.mkdirSync(env.TRACE_CANVAS_HOME); fs.writeFileSync(path.join(env.TRACE_CANVAS_HOME, 'config.json'), JSON.stringify({ turns: 'changes' }));
+  handleHook({ session_id: 's-cd', cwd: top, hook_event_name: 'UserPromptSubmit', prompt: 'Write the notes' }, env);
+  fs.writeFileSync(path.join(proj, 'notes.md'), '# notes');
+  handleHook({ session_id: 's-cd', cwd: proj, hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: path.join(proj, 'notes.md') }, tool_response: {} }, env);
+  handleHook({ session_id: 's-cd', cwd: proj, hook_event_name: 'Stop', last_assistant_message: 'Wrote them.' }, env);
+  const d = readData(env), c = Object.values(d.commits).find(x => x.files);
+  assert.deepEqual([c.files, c.root, d.sessions['s-cd'].cwd], [['notes.md'], proj, top]);
+  assert.equal(readLinkedMd(d, 'notes.md', c.id, env).text, '# notes');
+});

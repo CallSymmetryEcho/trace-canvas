@@ -535,7 +535,7 @@ export function captureSession(d, parsed, { sessionId, thread, separate = false,
       if (t.text && (detail === 'all' || acted || last)) {
         const files = t.files.map(f => rel(root, f));
         const body = (detail === 'all' && i > 0 ? `> ${firstLine(t.prompt, 300)}\n\n` : '') + turnBody(cfg.lang, t.text, files, t.todos);
-        put(hashId('c', `${sid}:${t.uuid}:turn`), { kind: 'agent', title: headline(t.text) || tr(cfg.lang, 'turnChanged', files.length), body, agent: AGENT, ts: t.textTs || t.ts, links, extra: files.length ? { files: files.slice(0, 50) } : {} });
+        put(hashId('c', `${sid}:${t.uuid}:turn`), { kind: 'agent', title: headline(t.text) || tr(cfg.lang, 'turnChanged', files.length), body, agent: AGENT, ts: t.textTs || t.ts, links, extra: files.length ? { files: files.slice(0, 50), root } : {} });
       }
     });
   }

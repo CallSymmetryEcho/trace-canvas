@@ -342,7 +342,9 @@ export function handleHook(input, env = process.env) {
       const log = cfg.turns === 'all' ? !!(msg || acted) : cfg.turns === 'changes' ? acted : false;
       if (log) {
         const t = thread(state.lastPrompt);
-        addCommit(d, { thread: t.id, kind: 'agent', title: headline(msg) || tr(cfg.lang, 'turnChanged', files.length), body: turnBody(cfg.lang, msg, files, todos), agent: ag.name, links: [ag.resume(sid), ...namedReports(msg, state.fileRoot || cwd)], extra: { session: sid, files: files.slice(0, 50), ...(files.length && state.fileRoot && !samePlace(state.fileRoot, cwd) ? { root: state.fileRoot } : {}) } });
+        // root always: the reader cannot tell it from the session's folder, which is where the session began, not where this
+        // turn ended (an agent that cd'd into the project reports that folder as cwd from then on).
+        addCommit(d, { thread: t.id, kind: 'agent', title: headline(msg) || tr(cfg.lang, 'turnChanged', files.length), body: turnBody(cfg.lang, msg, files, todos), agent: ag.name, links: [ag.resume(sid), ...namedReports(msg, state.fileRoot || cwd)], extra: { session: sid, files: files.slice(0, 50), ...(files.length ? { root: state.fileRoot || cwd } : {}) } });
       }
       state.turnFiles = []; state.turnTodos = []; state.turnActions = 0; state.turnLogged = false; state.turnTask = ''; state.turnPrompt = '';
     } else if (ev === 'SessionEnd') {

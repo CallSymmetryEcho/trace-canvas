@@ -464,3 +464,11 @@ test('handing over a merged line hands over the line it was merged into', async 
   assert.equal(r.thread.id, a);
   assert.match(r.command, new RegExp(`TRACE_CANVAS_THREAD=${a} `));
 });
+
+test('a failed tmux start says why in a line, not with the whole command', async () => {
+  const { startDetached } = await import('../src/agents.mjs');
+  const fail = (code, extra = {}) => (cmd, args, o, cb) => cb(Object.assign(new Error('Command failed: ssh ' + 'x'.repeat(4000)), { code, ...extra }), '', '');
+  assert.equal(await startDetached({ machine: 'lab', name: 'n', cmd: 'x' }, fail(255)), 'lab could not be reached over ssh');
+  assert.equal(await startDetached({ machine: 'lab', name: 'n', cmd: 'x' }, fail(null, { killed: true })), 'no answer in 30 s from lab');
+  assert.equal(await startDetached({ machine: '', name: 'n', cmd: 'x' }, fail(1)), 'tmux exited 1');
+});

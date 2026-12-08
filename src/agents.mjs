@@ -205,7 +205,8 @@ export function startDetached({ machine, name, cmd }, run = execFile, wait = 3) 
   return new Promise(done => run(file, args, { timeout: 30e3, ...opts }, (err, out, errOut) => {
     if (!err) return done('');
     done(err.code === 3 ? 'no-tmux' : err.code === 4 ? 'exists' : err.code === 5 ? `the agent stopped at once${machine ? ` on ${machine}` : ''}: ${String(out).trim().split('\n').join(' / ')}`
-      : String(errOut || err.message).trim() || `${machine ? 'ssh' : 'tmux'} exited ${err.code}`);
+      // Not err.message: it is the whole command, kilobytes of it.
+      : String(errOut || '').trim() || (err.killed ? `no answer in 30 s${machine ? ` from ${machine}` : ''}` : machine && err.code === 255 ? `${machine} could not be reached over ssh` : `${machine ? 'ssh' : 'tmux'} exited ${err.code}`));
   }));
 }
 /** Opens what a dispatch or Autopilot row needs. With row.tmux (another machine): starts it there in tmux, then opens

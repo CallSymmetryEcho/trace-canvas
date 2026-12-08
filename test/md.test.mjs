@@ -217,3 +217,11 @@ test('a changed file opens when the agent moved into the project after the sessi
   assert.deepEqual([c.files, c.root, d.sessions['s-cd'].cwd], [['notes.md'], proj, top]);
   assert.equal(readLinkedMd(d, 'notes.md', c.id, env).text, '# notes');
 });
+
+test('a PDF a record links goes the images\' way: handed over as it is, only when linked', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-pdf-')), f = path.join(dir, 'form.pdf');
+  fs.writeFileSync(f, '%PDF-1.4'); fs.writeFileSync(path.join(dir, 'other.pdf'), '%PDF-1.4');
+  const d = { commits: { c1: { links: [f] } } };
+  assert.deepEqual(readLinkedImage(d, f), { type: 'application/pdf', data: Buffer.from('%PDF-1.4') });
+  assert.equal(readLinkedImage(d, path.join(dir, 'other.pdf')).error, 'unlinked');
+});

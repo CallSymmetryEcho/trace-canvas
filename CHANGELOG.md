@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A linked PDF opens.** A record's PDF (a submitted form, a checklist) showed as a path with no way to open it, on any machine. It now has **View** like an image: the reader shows it with the browser's own PDF viewer, with **Open in a new tab** above it and the download button; one only another machine has is pulled first, as reports and images are. 10 MB at most; no new dependency.
+
 - **Jump to: a record's panel shows where it is in the Branches view.** Opened from Goals or anywhere, a record of any kind has **Jump to** beside View thread: the Branches view opens at its row, in the middle of the screen and marked, with its line slid into the graph's window. The row is shown whatever would hide it (a folded group, a line merged in or archived, the kind filter, a zoomed-out level) until you pick something else; nothing is unfolded or unarchived. On a phone the record's page closes so the graph shows; on a computer the panel stays beside it.
 
 - **A changed file opens after the agent moved into its project.** A turn's record kept the folder its files are listed from only when that differed from the hook's current folder. A session begun in the home folder whose agent then `cd`'d into the project reported the project as its folder, so no root was kept, and the reader looked from where the session began: "missing", on every machine. A record with files now always keeps its root (an imported conversation's too).

@@ -215,7 +215,7 @@ const home = p => p.replace(/^~(?=\/|$)/, os.homedir());
 const links = (c, p) => (c.links || []).some(l => String(l).trim() === p);
 const isFile = f => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 // A file a record changed opens when it is a report or an image; code and data an agent touched are read only when linked.
-const CHANGED = /\.(md|markdown|txt|png|jpe?g|gif|webp|svg)$/i;
+const CHANGED = /\.(md|markdown|txt|png|jpe?g|gif|webp|svg|pdf)$/i;
 const MACHINE = /^[A-Za-z0-9][\w.-]*$/; // an ssh alias, never an option
 // The other machine a path this one does not have is likely on: one whose sessions run under the same home folder
 // (/Users/ann is the Mac's), or for a ~ path the machine that last worked on the record's line. '' when none.
@@ -312,7 +312,7 @@ export function readLinkedMd(d, want, rec, env = process.env) {
   } catch { return { error: 'missing' }; }
 }
 
-const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf' }; // a PDF goes the images' way: handed over as it is, for the browser's own viewer
 /** An image for the reader: one a record links, or (with from) one a linked .md report shows as ![alt](src), a relative src
  * taken from the report's folder. Nothing else is read; 10 MB at most. Returns { type, data } or { error }. */
 export function readLinkedImage(d, want, from, rec, env = process.env) {

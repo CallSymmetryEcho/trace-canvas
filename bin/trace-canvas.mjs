@@ -254,7 +254,7 @@ async function main() {
     }
     case 'mcp': {
       const { runMcp } = await import('../src/mcp.mjs');
-      if (!process.env.TRACE_CANVAS_AGENT && (await import('../src/agents.mjs')).grokCalls()) process.env.TRACE_CANVAS_AGENT = 'grok'; // from Claude's MCP config, which names no agent
+      if (!process.env.TRACE_CANVAS_AGENT && (process.env.GROK_SESSION_ID || (await import('../src/agents.mjs')).grokCalls())) process.env.TRACE_CANVAS_AGENT = 'grok'; // from Claude's MCP config, which names no agent
       runMcp();
       break;
     }

@@ -323,7 +323,7 @@ export const isGrokHook = (payload, env = process.env) => !!env.GROK_SESSION_ID 
 export function grokCalls(pid = process.ppid) {
   try {
     for (let i = 0; i < 4 && pid > 1; i++) {
-      const [, ppid, comm] = /^\s*(\d+)\s+(.*)$/.exec(execFileSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] })) || [];
+      const [, ppid, comm] = /^\s*(\d+)\s+(.*)/.exec(execFileSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] })) || [];
       if (!ppid) break;
       if (/(^|\/)grok$/.test(comm.trim())) return true;
       pid = Number(ppid);

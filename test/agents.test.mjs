@@ -380,3 +380,17 @@ test('a Grok Build session, which runs Claude Code\'s hooks as they are, is Grok
   const t = createThread(d, { name: 'Notes', note: work }); addCommit(d, { thread: t.id, kind: 'task', title: 'Sort the notes' });
   assert.match(handTo(d, { ref: 'Sort the notes', to: 'grok' }, env).command, / grok 'You are taking over the Trace Canvas line "Notes"/);
 });
+
+test('the tool server started by a process named grok (no agent named in Claude\'s MCP config) logs as Grok Build', async () => {
+  const { execFileSync } = await import('node:child_process'), { fileURLToPath } = await import('node:url');
+  const { readData } = await import('../src/store.mjs');
+  const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'trace-canvas.mjs');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tc-grokmcp-'))), sh = path.join(root, 'grok');
+  fs.copyFileSync('/bin/sh', sh); fs.chmodSync(sh, 0o755); // a parent whose process name is grok
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(root, 'home'), TRACE_CANVAS_MAP: '' };
+  for (const k of ['TRACE_CANVAS_THREAD', 'TRACE_CANVAS_TODO', 'TRACE_CANVAS_AGENT', 'GROK_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']) delete env[k];
+  const req = [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'trace_log', arguments: { title: 'From Grok', kind: 'note' } } }].map(r => JSON.stringify(r)).join('\n') + '\n';
+  execFileSync(sh, ['-c', '"$0" "$1" mcp; true', process.execPath, BIN], { input: req, env, encoding: 'utf8' }); // `; true` keeps the shell as the parent
+  assert.equal(Object.values(readData(env).commits)[0].agent, 'Grok Build');
+});

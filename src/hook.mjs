@@ -445,7 +445,7 @@ function whereHere(cfg, cwd) {
 function underSharedDaemon(pid = process.ppid) {
   try {
     for (let i = 0; i < 8 && pid > 1; i++) {
-      const [, ppid, cmd] = /^\s*(\d+)\s+(.*)$/.exec(execFileSync('ps', ['-ww', '-o', 'ppid=,command=', '-p', String(pid)], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] })) || [];
+      const [, ppid, cmd] = /^\s*(\d+)\s+(.*)/.exec(execFileSync('ps', ['-ww', '-o', 'ppid=,command=', '-p', String(pid)], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] })) || [];
       if (!ppid) break;
       if (/codex\S*\s+app-server/.test(cmd)) return true;
       pid = Number(ppid);

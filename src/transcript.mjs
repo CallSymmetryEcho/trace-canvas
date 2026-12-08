@@ -54,6 +54,7 @@ export function findTranscripts(projectDir, env = process.env) {
  */
 export function currentSessionId({ sessionId, projectDir, env = process.env, now = Date.now() } = {}) {
   if (sessionId) return sessionId;
+  if (env.TRACE_CANVAS_AGENT === 'grok' && env.GROK_SESSION_ID) return env.GROK_SESSION_ID; // before Claude's: a Grok started from a Claude Code session inherits that one's variable
   if (env.CLAUDE_CODE_SESSION_ID) return env.CLAUDE_CODE_SESSION_ID;
   // Codex and Gemini set no such variable; their hooks keep a live file per session, with the agent and cwd.
   const key = env.TRACE_CANVAS_AGENT;

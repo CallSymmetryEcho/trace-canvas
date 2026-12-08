@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Records Grok Build logs with the canvas tools are Grok's.** The check that tells who started the tool server never matched (it expected `ps` output without its line end), so a `trace_log` from Grok was signed Claude Code, and `mine: true` gave it Claude's to-dos. The same slip sat in the check for Codex's shared daemon, which could hand one session's line to every later Codex session. Both are fixed; a Grok session is also known by its `GROK_SESSION_ID`. Dispatch to Grok is now checked with real sessions: started, typed into while idle, and resumed.
+
 - **Branches: many lines slide, they are not squeezed.** Lines stay a fingertip apart (14 px on a phone, 12 elsewhere) and the graph keeps its share of the screen (a good third on a phone, two fifths elsewhere): about ten lines on a phone. With more, slide the graph sideways; the titles stay where they are. A count on each side says how many lines are out of sight and slides the graph that way when tapped. Picking a record or a line brings its line into the window; otherwise the window stays where you left it, and starts on the line that moved last.
 
 - **Branches: a family sits together.** Columns were handed out in the order the lines were made, across all groups, so a fork often landed five to eight columns from its parent and its curve swept over every line between. Now a line that forked off another comes right beside it (within two columns), and the lines of one group follow each other; a column is still reused once its line has ended.

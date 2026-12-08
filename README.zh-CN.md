@@ -298,7 +298,7 @@ node bin/trace-canvas.mjs setup --user --agents codex,agy
 
 Codex 没有通知事件，所以用权限请求来表示"等你"。这些已经用真实的 Codex 0.164 会话核对过（`test/fixtures/codex/`）：指令、shell 命令、`apply_patch` 改文件、提交、权限请求、会话开始时的上下文，以及通过 MCP 勾掉待办。Antigravity 的支持用真实的 agy 1.5 会话核对过：指令、命令、写文件、MCP 调用，以及子 agent 归到它所属的会话下。
 
-**Grok Build**（xAI 的终端 agent，`grok`）不用另外设置：它默认会运行 Claude Code 的 hooks 和 MCP 配置，所以装了 Claude Code 这一套之后，Grok 的会话就会出现在画布上，记成 Grok Build，恢复命令是 `grok -r <id>`，待办也可以指给它（`--to grok`）。已用真实的 Grok Build 1.0.92 会话核对过：指令、改文件、一轮结束、会话结束。它不接收 hook 在会话开头和每条指令时给的提示（所在的线、已有的待办），要靠它自己调用 `trace_tasks`。
+**Grok Build**（xAI 的终端 agent，`grok`）不用另外设置：它默认会运行 Claude Code 的 hooks 和 MCP 配置，所以装了 Claude Code 这一套之后，Grok 的会话就会出现在画布上，记成 Grok Build，恢复命令是 `grok -r <id>`，待办也可以指给它（`--to grok`）。已用真实的 Grok Build 会话（1.0.92、1.0.106）核对过：指令、改文件、一轮结束、会话结束，以及分派的三条路（新开会话、往 tmux 里空闲的会话打字、恢复已结束的会话），待办都由 Grok 自己勾掉。Grok 第一次进一个目录会先问是否信任它，分派出去的会话会停在那里等你回答，每个目录只问一次。它不接收 hook 在会话开头和每条指令时给的提示（所在的线、已有的待办），要靠它自己调用 `trace_tasks`。
 
 ## 多台电脑，同一张画布
 

@@ -187,7 +187,10 @@ export function handleHook(input, env = process.env) {
   if (env.TRACE_CANVAS_DISABLE === '1') return { skipped: 'disabled' };
   const ev = input.hook_event_name;
   if (!LIVE_EVENTS.includes(ev)) return { skipped: ev };
-  const sid = input.session_id || 'unknown';
+  // Without a session id there is no telling sessions apart: under one shared id ("unknown") every such session's turns
+  // and its line were one. Skipped, as the other hooks here skip it.
+  if (!input.session_id || typeof input.session_id === 'object') return { skipped: 'no session id' };
+  const sid = String(input.session_id);
   if (ev === 'UserPromptSubmit' && APP_PROMPT.test(String(input.prompt || ''))) {
     saveState(sid, { ...loadState(sid, env), ignored: true }, env);
     try { dropLive(sid, env); } catch {} // a live file left behind is dropped once its process is gone

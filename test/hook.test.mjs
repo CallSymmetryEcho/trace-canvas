@@ -442,3 +442,9 @@ test('a message a program sent in the person\'s place (one tag, one wrapped bloc
   for (const p of ['<heartbeat>', '<side-sessions-event>None of the sessions\nx</side-sessions-event>']) assert.ok(notTask(p), p);
   for (const p of ['<div> why is this tag not centred', 'Fix the login page']) assert.ok(!notTask(p), p);
 });
+
+test('a hook event without a session id is skipped, not filed under one shared "unknown" session', () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-nosid-')) };
+  for (const cwd of ['/tmp/a', '/tmp/b']) assert.deepEqual(handleHook({ hook_event_name: 'UserPromptSubmit', cwd, prompt: 'Write the report on the sensor data please' }, env), { skipped: 'no session id' });
+  assert.equal(Object.keys(readData(env).sessions).length, 0);
+});

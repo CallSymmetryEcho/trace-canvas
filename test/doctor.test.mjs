@@ -25,3 +25,11 @@ test('doctor names what is missing and how to fix it, and passes what is in plac
   r = byId();
   assert.deepEqual([r.hooks.ok, r.mcp.ok, r.skill.ok, r.server.ok], [true, true, true, true]);
 });
+
+test('doctor says the canvas cannot be read (every write is refused then), not only that backups could not be checked', t => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-doc-data-')); t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(top, 'tc'), PATH: '/usr/bin:/bin' }; fs.mkdirSync(env.TRACE_CANVAS_HOME);
+  fs.writeFileSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'), '{"threads":{"a":');
+  const r = doctor(env, path.join(top, 'home')).find(x => x.id === 'data');
+  assert.equal(r && r.ok, false);
+});

@@ -348,8 +348,12 @@ export function stopAutopilot(d, { thread }) {
   if (!th) throw new Error(`No line "${thread}"`);
   // The session that was running it is held at its next tool call (autopilotGate in src/hook.mjs) until the person
   // speaks to it or a new round starts, so turning it off stops it there, not only before its next to-do.
-  if (th.autopilot && th.autopilot.session) th.apStopped = { session: th.autopilot.session, at: Date.now() };
-  delete th.autopilot;
+  // Also a round lit on a line since merged into this one: trace_tasks and the Stop push show it on this line, so this
+  // is where the person turns it off (the merged line is folded into this one on the page).
+  for (const t of Object.values(d.threads)) if (t === th || (t.autopilot && leadsTo(d, t) === th)) {
+    if (t.autopilot && t.autopilot.session) t.apStopped = { session: t.autopilot.session, at: Date.now() };
+    delete t.autopilot;
+  }
   return th;
 }
 

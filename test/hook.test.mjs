@@ -495,3 +495,16 @@ test('a merge leaves an Autopilot round on its line: undone, it goes on there; a
   handedStop({ session_id: 'sR-session' }, s.env);
   assert.deepEqual([s.data().threads[X].autopilot.session, s.data().threads[Y].autopilot.session], [undefined, undefined]);
 });
+
+test('turned off on the line it was merged into, a lit round stops and its session is held', async () => {
+  const { stopAutopilot, mergeThreads, listTasks } = await import('../src/ops.mjs');
+  const { settleMerged } = await import('../src/store.mjs');
+  const s = sandbox(), now = Date.now();
+  const [A, B] = mutate(d => { const a = createThread(d, { name: 'LineA' }), b = createThread(d, { name: 'LineB' }); a.autopilot = { at: now - 9e4, session: 'sess-ap', on: now - 6e4 }; addCommit(d, { thread: a.id, kind: 'task', title: 'A todo' }); return [a.id, b.id]; }, s.env);
+  mutate(d => { mergeThreads(d, { sources: [A], target: B }); settleMerged(d); }, s.env);
+  mutate(d => stopAutopilot(d, { thread: B }), s.env);
+  const d = s.data();
+  assert.equal(d.threads[A].autopilot, undefined);
+  assert.equal(d.threads[A].apStopped.session, 'sess-ap');
+  assert.equal(listTasks(d, {}).find(x => x.id === B).autopilot, undefined);
+});

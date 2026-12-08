@@ -70,6 +70,9 @@ export function doctor(env = process.env, homeDir = os.homedir()) {
   const errs = log.split('\n').slice(-200).map(l => { try { return JSON.parse(l); } catch { return null; /* a cut or empty line */ } }).filter(e => e && Date.now() - e.at < 864e5);
   if (errs.length) { const e = errs[errs.length - 1]; add('hook-errors', 'warn', `A hook failed ${errs.length} time${errs.length === 1 ? '' : 's'} in the last day; the latest (${e.what}, ${new Date(e.at).toLocaleString()}): ${String(e.error).split('\n')[0]}`, 'Records of those moments may be missing. The details are in hook-errors.log in the data folder'); }
 
+  // The canvas itself: unreadable, every write is refused (rather than starting an empty canvas over it), so nothing records.
+  try { readData(env); } catch (e) { add('data', false, `The canvas can't be read, so nothing is being recorded: ${e.message}`, 'repair data.json, or put a copy from your backup or the sync repository in its place'); }
+
   // Backups: projects of open lines with no backup on record (trace-canvas backup-fix --backup). Reads records only.
   try {
     const none = unbackedProjects(readData(env), env);

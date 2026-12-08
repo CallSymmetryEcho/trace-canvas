@@ -92,9 +92,13 @@ export function syncDocs(d, { dir, machine, host = os.hostname(), now = Date.now
       continue;
     }
     const here = L ? !O || O.h !== L.h : O && !O.del; // created, edited or deleted here since the last file
-    if (here && !(R && R.t > now)) {
+    // A change made here came after the version this machine last wrote, even when that version's time is ahead of this
+    // clock (another machine's clock runs fast, or this one slow): stamped now, it lost to that version and the two
+    // machines stayed apart until the clocks caught up.
+    const t = Math.max(now, O ? O.t + 1 : 0);
+    if (here && !(R && R.t > t)) {
       changed++; if (!L) deleted++;
-      out.push(L ? { k, id, t: now, doc: L.doc } : { k, id, t: now, del: true });
+      out.push(L ? { k, id, t, doc: L.doc } : { k, id, t, del: true });
       continue;
     }
     if (R && (!O || R.t > O.t || (R.t === O.t && R.m > machine && R.h !== O.h)) && R.h !== (L ? L.h : 'del')) {

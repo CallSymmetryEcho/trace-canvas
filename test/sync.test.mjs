@@ -90,6 +90,21 @@ test('when both machines change the same record, the later change wins', () => {
   assert.equal(a.threads.t1.name, 'Methods (lab)');
 });
 
+test("a change made after taking another machine's version wins, even when that machine's clock runs ahead", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-skew-'));
+  const base = emptyData();
+  createThread(base, { id: 't1', name: 'Methods' });
+  const a = structuredClone(base), b = structuredClone(base);
+  const put = (m, d, now) => fs.writeFileSync(path.join(dir, `${m}.jsonl`), syncDocs(d, { dir, machine: m, now }).text);
+  put('mac', a, 100); put('lab', b, 100);
+  b.threads.t1.name = 'lab, clock an hour ahead'; put('lab', b, 3600100);
+  put('mac', a, 200); // the Mac takes the lab's version, stamped an hour ahead of its clock
+  a.threads.t1.name = 'Mac, later'; put('mac', a, 300);
+  put('lab', b, 3600400);
+  assert.equal(b.threads.t1.name, 'Mac, later');
+  assert.equal(a.threads.t1.name, 'Mac, later');
+});
+
 test('a sync that cannot reach the server says offline and keeps the commit for next time', () => {
   const { a } = twoMachines();
   git(a.map, 'remote', 'set-url', 'origin', path.join(os.tmpdir(), 'no-such-repo.git'));

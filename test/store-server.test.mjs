@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { importText, emptyData, mutate, readData, ensureThread, addCommit } from '../src/store.mjs';
+import { importText, emptyData, mutate, readData, ensureThread, addCommit, readConfig, writeConfig } from '../src/store.mjs';
 import { allowSafeTools, install, uninstall } from '../src/install.mjs';
 
 test('importText reads agent JSON lines and creates missing threads', () => {
@@ -173,4 +173,17 @@ test('a line named like a property every object has is a line of its own, not th
     const c = addCommit(d, { thread: ensureThread(d, name), title: 'hi' });
     assert.equal(d.threads[c.thread].name, name);
   }
+});
+
+test('a config file that cannot be read is not replaced by one setting: the others (phone token, map, sync id) stay', () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-config-')) };
+  const file = path.join(env.TRACE_CANVAS_HOME, 'config.json'), cut = '{"lang":"zh","homeId":"abc","map":"/x/agent-map"';
+  fs.writeFileSync(file, cut);
+  assert.equal(readConfig(env).lang, 'en'); // reading falls back to the defaults
+  assert.throws(() => writeConfig({ lang: 'en' }, env), /could not be read/);
+  assert.equal(fs.readFileSync(file, 'utf8'), cut);
+  fs.rmSync(file);
+  writeConfig({ lang: 'zh' }, env); writeConfig({ map: '/m' }, env); // no file: made from the defaults
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { lang: 'zh', map: '/m' });
+  assert.deepEqual(fs.readdirSync(env.TRACE_CANVAS_HOME), ['config.json']); // no temporary file left
 });

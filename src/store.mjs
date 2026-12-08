@@ -49,12 +49,13 @@ export function readData(env) {
   return d;
 }
 
-function writeData(d, env) {
-  const file = dataFile(env);
+// Written whole or not at all: a process killed half way leaves the old file, never half of the new one.
+function writeWhole(file, text) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(d));
+  fs.writeFileSync(tmp, text);
   fs.renameSync(tmp, file);
 }
+function writeData(d, env) { writeWhole(dataFile(env), JSON.stringify(d)); }
 
 export function withLock(fn, env) {
   fs.mkdirSync(home(env), { recursive: true });
@@ -131,11 +132,17 @@ export function machineName(env = process.env) {
 const realPlace = p => { try { return fs.realpathSync(String(p)); } catch { return path.resolve(String(p)); } };
 export const samePlace = (a, b) => !!a && !!b && realPlace(a) === realPlace(b);
 export const insidePlace = (p, dir) => { if (!p || !dir) return false; const a = realPlace(p), b = realPlace(dir); return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
+// A config file that cannot be read is not replaced by the patch alone: that lost the phone token, the map and the
+// data folder's sync id (homeId), after which the sync refused to write. Reading it (readConfig) still falls back to the defaults.
 export function writeConfig(patch, env) {
   fs.mkdirSync(home(env), { recursive: true });
-  let file = {};
-  try { file = JSON.parse(fs.readFileSync(configFile(env), 'utf8')); } catch {} // no config file yet: the defaults
-  fs.writeFileSync(configFile(env), JSON.stringify({ ...file, ...patch }, null, 2));
+  let file = {}, text = null;
+  try { text = fs.readFileSync(configFile(env), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; } // no config file yet: the defaults
+  if (text !== null) {
+    try { file = JSON.parse(text); } catch (e) { file = e; }
+    if (!file || typeof file !== 'object' || Array.isArray(file) || file instanceof Error) throw new Error(`${configFile(env)} could not be read, so the setting was not saved. Repair the file (or remove it to start from the defaults).`);
+  }
+  writeWhole(configFile(env), JSON.stringify({ ...file, ...patch }, null, 2));
 }
 
 export function toArrays(d) {

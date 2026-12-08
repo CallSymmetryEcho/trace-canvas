@@ -448,3 +448,23 @@ test('a hook event without a session id is skipped, not filed under one shared "
   for (const cwd of ['/tmp/a', '/tmp/b']) assert.deepEqual(handleHook({ hook_event_name: 'UserPromptSubmit', cwd, prompt: 'Write the report on the sensor data please' }, env), { skipped: 'no session id' });
   assert.equal(Object.keys(readData(env).sessions).length, 0);
 });
+
+test('an Autopilot round follows its line into a merge, starts with fresh push counters, and lights when it comes as a reply at Stop', async () => {
+  const { autopilotStop, handedStop } = await import('../src/hook.mjs');
+  const { mergeThreads } = await import('../src/ops.mjs');
+  const { settleMerged } = await import('../src/store.mjs');
+  const s = sandbox(), now = Date.now();
+  // merged while on: the round, with the to-do left, goes on on the target
+  const [A, B] = mutate(d => { const a = createThread(d, { name: 'LineA' }), b = createThread(d, { name: 'LineB' }); a.autopilot = { at: now - 9e4, session: 's1', on: now - 6e4 }; addCommit(d, { thread: a.id, kind: 'task', title: 'Left on A', ts: now - 5e4 }); return [a.id, b.id]; }, s.env);
+  mutate(d => { mergeThreads(d, { sources: [A], target: B }); settleMerged(d); }, s.env);
+  assert.match(autopilotStop({ session_id: 's1' }, s.env), new RegExp(`line "LineB" \\(thread ${B}\\).*next: Left on A`));
+  // the same session pushed on line B, then handed a round on line C: C's first stop pushes, the old counters are B's
+  autopilotStop({ session_id: 's1' }, s.env);
+  const C = mutate(d => { const c = createThread(d, { name: 'LineC' }); addCommit(d, { thread: c.id, kind: 'task', title: 'C first', ts: now }); delete d.threads[B].autopilot; c.autopilot = { at: now, session: 's1', on: now + 1 }; return c.id; }, s.env);
+  assert.match(autopilotStop({ session_id: 's1' }, s.env), new RegExp(`line "LineC" \\(thread ${C}\\).*next: C first`));
+  // a round left as a reply for a working session, delivered at Stop, lights its switch there
+  const D = mutate(d => { const t = createThread(d, { name: 'Promo' }); t.autopilot = { at: now }; addCommit(d, { thread: t.id, kind: 'task', title: 'Write post', ts: now }); addCommit(d, { thread: t.id, kind: 'note', title: 'Round for you', body: `Autopilot (beta) on the Trace Canvas line "Promo" (thread ${t.id}): go`, extra: { to: 's2-session' } }); return t.id; }, s.env);
+  assert.match(handedStop({ session_id: 's2-session' }, s.env), /Autopilot \(beta\) on the Trace Canvas line "Promo"/);
+  assert.equal(s.data().threads[D].autopilot.session, 's2-session');
+  assert.match(autopilotStop({ session_id: 's2-session' }, s.env), /next: Write post/);
+});

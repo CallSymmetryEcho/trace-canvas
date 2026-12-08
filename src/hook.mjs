@@ -531,7 +531,10 @@ export function autopilotStop(input, env = process.env) {
   // Reads only: its counters live in the session's state, so the running machine never writes the line (see the UserPromptSubmit part).
   const d = readData(env), th = Object.values(d.threads).find(t => t.autopilot && t.autopilot.session === sid);
   if (!th) return '';
-  const st = loadState(sid, env), ap = th.autopilot, since = Math.max(ap.on || 0, st.apTurn || 0);
+  const ap = th.autopilot, st0 = loadState(sid, env);
+  // The push counters belong to one round (its line and start): kept from an earlier round (another line, lit by a dispatch
+  // note), they let the new one stop at its first Stop, its line's done count measured against the old line's.
+  const st = st0.apRound === `${th.id}@${ap.on || 0}` ? st0 : { ...st0, apNudged: 0, apDoneAtNudge: 0 }, since = Math.max(ap.on || 0, st.apTurn || 0);
   const cs = Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === th.id);
   // Stopped to ask. To-dos waiting for review do not hold it: it clears the line, the person reviews them together.
   if (cs.some(c => c.ts > since && AUTOPILOT_END.test(c.title || ''))) return '';
@@ -549,7 +552,7 @@ export function autopilotStop(input, env = process.env) {
     const progress = cs.filter(c => isTodo(c) && c.done).length + open.length - todo.length + rounds; // ticked, asked about, handed out, rounds
     if ((!open.length && !evolving) || (st.apNudged && progress <= st.apDoneAtNudge)) return '';
     if (!todo.length && open.some(c => named(handed, c) && !named(asks, c))) return ''; // waiting for its workers: their results wake it
-    saveState(sid, { ...st, apNudged: (st.apNudged || 0) + 1, apDoneAtNudge: progress }, env);
+    saveState(sid, { ...st, apRound: `${th.id}@${ap.on || 0}`, apNudged: (st.apNudged || 0) + 1, apDoneAtNudge: progress }, env);
     const head = `${HEADS.nudge} "${th.name}" (thread ${th.id}), to clear its to-dos: ${open.length} open`;
     reason = !todo.length && evolving
       ? `${HEADS.evolve} "${th.name}" (thread ${th.id}): ${rounds} of ${ev.rounds} rounds done, its to-dos are ${open.length ? 'all waiting on the person' : 'cleared'}. Measure by "${firstLine(ev.metric, 200)}", log "Evolve round ${rounds + 1}: kept|reverted · <before → after>" for the round just done if not yet logged, then set the next 1-3 "Evolve: …" to-dos that should move the measure and do them. Stop with the "Autopilot summary" only when two rounds in a row kept nothing or the next step needs the person.`
@@ -578,11 +581,15 @@ export function autopilotGate(input, env = process.env) {
 // Replies other sessions logged for this one (trace_log to): handed over once, at its next turn. A session whose
 // process changes every turn (the Agent SDK) has a new messaging name each time, so a SendMessage reply misses it.
 // A reply that hands over an Autopilot round carries its whole prompt (the rules are the point); others stay short.
-const AUTOPILOT_PROMPT = /^Autopilot \(beta\) on the Trace Canvas line /;
+const AUTOPILOT_PROMPT = /^Autopilot \(beta\) on the Trace Canvas line /m;
+// A round handed over in a dispatch note or a reply lights its switch for this session, as the prompt typed in would.
+const lightSwitch = (d, sid, text) => { if (AUTOPILOT_PROMPT.test(text)) for (const t of Object.values(d.threads)) if (t.autopilot && !t.autopilot.session && text.includes(t.id)) t.autopilot = { ...t.autopilot, session: sid, on: Date.now() }; };
 export function takeReplies(sid, env = process.env, now = Date.now()) {
   const mine = c => c.to && !c.deliveredAt && sid.startsWith(c.to);
   if (!Object.values(readData(env).commits).some(mine)) return '';
-  const got = mutate(d => Object.values(d.commits).filter(mine).sort((a, b) => a.ts - b.ts).map(c => { c.deliveredAt = now; return c; }), env);
+  // Delivered at Stop (to a session that was working) a round's reply was marked delivered before UserPromptSubmit could
+  // light its switch from it: the round ran unlit, never pushed on nor gated. It lights here.
+  const got = mutate(d => Object.values(d.commits).filter(mine).sort((a, b) => a.ts - b.ts).map(c => { c.deliveredAt = now; lightSwitch(d, sid, `${c.title}\n${c.body || ''}`); return c; }), env);
   return got.length ? `Replies other sessions left for you on Trace Canvas: ${got.map(c => `[${c.id}] ${firstLine(c.title, 160)}${c.body ? ` — ${String(c.body).replace(/\s+/g, ' ').slice(0, AUTOPILOT_PROMPT.test(c.body) ? 8000 : 600)}` : ''}`).join(' | ')}` : '';
 }
 
@@ -595,7 +602,7 @@ const takeHanded = (sid, env, got = '') => {
   if (!h) return '';
   mutate(d => {
     delete d.sessions[sid].handed;
-    for (const t of Object.values(d.threads)) if (AUTOPILOT_PROMPT.test(h.prompt) && t.autopilot && !t.autopilot.session && h.prompt.includes(t.id)) t.autopilot = { ...t.autopilot, session: sid, on: Date.now() };
+    lightSwitch(d, sid, h.prompt);
   }, env);
   // ids: the line, then its to-dos. Stale when every to-do named was ticked or deleted since. Already here when the prompt
   // carries the note's opening or one of its to-dos (the line's id alone is also in a person's own question about the line).

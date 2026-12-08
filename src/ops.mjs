@@ -633,6 +633,9 @@ export function mergeThreads(d, { sources = [], target, newName, mode = 'merge' 
       // What undoing the merge puts back (unmergeThread): a merged line takes its target's group (settleMerged).
       src.mergedPrev ||= { status: src.status === 'merged' ? 'active' : src.status || 'active', group: src.group || '' };
       src.status = 'merged'; src.mergedInto = tid;
+      // Its to-dos go on on the target (settleMerged), and so does an Autopilot round on it: left behind, the round found no
+      // to-dos on the old line and let its agent stop, and trace_tasks on the target did not say Autopilot was on.
+      if (src.autopilot && !d.threads[tid].autopilot) { d.threads[tid].autopilot = src.autopilot; delete src.autopilot; }
     }
   }
   return { target: d.threads[tid], sources: names, mode, ...(again.length ? { already: again.map(id => d.threads[id].name) } : {}) };

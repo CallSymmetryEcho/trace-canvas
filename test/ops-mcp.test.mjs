@@ -346,3 +346,19 @@ test('a failed resume from another folder does not move the session there', asyn
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}\n');
   assert.equal(sessionDir(top, proj, file), top, 'a conversation that is there is followed');
 });
+
+test('a query finds where something came up by its words, on an archived line too, with the closest records to read', () => {
+  const d = { threads: {}, commits: {}, sessions: {} };
+  const a = createThread(d, { name: 'Phone mirroring' }), b = createThread(d, { name: 'Taxes' });
+  a.archived = Date.now();
+  addCommit(d, { thread: a.id, kind: 'agent', title: '第四轮没发出去：Vibe Island 的窗口盖住了 iPhone 镜像窗口' });
+  addCommit(d, { thread: a.id, kind: 'note', title: 'Lunch' });
+  addCommit(d, { thread: b.id, kind: 'note', title: 'Filed the return' });
+  const rows = listThreads(d, { query: 'Vibe Island 窗口盖住了镜像' }); // not the record's own wording
+  assert.deepEqual(rows.map(r => r.name), ['Phone mirroring']);
+  assert.ok(rows[0].archived);
+  assert.deepEqual(rows[0].hits.map(h => h.title.slice(0, 4)), ['第四轮没']);
+  assert.equal(rows[0].matches, 1);
+  assert.deepEqual(listThreads(d, { query: 'taxes' }).map(r => r.name), ['Taxes']); // a line's name still finds it
+  assert.equal(listThreads(d, { query: 'zebra' }).length, 0);
+});

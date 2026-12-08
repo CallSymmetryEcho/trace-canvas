@@ -12,6 +12,7 @@ import { desktopSessions } from './desktop.mjs';
 import { remoteLiveSync } from './remote.mjs';
 import { tr } from './i18n.mjs';
 import { findTranscript, projectsRoot } from './transcript.mjs';
+import { terms } from './precedents.mjs';
 
 const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -696,28 +697,36 @@ export function mergeDataset(d, incoming) {
 // records). Starred first, // then the latest. (The page's History wall uses the same rule.)
 export const keyRecords = cs => cs.filter(c => c.starred || (c.kind === 'note' && /^(收尾总结：|Wrap-up: )/.test(c.title)) || (!c.session && (c.links || []).some(l => /^~?\//.test(l))))
   .sort((a, b) => !!b.starred - !!a.starred || b.ts - a.ts).slice(0, 5);
-export function listThreads(d, { query, includeDone = true } = {}) {
-  const q = norm(query);
+export function listThreads(d, { query, includeDone = true, limit = 8 } = {}) {
+  // A query matches by words (for Chinese, character pairs: precedents' terms), so "where did this come up" finds a
+  // record that says it in other words; a record scores the query's words it holds, the ones in its title twice.
+  const q = norm(query), qt = q ? terms(q) : new Set(), has = (s, t = terms(s)) => { let n = 0; for (const w of qt) if (t.has(w)) n++; return n; };
+  const score = c => has(`${c.title} ${c.body || ''}`) + has(c.title);
   const by = {};
   for (const c of Object.values(d.commits)) (by[threadIdOf(d, c)] ||= []).push(c);
   const rows = [{ id: INBOX, name: 'Inbox', status: 'active' }, ...Object.values(d.threads).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))]
     .filter(t => includeDone || !['done', 'merged'].includes(t.status))
     .map(t => {
       const cs = (by[t.id] || []).sort((a, b) => a.ts - b.ts);
-      const hits = q ? cs.filter(c => norm(`${c.title} ${c.body}`).includes(q)).length : 0;
+      const hits = q ? cs.map(c => ({ c, s: score(c) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s || b.c.ts - a.c.ts) : [];
+      const best = hits.length ? hits[0].s : 0;
       return {
+        ...(q ? { _s: best + (norm(t.name).includes(q) ? 2 * qt.size + 1 : has(t.name)) } : {}),
         id: t.id, name: t.name, ...(t.group ? { group: t.group } : {}), status: t.status || 'active', records: cs.length,
         lastUpdate: cs.length ? new Date(cs[cs.length - 1].ts).toISOString() : null,
         ...(cs.some(c => c.session) ? { sessions: new Set(cs.map(c => c.session).filter(Boolean)).size } : {}),
         ...(t.parent ? { forkedFrom: (d.threads[t.parent] || {}).name || 'Inbox' } : {}),
         ...(t.mergedInto ? { mergedInto: (d.threads[t.mergedInto] || {}).name } : {}),
         // An archived line is off the canvas: its key records say where its outputs are without reading the whole line.
-        ...(t.archived ? { archived: new Date(t.archived).toISOString(), key: keyRecords(cs).map(c => ({ id: c.id, title: c.title.slice(0, 120), ...(c.links && c.links.length ? { links: c.links } : {}) })) } : {}),
-        ...(q ? { matches: hits } : {}),
+        ...(t.archived ? { archived: new Date(t.archived).toISOString() } : {}),
+        ...(t.archived && !q ? { key: keyRecords(cs).map(c => ({ id: c.id, title: c.title.slice(0, 120), ...(c.links && c.links.length ? { links: c.links } : {}) })) } : {}),
+        // matches: the records holding at least half of what the best one holds; hits: the closest three, to read with trace_read_thread (ids).
+        ...(q ? { matches: hits.filter(x => 2 * x.s >= best).length, hits: hits.slice(0, 3).map(x => ({ id: x.c.id, kind: x.c.kind, title: x.c.title.slice(0, 120) })) } : {}),
         latest: cs.length ? cs[cs.length - 1].title.slice(0, 80) : '',
       };
     });
-  return q ? rows.filter(r => r.matches || norm(r.name).includes(q)) : rows;
+  // ponytail: the closest `limit` lines, scored record by record on every search; an index if a canvas outgrows it (6,000 records: ~0.2 s).
+  return q ? rows.filter(r => r._s > 0).sort((a, b) => b._s - a._s).slice(0, limit).map(({ _s, ...r }) => r) : rows;
 }
 
 // A command run on another machine over ssh (machine names are the ssh aliases), in the user's login shell there:

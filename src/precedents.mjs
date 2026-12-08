@@ -39,7 +39,7 @@ export function cases(d, { thread } = {}) {
 }
 
 // Words and, for Chinese, character pairs: enough to match "推送" in one record with "推送到 GitHub" in another.
-const terms = s => { const t = String(s).toLowerCase(); return new Set([...(t.match(/[a-z0-9]{2,}/g) || []), ...[...t.replace(/[^\p{Script=Han}]+/gu, ' ').matchAll(/(?=(\p{Script=Han}{2}))/gu)].map(m => m[1])]); };
+export const terms = s => { const t = String(s).toLowerCase(); return new Set([...(t.match(/[a-z0-9]{2,}/g) || []), ...[...t.replace(/[^\p{Script=Han}]+/gu, ' ').matchAll(/(?=(\p{Script=Han}{2}))/gu)].map(m => m[1])]); };
 
 /** The cases most like query, the ones where the person spoke (an answer, a return, a pass) first among equals. */
 export function precedents(d, query, { limit = 8, thread } = {}) {

@@ -53,6 +53,10 @@ Call `trace_fork` with `from` (the thread or record the user named) and `name`. 
 
 When the user wants a forked line to stand on its own (no longer drawn as a branch of the line it came from), call `trace_detach` with `thread`. If they want the request that started it to move over too, find that record on the parent line with `trace_read_thread` and pass its id as `take`. Never edit the data file by hand for this. Report it in one line.
 
+## recall: where did this come up before
+
+When the user refers to earlier work ("we did this before", "what did we decide about X"), or you need what a finished line found, search before reading: call `trace_list_threads` with `query` (a few words; it matches by words and covers archived lines). Each thread it returns carries `hits`, its closest records. Read those with `trace_read_thread` (`ids`), and read the whole line only if they show it is the one you need. For how a like case was decided or judged, use `trace_precedents`.
+
 ## merge: combine sessions or threads
 
 1. Call `trace_list_threads` and identify the threads the user means. If it is unclear, show the candidates and ask.

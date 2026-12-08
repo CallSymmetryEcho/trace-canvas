@@ -230,9 +230,9 @@ async function callTool(name, a = {}) {
       const d = readData();
       const onCanvas = new Map();
       for (const c of Object.values(d.commits)) if (c.session && !onCanvas.has(c.session)) onCanvas.set(c.session, d.threads[c.thread] ? d.threads[c.thread].name : 'Inbox');
-      const sessions = files.map((f, i) => {
-        const s = describeSession(f.path);
-        return { sessionId: s.sessionId, current: i === 0, title: s.title, started: s.startedAt ? new Date(s.startedAt).toISOString() : null, lastActivity: s.lastActivity ? new Date(s.lastActivity).toISOString() : null, prompts: s.prompts, filesChanged: s.filesChanged, commits: s.commits, branch: s.branch, onCanvas: onCanvas.get(s.sessionId) || null };
+      const sessions = files.flatMap((f, i) => {
+        let s; try { s = describeSession(f.path); } catch { return []; } // unreadable: one session less, not an error for all
+        return [{ sessionId: s.sessionId, current: i === 0, title: s.title, started: s.startedAt ? new Date(s.startedAt).toISOString() : null, lastActivity: s.lastActivity ? new Date(s.lastActivity).toISOString() : null, prompts: s.prompts, filesChanged: s.filesChanged, commits: s.commits, branch: s.branch, onCanvas: onCanvas.get(s.sessionId) || null }];
       });
       return { text: sessions.length ? `${sessions.length} session${sessions.length === 1 ? '' : 's'} in ${dir}. The first is the newest (usually the current one).` : `No Claude Code transcripts found for ${dir}.`, data: { sessions } };
     }

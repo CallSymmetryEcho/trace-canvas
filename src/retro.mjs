@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { addCommit, jsonLine, readConfig, threadIdOf } from './store.mjs';
 import { lineDir, sessionList } from './ops.mjs';
-import { findTranscript, parseTranscript } from './transcript.mjs';
+import { findTranscript, n, parseTranscript } from './transcript.mjs';
 import { onPath } from './install.mjs';
 import { remotePrompts } from './remote.mjs';
 import { spawnAgent } from './agents.mjs';
@@ -41,9 +41,9 @@ export function codexPrompts(file) {
     const j = jsonLine(line); if (!j) continue;
     const p = j.payload || {};
     // Each model call reports its tokens; they count for the message before them.
-    if (j.type === 'event_msg' && p.type === 'token_count') { if (out.length && p.info && p.info.last_token_usage) out[out.length - 1].tokens += p.info.last_token_usage.total_tokens || 0; continue; }
+    if (j.type === 'event_msg' && p.type === 'token_count') { if (out.length && p.info && p.info.last_token_usage) out[out.length - 1].tokens += n(p.info.last_token_usage.total_tokens); continue; }
     if (j.type !== 'response_item' || p.type !== 'message' || p.role !== 'user') continue;
-    const text = (p.content || []).filter(b => b && b.type === 'input_text').map(b => b.text).join('\n').replace(/^\[\$[\w-]+\]\([^)]*\)\s*/, '').trim();
+    const text = (Array.isArray(p.content) ? p.content : []).filter(b => b && b.type === 'input_text').map(b => b.text).join('\n').replace(/^\[\$[\w-]+\]\([^)]*\)\s*/, '').trim();
     if (text && !NOISE.test(text)) out.push({ ts: Date.parse(j.timestamp), text, tokens: 0 });
   }
   return out;

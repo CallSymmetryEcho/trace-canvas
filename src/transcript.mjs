@@ -24,9 +24,10 @@ export function findTranscripts(projectDir, env = process.env) {
   const root = projectsRoot(env);
   const list = dir => {
     try {
-      return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).map(f => {
+      return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => {
         const p = path.join(dir, f);
-        return { path: p, sessionId: f.slice(0, -6), mtime: fs.statSync(p).mtimeMs };
+        // A broken link or a folder is one entry left out: it threw out the whole folder's sessions.
+        try { const st = fs.statSync(p); return st.isFile() ? [{ path: p, sessionId: f.slice(0, -6), mtime: st.mtimeMs }] : []; } catch { return []; }
       });
     } catch { return []; }
   };
@@ -39,8 +40,10 @@ export function findTranscripts(projectDir, env = process.env) {
     for (const d of dirs) {
       const fs2 = list(path.join(root, d)).sort((a, b) => b.mtime - a.mtime);
       if (!fs2.length) continue;
-      const m = readHead(fs2[0].path).match(/"cwd":"((?:[^"\\]|\\.)*)"/);
-      if (m && path.resolve(JSON.parse(`"${m[1]}"`)) === want) { files = fs2; break; }
+      try {
+        const m = readHead(fs2[0].path).match(/"cwd":"((?:[^"\\]|\\.)*)"/);
+        if (m && path.resolve(JSON.parse(`"${m[1]}"`)) === want) { files = fs2; break; }
+      } catch {} // another project's unreadable newest file: not this project
     }
   }
   return files.sort((a, b) => b.mtime - a.mtime);
@@ -72,6 +75,7 @@ export function currentSessionId({ sessionId, projectDir, env = process.env, now
 export function findTranscript({ sessionId, projectDir, transcriptPath }, env = process.env) {
   if (transcriptPath) return fs.existsSync(transcriptPath) ? transcriptPath : null;
   if (sessionId) {
+    if (/[\\/]/.test(sessionId) || sessionId.startsWith('.')) return null; // an id, never a path out of the projects folder
     const local = projectDir ? findTranscripts(projectDir, env).find(f => f.sessionId === sessionId) : null;
     if (local) return local.path;
     const root = projectsRoot(env);
@@ -88,6 +92,10 @@ const isNoise = text => /^\s*<(command-name|command-message|command-args|local-c
   || /^\s*\[Request interrupted/.test(text) || /^\s*Caveat: The messages below/.test(text);
 const textOf = c => typeof c === 'string' ? c : Array.isArray(c) ? c.filter(b => b && b.type === 'text').map(b => b.text).join('\n') : '';
 const toolResultText = b => typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.filter(x => x && x.type === 'text').map(x => x.text).join('\n') : '';
+
+// A token count as given, or 0: a string added to a number made the total a string ("0100…"), a negative one cut it.
+export const n = v => typeof v === 'number' && v > 0 ? v : 0;
+const tokensOf = u => n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens) + n(u.output_tokens);
 
 // Parses a transcript into turns. Each turn starts with something the person typed.
 export function parseTranscript(file) {
@@ -130,10 +138,10 @@ export function parseTranscript(file) {
     } else if (j.type === 'assistant' && turn && Array.isArray(content)) {
       // Tokens the turn used: every reply's input (cached or not) and output, once per reply (its blocks share one usage).
       const u = j.message.usage;
-      if (u && !counted.has(j.message.id)) { counted.add(j.message.id); turn.tokens += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0); }
+      if (u && !counted.has(j.message.id)) { counted.add(j.message.id); turn.tokens += tokensOf(u); }
       for (const b of content) {
         if (!b) continue;
-        if (b.type === 'text' && b.text && b.text.trim()) { turn.text = b.text.trim(); turn.textTs = ts; }
+        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) { turn.text = b.text.trim(); turn.textTs = ts; }
         else if (b.type === 'tool_use') {
           const input = b.input || {};
           pending.set(b.id, { name: b.name, input });
@@ -168,7 +176,7 @@ export function canvasTokens(file) {
     const m = j.message || {}, a = j.attachment;
     if (j.type === 'system' && j.subtype === 'compact_boundary') now = 0;
     else if (j.type === 'attachment' && a && a.type === 'hook_additional_context') {
-      const s = (a.content || []).join('\n');
+      const s = Array.isArray(a.content) ? a.content.join('\n') : String(a.content || '');
       if (s.includes('Trace Canvas')) { const k = estTokens(s); now += k; r.notes++; r.noteTokens += k; }
     } else if (j.type === 'user' && Array.isArray(m.content)) {
       for (const b of m.content) if (b && b.type === 'tool_result' && ours.has(b.tool_use_id)) { const k = estTokens(toolResultText(b)); now += k; r.toolTokens += k; }
@@ -179,7 +187,7 @@ export function canvasTokens(file) {
       const u = m.usage;
       if (u && !seen.has(m.id)) {
         seen.add(m.id); r.calls++; r.reread += now;
-        r.total += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0);
+        r.total += tokensOf(u);
       }
     }
   }
@@ -197,7 +205,7 @@ export function sessionTokens(file, since = 0) {
       const m = j.message || {}, u = m.usage;
       if (j.type !== 'assistant' || !u || seen.has(m.id) || Date.parse(j.timestamp || 0) < since) continue;
       seen.add(m.id); r.calls++;
-      r.fresh += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0); r.cached += u.cache_read_input_tokens || 0; r.output += u.output_tokens || 0;
+      r.fresh += n(u.input_tokens) + n(u.cache_creation_input_tokens); r.cached += n(u.cache_read_input_tokens); r.output += n(u.output_tokens);
     }
     return r;
   };

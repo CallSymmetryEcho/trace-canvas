@@ -476,3 +476,22 @@ test('a time given as text is read into shape for every collection, on import an
   assert.equal(badField(Object.values(d.threads).find(t => t.name === 'B')), undefined);
   assert.throws(() => mergeDataset(d, { threads: [{ id: 't3', name: 'C', title: { a: 1 } }] }), /title has the wrong type/);
 });
+
+test('one bad transcript is one session less: a broken link, a folder, odd text and token counts', async t => {
+  const { findTranscripts, describeSession, sessionTokens } = await import('../src/transcript.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-tr-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { CLAUDE_PROJECTS_DIR: root }, project = '/some/project', dir = path.join(root, encodeProjectDir(project));
+  fs.mkdirSync(dir, { recursive: true });
+  const ts = new Date().toISOString(), line = o => JSON.stringify({ timestamp: ts, cwd: project, ...o });
+  fs.writeFileSync(path.join(dir, 'good.jsonl'), [line({ type: 'user', message: { role: 'user', content: 'do it' } }),
+    line({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 42 }], usage: { input_tokens: '100', output_tokens: 10 } } }),
+    line({ type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'done' }], usage: { input_tokens: -1000, output_tokens: 5 } } })].join('\n'));
+  fs.symlinkSync(path.join(dir, 'gone.jsonl'), path.join(dir, 'broken.jsonl'));
+  fs.mkdirSync(path.join(dir, 'folder.jsonl'));
+  assert.deepEqual(findTranscripts(project, env).map(f => f.sessionId), ['good']);
+  const s = describeSession(path.join(dir, 'good.jsonl'));
+  assert.equal(s.prompts, 1);
+  assert.equal(parseTranscript(path.join(dir, 'good.jsonl')).turns[0].tokens, 15);
+  assert.equal(sessionTokens(path.join(dir, 'good.jsonl')).main.fresh, 0); // '100' and -1000 count as 0
+  assert.equal(findTranscript({ sessionId: '../../evil' }, env), null);
+});

@@ -108,7 +108,7 @@ function claudeSessions(root, sub, known, env) {
   const out = [];
   for (const f of transcriptFiles(root, sub, env)) {
     if (known.has(f.sessionId)) continue; // before parsing: a long transcript takes a while
-    const s = parseTranscript(f.path);
+    let s; try { s = parseTranscript(f.path); } catch { continue; } // unreadable (gone, no permission): one session less, not none
     if (!s.turns.length || known.has(s.sessionId) || (!f.exact && !inside(s.cwd, root, sub))) continue;
     const files = new Set(s.turns.flatMap(t => t.files)).size, commits = s.turns.flatMap(t => t.git.flatMap(g => g.commits.map(c => c.sha.slice(0, 7))));
     if (s.turns.length === 1 && !files && !commits.length) continue; // one prompt that changed nothing: a probe or a quick question
@@ -125,7 +125,7 @@ function codexSessions(root, sub, known, env) {
     if (!id || known.has(id)) continue;
     let head = '';
     try { const fd = fs.openSync(file, 'r'), buf = Buffer.alloc(16384); head = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('utf8'); fs.closeSync(fd); } catch { continue; }
-    const m = head.match(/"cwd":"((?:[^"\\]|\\.)*)"/), cwd = m && JSON.parse(`"${m[1]}"`);
+    const m = head.match(/"cwd":"((?:[^"\\]|\\.)*)"/); let cwd = null; try { cwd = m && JSON.parse(`"${m[1]}"`); } catch {} // a broken escape
     if (!cwd || !inside(cwd, root, sub)) continue;
     if (/"thread_source":"(?!user")/.test(head)) continue; // Codex's own reviewers (guardian_review) and helpers, not the person's sessions
     const ps = codexPrompts(file); // what the person typed; a session with none (an app's own request) is left out

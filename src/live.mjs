@@ -149,7 +149,7 @@ export function listLive(env, now = Date.now()) {
 }
 
 // A subagent's files sit next to the session transcript: <session>/subagents/agent-<id>.{meta.json,jsonl}.
-const subagentPath = (transcript, id, ext) => (transcript ? path.join(transcript.replace(/\.jsonl$/, ''), 'subagents', `agent-${id}.${ext}`) : '');
+const subagentPath = (transcript, id, ext) => (typeof transcript === 'string' && transcript ? path.join(transcript.replace(/\.jsonl$/, ''), 'subagents', `agent-${id}.${ext}`) : '');
 const metaOf = (transcript, id) => (transcript && readJson(subagentPath(transcript, id, 'meta.json'))) || {};
 
 // A subagent's closing words, from the tail of its transcript: its last text reply, or the

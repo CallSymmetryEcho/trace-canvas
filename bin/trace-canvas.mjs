@@ -292,7 +292,7 @@ async function main() {
       const files = findTranscripts(project).slice(0, 20);
       if (!files.length) { console.log(`No Claude Code transcripts for ${project}`); break; }
       for (const f of files) {
-        const s = describeSession(f.path);
+        let s; try { s = describeSession(f.path); } catch { continue; } // unreadable: left out
         const when = s.lastActivity ? new Date(s.lastActivity).toISOString().replace('T', ' ').slice(0, 16) : '';
         console.log(`${s.sessionId}  ${when}  ${String(s.prompts).padStart(3)} prompts  ${String(s.filesChanged).padStart(3)} files  ${s.title}`);
       }
@@ -558,8 +558,7 @@ async function main() {
       const ls = dir => { try { return fs.readdirSync(dir); } catch { return []; } };
       for (const dir of ls(root)) for (const f of ls(path.join(root, dir)).filter(f => f.endsWith('.jsonl'))) {
         const p = path.join(root, dir, f);
-        if (fs.statSync(p).mtimeMs < since) continue;
-        const r = canvasTokens(p);
+        let r; try { if (fs.statSync(p).mtimeMs < since) continue; r = canvasTokens(p); } catch { continue; } // a broken link, a folder, no permission
         if (r.calls >= 5 && (r.notes || r.toolTokens)) rows.push({ ...r, name: `${f.slice(0, 8)} ${dir.replace(/^-Users-[^-]+-/, '').slice(0, 28)}` });
       }
       if (!rows.length) { console.log(`No Claude Code sessions with Trace Canvas in the last ${days} days.`); break; }

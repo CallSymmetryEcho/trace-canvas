@@ -115,6 +115,18 @@ test('another machine\'s file with a line that is JSON but no entry (null, a num
   assert.equal(mac.threads.t1.name, 'Methods');
 });
 
+test('an entry from another machine whose document is not a record (null, missing, a list) is skipped, not saved as null', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-nulldoc-'));
+  const lab = emptyData(); createThread(lab, { id: 't1', name: 'Methods' });
+  const text = syncDocs(lab, { dir, machine: 'lab', now: 100 }).text;
+  const bad = ['{"k":"threads","id":"tn","t":150,"doc":null}', '{"k":"commits","id":"cn","t":150}', '{"k":"edges","id":"en","t":150,"doc":[1]}'];
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), text + bad.join('\n') + '\n');
+  const mac = emptyData();
+  syncDocs(mac, { dir, machine: 'mac', now: 200 });
+  assert.equal(mac.threads.t1.name, 'Methods');
+  assert.deepEqual(['tn' in mac.threads, 'cn' in mac.commits, 'en' in mac.edges], [false, false, false]);
+});
+
 test('a sync that cannot reach the server says offline and keeps the commit for next time', () => {
   const { a } = twoMachines();
   git(a.map, 'remote', 'set-url', 'origin', path.join(os.tmpdir(), 'no-such-repo.git'));

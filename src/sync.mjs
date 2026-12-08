@@ -53,7 +53,9 @@ function readFile(file) {
     if (!line.trim()) continue;
     const j = jsonLine(line); if (!j) continue;
     if (j.k === 'machine') head = j;
-    else if (KINDS.includes(j.k) && j.id) docs.set(`${j.k}/${j.id}`, { ...j, h: j.del ? 'del' : canonical(j.doc) });
+    // a document that is no record (null, missing, a list: a file cut short or edited by hand) would be saved as it is and
+    // stop every reader of the data on every machine that syncs, and be written back out: it is not an entry
+    else if (KINDS.includes(j.k) && j.id && (j.del || (j.doc && typeof j.doc === 'object' && !Array.isArray(j.doc)))) docs.set(`${j.k}/${j.id}`, { ...j, h: j.del ? 'del' : canonical(j.doc) });
   }
   return { head, docs };
 }

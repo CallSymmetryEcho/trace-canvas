@@ -456,3 +456,12 @@ test('a to-do by id keeps the rules it has by title; a prototype name is no reco
   assert.equal(r.added, 1);
   assert.equal(captureSession(d, null, { thread: 'Cap2', highlights: [{ title: 'h1' }] }).added, 0, 'the same capture twice adds nothing');
 });
+
+test('a blank line name, a link that is no text and an imported record whose thread is an object are not kept as "Thread" or "[object Object]"', async () => {
+  const { ensureThread, importText } = await import('../src/store.mjs');
+  const d = emptyData(); createThread(d, { id: 'inbox', name: 'Inbox' });
+  assert.throws(() => ensureThread(d, '   '), /blank/);
+  assert.deepEqual(addCommit(d, { thread: 'inbox', title: 'x', links: [{ a: 1 }, null, 5, 'http://x'] }).links, ['5', 'http://x']);
+  assert.throws(() => importText(d, JSON.stringify([{ title: 'ok', thread: { a: 1 } }])), /not a name/);
+  assert.equal(Object.values(d.threads).filter(t => /object|^Thread$/.test(t.name)).length, 0);
+});

@@ -286,6 +286,7 @@ export function createThread(d, { id, name, key = null, parent = null, forkOf = 
 export function ensureThread(d, name) {
   const t = threadById(d, name); // an id, also one a line had before it got a stable one
   const nm = String(name).trim().slice(0, 120); // as a line keeps it: found by the full name, a longer one made a new line every time
+  if (!t && !nm) throw new Error('A line needs a name: this one is blank'); // it made a line called "Thread"
   return t ? t.id : findThreadByName(d, nm) || createThread(d, { name: nm }).id;
 }
 
@@ -317,7 +318,7 @@ export function addCommit(d, { thread, kind = 'idea', title, body = '', links = 
   const c = {
     id: uid('c'), thread: tid, kind: KINDS.includes(kind) ? kind : 'agent',
     title: String(title || '').slice(0, 500), body: String(body || '').slice(0, 8000),
-    links: (links || []).map(String).slice(0, 20), agent: String(agent || ''), ts,
+    links: (Array.isArray(links) ? links : []).filter(l => typeof l === 'string' || typeof l === 'number').map(String).slice(0, 20), agent: String(agent || ''), ts, // a link that is an object was kept as "[object Object]"
     parents: parents || (prev ? [prev.id] : []), done: false, machine: machineName(current), ...extra,
   };
   d.commits[c.id] = c;
@@ -355,7 +356,7 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
     const title = String(r.title || r.summary || r.text || '').trim();
     if (!title) continue;
     addCommit(d, {
-      thread: r.thread ? ensureThread(d, String(r.thread)) : defaultThread,
+      thread: r.thread == null || r.thread === '' ? defaultThread : typeof r.thread === 'object' ? (() => { throw new Error(`"${title.slice(0, 60)}": its thread is not a name, so nothing was imported`); })() : ensureThread(d, String(r.thread)),
       kind: ['idea', 'task', 'agent', 'decision', 'note'].includes(r.kind) ? r.kind : 'agent',
       title,
       body: typeof r.body === 'string' ? r.body : (r.body ? JSON.stringify(r.body) : ''),

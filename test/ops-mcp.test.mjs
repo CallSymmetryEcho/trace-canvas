@@ -392,3 +392,18 @@ test('an imported record whose time is not a number gets one, so reading its lin
   assert.equal(d.commits.cZ.ts, Date.parse('2026-12-01T00:00:00Z'));
   assert.doesNotThrow(() => listThreads(d, { query: 'z' }));
 });
+
+test('mcp refuses text given as an object (it made a line named [object Object]) and takes one text as a list of one', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-types-'));
+  const call = (id, name, args) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+  const input = [call(1, 'trace_log', { title: 'x', thread: { a: 1 } }), call(2, 'trace_log', { title: 'x', links: 'http://x' }), call(3, 'trace_read_thread', { thread: 'inbox', limit: '5' })].join('\n') + '\n';
+  const r = spawnSync(process.execPath, [path.join(here, '..', 'bin', 'trace-canvas.mjs'), 'mcp'], { input, encoding: 'utf8', timeout: 10000, env: { ...process.env, TRACE_CANVAS_HOME: home } });
+  const [a, b, c] = r.stdout.trim().split('\n').map(l => JSON.parse(l).result);
+  assert.deepEqual([a.isError, a.content[0].text], [true, 'thread must be text, not an object']);
+  assert.equal(b.isError, undefined); // one link as text is that link
+  const logged = Object.values(JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8')).commits);
+  assert.deepEqual(logged.map(c => c.links), [['http://x']]);
+  assert.equal(c.isError, undefined); // a number given as text is fine
+  assert.ok(!fs.existsSync(path.join(home, 'data.json')) || !JSON.stringify(JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8')).threads).includes('[object Object]'));
+});

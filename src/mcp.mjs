@@ -415,6 +415,16 @@ async function callTool(name, a = {}) {
   }
 }
 
+// Text given as an object or a list is refused with a reason the agent can act on: it became a line named "[object
+// Object]". A list given as one text is that one item (links: "http://x" was dropped; ids: "c1" was one id already).
+// Other mismatches stay with each tool, as before.
+function argsFit(schema, args) {
+  for (const [k, p] of Object.entries((schema && schema.properties) || {})) {
+    const v = args[k];
+    if (p.type === 'string' && v != null && typeof v === 'object') throw new Error(`${k} must be text, not ${Array.isArray(v) ? 'a list' : 'an object'}`);
+    if (p.type === 'array' && typeof v === 'string') args[k] = [v];
+  }
+}
 async function handle(msg) {
   const { id, method, params } = msg || {};
   const reply = result => (id === undefined || id === null ? null : { jsonrpc: '2.0', id, result });
@@ -430,7 +440,9 @@ async function handle(msg) {
       const name = params && params.name;
       if (!TOOLS.some(t => t.name === name)) return fail(-32602, `Unknown tool: ${name}`);
       try {
-        const r = await callTool(name, (params && params.arguments) || {});
+        const args = (params && params.arguments) || {};
+        argsFit(TOOLS.find(t => t.name === name).inputSchema, args);
+        const r = await callTool(name, args);
         return reply({ content: [{ type: 'text', text: `${r.text}\n${JSON.stringify(r.data)}` }], structuredContent: r.data }); // compact: agents that read the text pay for every space
       } catch (e) {
         return reply({ content: [{ type: 'text', text: String(e && e.message || e) }], isError: true });

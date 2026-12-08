@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 // Operations shared by the MCP server and the command line:
 // putting a session on the canvas, merging threads, and merging data sets.
-import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, findThreadByName, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
+import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
@@ -71,17 +71,17 @@ export function listTasks(d, { thread, includeDone = false, assignee, ids = null
 export function findTodo(d, { task, thread, done = false }) {
   const ref = String(task || '').trim();
   if (!ref) throw new Error('Which task? Pass its id or title');
-  const tid = thread ? findThreadLoose(d, thread) : null;
-  if (thread && !tid) throw new Error(`No thread "${thread}"`);
   // By id the same rules hold as by title: ticking a done one again overwrote the person's tick and the agent's evidence,
-  // and a session's first prompt (a task, not a to-do) could be ticked where no one reviews it.
+  // and a session's first prompt (a task, not a to-do) could be ticked where no one reviews it. The thread is not looked at:
+  // an agent names the line it was bound to, which may have been merged away or renamed since.
   const byId = Object.hasOwn(d.commits, ref) && d.commits[ref];
   if (byId && byId.kind === 'task') {
     if (!isTodo(byId)) throw new Error(`"${byId.title}" is a session's first prompt, not a to-do on the list`);
     if (!!byId.done !== !!done) throw new Error(`"${byId.title}" is ${byId.done ? 'already done' : 'still open'}`);
-    if (tid && threadIdOf(d, byId) !== tid) throw new Error(`"${byId.title}" is not on "${thread}"`);
     return byId;
   }
+  const tid = thread ? findThreadLoose(d, thread) : null;
+  if (thread && !tid) throw new Error(`No thread "${thread}"`);
   const pool = Object.values(d.commits).filter(x => isTodo(x) && !!x.done === !!done && (!tid || threadIdOf(d, x) === tid));
   const want = norm(ref), exact = pool.filter(x => norm(x.title) === want);
   const hits = exact.length ? exact : pool.filter(x => norm(x.title).includes(want));
@@ -684,7 +684,7 @@ export function mergeDataset(d, incoming) {
     if (same) { map.set(t.id, same); continue; }
     const placed = createThread(d, { name: t.name });
     delete d.threads[placed.id];
-    d.threads[t.id] = { ...t, x: placed.x, y: placed.y };
+    d.threads[t.id] = { ...shapeDoc(t), x: placed.x, y: placed.y };
     map.set(t.id, t.id); added.add(t.id); threads++;
   }
   const mapT = id => (id && id !== INBOX ? map.get(id) || (d.threads[id] ? id : null) : id);
@@ -705,7 +705,7 @@ export function mergeDataset(d, incoming) {
     const from = mapT(e.from), to = mapT(e.to);
     const k = `${from}>${to}:${e.label}`;
     if (!from || !to || from === to || d.edges[e.id] || have.has(k)) continue;
-    d.edges[e.id] = { ...e, from, to }; have.add(k); edges++;
+    d.edges[e.id] = { ...shapeDoc(e), from, to }; have.add(k); edges++;
   }
   return { threads, commits, edges, unified: [...map.entries()].filter(([a, b]) => a !== b).length };
 }

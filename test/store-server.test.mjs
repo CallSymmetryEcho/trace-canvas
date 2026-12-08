@@ -206,3 +206,14 @@ test('the server refuses a record with a field of the wrong type or the id __pro
     assert.equal(readLinkedMd(d, 'ok.md', 'r1').text, '# ok');
   } finally { server.close(); server.closeAllConnections(); fs.unwatchFile(path.join(process.env.TRACE_CANVAS_HOME, 'data.json')); }
 });
+
+test('a page write with a time given as text (an exported file, a record from before the check) is saved with the time read', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-srv-ts-'));
+  const { startServer } = await import('../src/server.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  try {
+    const r = await fetch(url + 'api/docs/commits/c1', { method: 'PUT', headers: { 'X-Trace-Canvas': '1' }, body: JSON.stringify({ thread: 'inbox', title: 42, ts: '2026-12-08T10:00:00Z' }) });
+    assert.equal(r.status, 200);
+    assert.deepEqual([readData().commits.c1.ts, readData().commits.c1.title], [Date.parse('2026-12-08T10:00:00Z'), '42']);
+  } finally { server.close(); server.closeAllConnections(); }
+});

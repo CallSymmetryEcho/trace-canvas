@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COLS, addCommit, badField, dataFile, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
+import { COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -197,6 +197,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         if (req.method === 'PUT') {
           doc = JSON.parse(await readBody(req));
           if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return send(res, 400, { error: 'body must be an object' });
+          doc = shapeDoc(doc);
           const bad = badField(doc);
           if (bad) return send(res, 400, { error: `${bad} has the wrong type` });
         }

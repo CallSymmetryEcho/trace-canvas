@@ -26,8 +26,11 @@ const FIELD = { links: Array.isArray, files: Array.isArray, parents: Array.isArr
   ts: v => typeof v === 'number' && isFinite(v), title: v => typeof v === 'string', body: v => typeof v === 'string', name: v => typeof v === 'string',
   thread: v => typeof v === 'string', group: v => typeof v === 'string', parent: v => typeof v === 'string' };
 export const badField = doc => Object.keys(FIELD).find(k => doc[k] != null && !FIELD[k](doc[k]));
-// An imported file's time may be text ("2026-12-08") and its title anything: both are read into shape on the way in.
-const badImport = (col, doc) => { const bad = doc && typeof doc === 'object' && badField({ ...doc, ts: null, title: null }); if (bad) throw new Error(`${col} ${doc.id}: ${bad} has the wrong type, so nothing was imported`); };
+// A time given as text ("2026-12-08", in an exported file or a record saved before the check) and a title given as a number
+// are read into shape, for every collection, before the check: refused, they made a page import half fail and such a record
+// impossible to edit. Numbers stay as they are (parseTs would take a small one for seconds).
+export const shapeDoc = doc => ({ ...doc, ...(typeof doc.ts === 'string' ? { ts: parseTs(doc.ts) } : {}), ...(typeof doc.title === 'number' ? { title: String(doc.title) } : {}) });
+const badImport = (col, doc) => { const bad = doc && typeof doc === 'object' && badField(shapeDoc(doc)); if (bad) throw new Error(`${col} ${doc.id}: ${bad} has the wrong type, so nothing was imported`); };
 export const checkImport = data => { for (const col of COLS) { const v = data && data[col]; for (const doc of Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []) badImport(col, doc); } };
 export const jsonLine = l => { try { const j = JSON.parse(l); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
 export const uid = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -343,7 +346,7 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
   if (data && !Array.isArray(data) && typeof data === 'object' && (Array.isArray(data.threads) || Array.isArray(data.commits))) {
     let n = 0;
     checkImport(data);
-    for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = col === 'commits' ? { ...doc, ts: parseTs(doc.ts), title: String(doc.title ?? '') } : { ...doc }; n++; }
+    for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = col === 'commits' ? { ...doc, ts: parseTs(doc.ts), title: String(doc.title ?? '') } : shapeDoc(doc); n++; }
     return n;
   }
   let recs;

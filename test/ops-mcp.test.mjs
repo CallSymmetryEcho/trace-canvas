@@ -437,7 +437,8 @@ test('a to-do by id keeps the rules it has by title; a prototype name is no reco
   assert.throws(() => setTaskDone(d, { task: t.id, by: 'Claude Code' }), /already done/);
   assert.equal(d.commits[t.id].evidence, 'npm test ok');
   const t2 = addCommit(d, { thread: 'ta', kind: 'task', title: 'todo two' });
-  assert.throws(() => setTaskDone(d, { task: t2.id, thread: 'Beta' }), /not on "Beta"/);
+  // by id the thread is not looked at: the line an agent was bound to may have been merged away or renamed
+  assert.equal(setTaskDone(d, { task: t2.id, thread: 'No such line' }).id, t2.id);
   const p = addCommit(d, { thread: 'ta', kind: 'task', title: 'first prompt' }); p.session = 's1';
   assert.throws(() => setTaskDone(d, { task: p.id }), /not a to-do on the list/);
   // a prototype name as a record id
@@ -464,4 +465,14 @@ test('a blank line name, a link that is no text and an imported record whose thr
   assert.deepEqual(addCommit(d, { thread: 'inbox', title: 'x', links: [{ a: 1 }, null, 5, 'http://x'] }).links, ['5', 'http://x']);
   assert.throws(() => importText(d, JSON.stringify([{ title: 'ok', thread: { a: 1 } }])), /not a name/);
   assert.equal(Object.values(d.threads).filter(t => /object|^Thread$/.test(t.name)).length, 0);
+});
+
+test('a time given as text is read into shape for every collection, on import and on a page write, instead of refused', async () => {
+  const { importText, badField } = await import('../src/store.mjs');
+  const d = emptyData();
+  importText(d, JSON.stringify({ threads: [{ id: 't1', name: 'A', ts: '2026-12-08T10:00:00Z' }], commits: [], edges: [{ id: 'e1', from: 't1', to: 't1', ts: '2026-12-08' }] }));
+  assert.deepEqual([badField(d.threads.t1), badField(d.edges.e1), d.threads.t1.ts], [undefined, undefined, Date.parse('2026-12-08T10:00:00Z')]);
+  mergeDataset(d, { threads: [{ id: 't2', name: 'B', ts: '2026-12-09' }], commits: [], edges: [] });
+  assert.equal(badField(Object.values(d.threads).find(t => t.name === 'B')), undefined);
+  assert.throws(() => mergeDataset(d, { threads: [{ id: 't3', name: 'C', title: { a: 1 } }] }), /title has the wrong type/);
 });

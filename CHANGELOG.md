@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Jump to: a record's panel shows where it is in the Branches view.** Opened from Goals or anywhere, a record of any kind has **Jump to** beside View thread: the Branches view opens at its row, in the middle of the screen and marked, with its line slid into the graph's window. The row is shown whatever would hide it (a folded group, a line merged in or archived, the kind filter, a zoomed-out level) until you pick something else; nothing is unfolded or unarchived. On a phone the record's page closes so the graph shows; on a computer the panel stays beside it.
+
 - **A changed file opens after the agent moved into its project.** A turn's record kept the folder its files are listed from only when that differed from the hook's current folder. A session begun in the home folder whose agent then `cd`'d into the project reported the project as its folder, so no root was kept, and the reader looked from where the session began: "missing", on every machine. A record with files now always keeps its root (an imported conversation's too).
 
 - **Finding where something came up before.** `trace_list_threads` with a query matched the exact string only and said how many records a line had, not which. It now matches by words (character pairs for Chinese), ranks the lines, returns the closest 8, archived ones too, and gives each line's 3 closest records to read with `trace_read_thread` (ids) before a whole line is read. On a canvas of 5,700 records a search is about 0.15 s and 1,500 tokens; the skill says to search this way when earlier work is mentioned.

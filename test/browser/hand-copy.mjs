@@ -54,6 +54,17 @@ await ev(`document.querySelector('#peek-back').click()`); await wait(500);
 await ev(`document.querySelector('#hist-btn').click()`); await wait(600);
 const back = await ev(`fetch('/api/data').then(r => r.json()).then(d => ({ archived: Object.values(d.threads).filter(t => t.archived).map(t => t.name), old: ${gitText}.includes('Kept the plan'), banner: ${banner}, marked: document.body.classList.contains('hist-peek') }))`);
 assert.deepEqual(back, { archived: ['Old line'], old: false, banner: '', marked: false });
+// Jump to (a record's panel): the Branches view shows that record's row, marked, also when its line is archived and
+// so not drawn otherwise; nothing is unarchived, and picking another record ends it.
+await ev(`(() => { if (!document.querySelector('#history').hidden) document.querySelector('#hist-btn').click(); document.querySelector('#tab-canvas').click(); })()`); await wait(500);
+const spot = await ev(`fetch('/api/data').then(r => r.json()).then(async d => { const c = Object.values(d.commits).find(x => x.title === 'Kept the plan');
+  const b = document.createElement('button'); b.dataset.act = 'locate'; b.dataset.cid = c.id; document.querySelector('#detail').append(b); b.click(); await new Promise(r => setTimeout(r, 600));
+  const row = document.querySelector('.g-row.is-spot'), box = row && row.getBoundingClientRect();
+  return { git: !document.querySelector('#view-git').hidden, row: row ? row.dataset.cid === c.id : false, onScreen: !!box && box.top >= 0 && box.bottom <= innerHeight }; })`);
+assert.deepEqual(spot, { git: true, row: true, onScreen: true });
+const after = await ev(`(async () => { document.querySelector('.g-row[data-cid]:not(.is-spot)').click(); await new Promise(r => setTimeout(r, 500));
+  const d = await fetch('/api/data').then(r => r.json()); return { spot: !!document.querySelector('.g-row.is-spot'), old: ${gitText}.includes('Kept the plan'), archived: Object.values(d.threads).filter(t => t.archived).length }; })()`);
+assert.deepEqual(after, { spot: false, old: false, archived: 1 });
 console.log(JSON.stringify({ ok, bad, down, dl, live, peek }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

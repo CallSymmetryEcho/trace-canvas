@@ -110,3 +110,27 @@ sleep 0.5; node --input-type=module -e "import {mutate,addCommit} from '$S'; mut
 
 ### 借鉴
 本轮没有借鉴外部项目。
+
+## 第 3 轮：live 会话误判、MCP 参数类型、缺 session_id 的钩子、借鉴调研
+
+### 发现和修复
+| # | 严重程度 | 问题 | 复现 | 状态 |
+|---|---|---|---|---|
+| 19 | 错误行为 | MCP 的文本参数传成对象时被转成字符串：`trace_log {thread:{a:1}}` 建出一条叫 "[object Object]" 的线；`links:"http://x"` 被静默丢掉 | 见 test/ops-mcp.test.mjs 最后一个测试 | 已修 50b976f |
+| 20 | 错误行为 | 钩子输入没有 session_id 时，所有这类会话都记到同一个 "unknown" 下：一个会话、一条线、一个 live 条目 | `echo '{"hook_event_name":"UserPromptSubmit","cwd":"/tmp","prompt":"..."}' \| trace-canvas hook` 两次，cwd 不同 | 已修 34aa050 |
+| 17 | 误判 | （第 2 轮遗留）live 文件没有 pid 时，12 小时内都当作在运行 | — | **不修**：这是有意的取舍（live.mjs 的注释写明了），pid 拿不到时没有更好的信号；也只在人为构造的场景里出现过。候选借鉴见下 |
+
+- #19 的第一版做了完整的类型校验，结果改变了 `trace_tasks` 的 `ids` 原有的宽松行为，有现成测试守着它（dispatch-chain.test.mjs）。我收窄到只修 bug 本身：文本传成对象或数组就拒绝，数组参数传了单个文本就当作一项（decision，依据 H7）。
+
+### 借鉴（调研子 agent，只读公开页面）：本轮都不落地
+没有对应到已经实际发生的问题，按 H1 不落地（decision）。按性价比排好，作为最终报告的候选：
+1. 写入前保留几份带时间戳的备份，读不出来时提示最近一份能用的备份（Redis 持久化文档：https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/ ）。对应 #1 损坏之后的恢复。代价：每次写都备份，写盘量翻倍，所以要限制频率，例如每小时最多一份。
+2. 用 tmux 窗格的前台命令（`#{pane_current_command}`）判断 agent 还在不在，而不只看心跳文件（firstmate 的 tmux 后端文档：https://raw.githubusercontent.com/kunchenguid/firstmate/master/docs/tmux-backend.md ）。对应 #17。
+3. fsync，加上对所在目录的 fsync（SQLite 原子提交：https://www.sqlite.org/atomiccommit.html ）。对应断电后 data.json 可能为空。
+4. 锁目录里写持有者的 pid 和主机名（proper-lockfile：https://github.com/moxystudio/node-proper-lockfile ）。第 1 轮因为新旧版本混用的风险没有做。
+5. 按字段的时间戳合并（Figma：https://www.figma.com/blog/how-figmas-multiplayer-technology-works/ ），以及取见过的最大时间戳再加机器名（HLC，James Long：https://jlongster.com/using-crdts-in-the-wild ）。就是待定的 Question，等冲突频率的数据。
+- 没有借的：beads 现在用 Dolt 存储，是重依赖；supervisord 的 STARTING 状态，「启动失败就回滚」已经用更简单的方式做了（53730a5）。
+
+### 测了什么
+- 单元测试 222/222（本轮新增 2 个，都先在修复前跑过、确认会失败）。
+- 进程：没有残留。

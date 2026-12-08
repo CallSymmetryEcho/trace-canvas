@@ -187,3 +187,22 @@ test('a config file that cannot be read is not replaced by one setting: the othe
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { lang: 'zh', map: '/m' });
   assert.deepEqual(fs.readdirSync(env.TRACE_CANVAS_HOME), ['config.json']); // no temporary file left
 });
+
+test('the server refuses a record with a field of the wrong type or the id __proto__, and a changed file outside its repository is not read', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-srv-fields-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-root-')), proj = path.join(root, 'proj');
+  fs.mkdirSync(proj); fs.writeFileSync(path.join(root, 'secret.md'), 'TOPSECRET'); fs.writeFileSync(path.join(proj, 'ok.md'), '# ok');
+  const { startServer } = await import('../src/server.mjs');
+  const { readLinkedMd } = await import('../src/git-view.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  const put = (p, doc) => fetch(url + p, { method: 'PUT', headers: { 'X-Trace-Canvas': '1' }, body: JSON.stringify(doc) });
+  try {
+    assert.equal((await put('api/docs/commits/c1', { thread: 'inbox', title: 'x', links: 'abc' })).status, 400);
+    assert.equal((await put('api/docs/commits/c1', { thread: 'inbox', title: {} })).status, 400);
+    assert.equal((await put('api/docs/threads/__proto__', { name: 'x' })).status, 400);
+    assert.equal((await put('api/docs/commits/r1', { thread: 'inbox', title: 'r', ts: 1, root: proj, files: ['../secret.md', 'ok.md'] })).status, 200);
+    const d = readData();
+    assert.equal(readLinkedMd(d, '../secret.md', 'r1').error, 'unlinked');
+    assert.equal(readLinkedMd(d, 'ok.md', 'r1').text, '# ok');
+  } finally { server.close(); server.closeAllConnections(); fs.unwatchFile(path.join(process.env.TRACE_CANVAS_HOME, 'data.json')); }
+});

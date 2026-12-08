@@ -62,6 +62,12 @@ function readBody(req, limit = 4 << 20) {
   });
 }
 
+// The fields every reader of a record or line takes as they are (a list, text, a time): one of the wrong type, written
+// from the page or the phone, made every file reader answer 500 (links "abc": .some is not a function).
+const FIELD = { links: Array.isArray, files: Array.isArray, parents: Array.isArray, aliases: Array.isArray,
+  ts: v => typeof v === 'number' && isFinite(v), title: v => typeof v === 'string', body: v => typeof v === 'string', name: v => typeof v === 'string',
+  thread: v => typeof v === 'string', group: v => typeof v === 'string', parent: v => typeof v === 'string' };
+const badField = doc => Object.keys(FIELD).find(k => doc[k] != null && !FIELD[k](doc[k]));
 export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   fs.mkdirSync(home(), { recursive: true });
   const ai = claudeAvailable();
@@ -84,7 +90,8 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   // An Autopilot switch that changed here (asked, taken up by a session, stopped, ended by its summary) goes to the
   // other machines at once, not with the next 2-minute sync, so their pages show it too.
   let apSig = autopilotSig(peek());
-  fs.watchFile(dataFile(), { interval: 400 }, (cur, prev) => {
+  const watched = dataFile(); // the file this server watches, unwatched by name when it closes (the data folder may have changed since: tests)
+  fs.watchFile(watched, { interval: 400 }, (cur, prev) => {
     if (cur.mtimeMs === prev.mtimeMs) return;
     broadcast();
     const sig = autopilotSig(peek());
@@ -196,7 +203,10 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         if (req.method === 'PUT') {
           doc = JSON.parse(await readBody(req));
           if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return send(res, 400, { error: 'body must be an object' });
+          const bad = badField(doc);
+          if (bad) return send(res, 400, { error: `${bad} has the wrong type` });
         }
+        if (id === '__proto__') return send(res, 400, { error: 'not an id' }); // it would set the collection's prototype, and nothing be saved
         mutate(d => {
           const was = col === 'threads' && doc && d.threads[id];
           if (doc) d[col][id] = { ...doc, id }; else delete d[col][id];
@@ -406,7 +416,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
     }
   };
   const server = http.createServer(handle(false));
-  server.on('close', () => fs.unwatchFile(dataFile())); // a closed server (a test) must not keep the process alive
+  server.on('close', () => fs.unwatchFile(watched)); // a closed server (a test) must not keep the process alive
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {

@@ -240,7 +240,11 @@ function place(d, p, rec, env) {
   let machine = c.machine || (s && s.machine) || '', here = !machine || machine === me, abs = /^[/~]/.test(p);
   // A changed file is noted from the repository's root, which need not be the session's folder (a session started in
   // the home folder, working in a project under it): the record keeps that root.
-  if (!abs && c.root) { p = path.posix.join(c.root, p); abs = true; }
+  if (!abs && c.root) {
+    const root = path.posix.resolve(home(c.root)), at = path.posix.resolve(root, p);
+    if (at !== root && !at.startsWith(root.endsWith('/') ? root : root + '/')) return { error: 'unlinked' }; // a changed file is inside its repository: "../x" is not one
+    p = at; abs = true;
+  }
   if (abs) { if (isFile(home(p))) return { file: home(p) }; }
   else {
     if (here && path.isAbsolute(cwd)) for (let dir = cwd; ; dir = path.dirname(dir)) {

@@ -42,7 +42,8 @@ export function doctor(env = process.env, homeDir = os.homedir()) {
 
   // Hooks, MCP server and skill for Claude Code (user scope). Hooks name node by its full path: it must still exist.
   const settingsFile = path.join(homeDir, '.claude', 'settings.json'), claudeJson = path.join(homeDir, '.claude.json');
-  const unreadable = f => fs.existsSync(f) && readJson(f) === null; // there but not JSON: "not installed" sent people to a setup that stops on it
+  // There but not a JSON object (setup takes an empty file as {}): "not installed" sent people to a setup that stops on it.
+  const unreadable = f => { try { const s = fs.readFileSync(f, 'utf8'), o = s.trim() ? JSON.parse(s) : {}; return !o || typeof o !== 'object' || Array.isArray(o); } catch (e) { return e.code !== 'ENOENT'; } };
   const hooks = JSON.stringify((readJson(settingsFile) || {}).hooks || {});
   const hookNode = (hooks.match(/\\"([^"\\]+)\\" \\"[^"\\]*trace-canvas[^"\\]*\\" hook/) || [])[1];
   if (unreadable(settingsFile)) add('hooks', false, `${settingsFile} is not plain JSON, so Claude Code's hooks can't be read`, 'fix that file (a comment, a stray comma), then run trace-canvas setup --user');

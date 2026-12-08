@@ -81,20 +81,25 @@ export const hookCommand = (cli, agent) => `"${NODE}" "${cli}" hook${agent ? ` -
 const isOurs = x => x && typeof x.command === 'string' && x.command.includes(MARK);
 // Our hooks taken out of each group. A group the user shares with ours (one matcher, as /hooks adds them) keeps the
 // rest: dropping the whole group took the user's own hooks with it.
-const withoutOurs = groups => (groups || []).map(g => g && Array.isArray(g.hooks) && g.hooks.some(isOurs) ? { ...g, hooks: g.hooks.filter(x => !isOurs(x)) } : g).filter(g => !(g && Array.isArray(g.hooks) && !g.hooks.length));
+const withoutOurs = groups => (groups || []).flatMap(g => {
+  if (!(g && Array.isArray(g.hooks) && g.hooks.some(isOurs))) return [g]; // the user's own, even an empty one, as it was
+  const rest = g.hooks.filter(x => !isOurs(x));
+  return rest.length ? [{ ...g, hooks: rest }] : [];
+});
 
 // A settings file as an object, or an error naming it (a comment, a BOM, a list), before anything is written.
 function readJsonFile(file) {
   if (!fs.existsSync(file)) return { raw: '', obj: {} };
   const raw = fs.readFileSync(file, 'utf8');
   let obj;
-  try { obj = raw.trim() ? JSON.parse(raw) : {}; } catch (e) { throw new Error(`${file} is not plain JSON (${e.message}): fix it or move it aside, then run setup again`); }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`${file} does not hold a JSON object: fix it or move it aside, then run setup again`);
+  try { obj = raw.trim() ? JSON.parse(raw) : {}; } catch (e) { throw new Error(`${file} is not plain JSON (${e.message}): fix it or move it aside, then try again`); }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`${file} does not hold a JSON object: fix it or move it aside, then try again`);
   return { raw, obj };
 }
-// file.bak: the file as it was, with its mode (settings can hold keys; a new file got the umask's 664). Once ours are
-// in the file the .bak there is kept: written again, a second setup or an uninstall put our own edit in the user's copy.
-function backup(file, raw) { if (raw && !(raw.includes('trace-canvas') && fs.existsSync(file + '.bak'))) fs.copyFileSync(file, file + '.bak'); }
+// file.bak: the file as it was, with its mode (settings can hold keys; a new file got the umask's 664). Once our entries
+// are in the file (every hook and MCP entry names trace-canvas.mjs; a user's "always allow" of a trace-canvas tool does
+// not) the .bak there is kept: written again, a second setup or an uninstall put our own edit in the user's copy.
+function backup(file, raw) { if (raw && !(raw.includes('trace-canvas.mjs') && fs.existsSync(file + '.bak'))) fs.copyFileSync(file, file + '.bak'); }
 
 export function install(file, command, events = hookConfig(command)) {
   const { raw, obj: settings } = readJsonFile(file);
@@ -161,7 +166,8 @@ export function codexWritable(file, dir) {
   const entry = JSON.stringify(dir); // a TOML basic string too
   if (raw.includes(entry)) return false;
   // Written as an inline table or dotted keys, a second [sandbox_workspace_write] table would make the file invalid TOML.
-  if (/^[ \t]*"?sandbox_workspace_write"?[ \t]*[.=]/m.test(raw)) return `add ${entry} to sandbox_workspace_write.writable_roots in ${file} yourself, so its hooks can record`;
+  const top = raw.slice(0, (/^[ \t]*\[/m.exec(raw) || { index: raw.length }).index); // keys before any table header
+  if (/^[ \t]*"?sandbox_workspace_write"?[ \t]*[.=]/m.test(top)) return `add ${entry} to sandbox_workspace_write.writable_roots in ${file} yourself, so its hooks can record`;
   let t;
   const head = /^[ \t]*\[[ \t]*"?sandbox_workspace_write"?[ \t]*\][^\n]*(\n|$)/m.exec(raw);
   if (!head) t = `${raw.replace(/\n*$/, raw ? '\n\n' : '')}[sandbox_workspace_write]\nwritable_roots = [${entry}]\n`;
@@ -203,8 +209,9 @@ export function linkCommand(cli, env = process.env, homeDir = os.homedir(), node
     const dest = path.join(dir, 'trace-canvas');
     let st = null; try { st = fs.lstatSync(dest); } catch {} // not there yet
     // not ours: leave it (a link is ours when it leads to a trace-canvas.mjs, as setup made them before; a folder never)
-    let target = ''; try { target = fs.realpathSync(dest); } catch {} // a broken link: not ours to judge, so left too
-    const ours = !st || (st.isSymbolicLink() ? /trace-canvas\.mjs$/.test(target) : st.isFile() && fs.readFileSync(dest, 'utf8').includes(CMD_MARK));
+    // A link is ours when it names a trace-canvas.mjs, as setup made them before, even one gone with a deleted clone.
+    const mine = f => { try { return fs.readFileSync(f, 'utf8').includes(CMD_MARK); } catch { return false; } };
+    const ours = !st || (st.isSymbolicLink() ? /trace-canvas\.mjs$/.test(fs.readlinkSync(dest)) || mine(dest) : st.isFile() && mine(dest));
     if (!ours) continue;
     if (st) fs.unlinkSync(dest);
     fs.writeFileSync(dest, `#!/bin/sh\n${CMD_MARK}\nexec "${node}" "${cli}" "$@"\n`, { mode: 0o755 });

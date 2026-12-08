@@ -222,3 +222,18 @@ test('setup keeps the user\'s own hooks and the first .bak, with the file\'s mod
   assert.ok(!linkCommand('/x/cli.mjs', { PATH: bin }, dir).ok);
   assert.equal(fs.readlinkSync(path.join(bin, 'trace-canvas')), other);
 });
+
+test('a link from an older setup is replaced even when its clone is gone; a user\'s empty group and an earlier tool\'s .bak are theirs', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-bak2-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, '.local', 'bin'); fs.mkdirSync(bin, { recursive: true });
+  fs.symlinkSync('/gone/old-clone/bin/trace-canvas.mjs', path.join(bin, 'trace-canvas'));
+  assert.ok(linkCommand('/new/bin/trace-canvas.mjs', { PATH: bin }, dir, '/usr/bin/node').ok);
+  assert.ok(fs.lstatSync(path.join(bin, 'trace-canvas')).isFile());
+  // the user allowed a trace-canvas tool before any setup, and another tool left a .bak: this first setup backs the file up
+  const f = path.join(dir, 'settings.json'), cmd = hookCommand('/x/bin/trace-canvas.mjs');
+  const original = JSON.stringify({ permissions: { allow: ['mcp__trace-canvas__trace_log'] }, hooks: { Stop: [{ matcher: 'x', hooks: [] }] } });
+  fs.writeFileSync(f, original); fs.writeFileSync(f + '.bak', 'another tool');
+  install(f, cmd);
+  assert.equal(fs.readFileSync(f + '.bak', 'utf8'), original);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')).hooks.Stop[0], { matcher: 'x', hooks: [] });
+});

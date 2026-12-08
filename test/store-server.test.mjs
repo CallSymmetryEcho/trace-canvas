@@ -127,3 +127,14 @@ test('a data file that cannot be read is never replaced: a write refuses instead
     assert.equal(fs.readFileSync(file, 'utf8'), bad);
   }
 });
+
+test('a writer waits for a slow holder of the lock instead of taking it and losing one of the two writes', async () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-slowlock-')) };
+  const { spawn } = await import('node:child_process');
+  const store = JSON.stringify(new URL('../src/store.mjs', import.meta.url).href);
+  const run = (code) => new Promise((res, rej) => spawn(process.execPath, ['--input-type=module', '-e', `import { mutate, addCommit } from ${store}; ${code}`], { env, stdio: 'inherit' }).on('exit', c => c === 0 ? res() : rej(new Error('writer failed'))));
+  const slow = run(`mutate(d => { addCommit(d, { title: 'slow' }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4500); }, process.env);`);
+  while (!fs.existsSync(path.join(env.TRACE_CANVAS_HOME, '.lock'))) await new Promise(r => setTimeout(r, 20));
+  await Promise.all([slow, run(`mutate(d => { addCommit(d, { title: 'fast' }); }, process.env);`)]);
+  assert.deepEqual(Object.values(readData(env).commits).map(c => c.title).sort(), ['fast', 'slow']);
+});

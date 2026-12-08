@@ -56,13 +56,15 @@ function writeData(d, env) {
 export function withLock(fn, env) {
   fs.mkdirSync(home(env), { recursive: true });
   const dir = lockDir(env);
-  const start = Date.now();
   for (;;) {
     try { fs.mkdirSync(dir); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
+      // Only a lock this old is one a killed process left behind. A waiter never takes a younger one however long it has
+      // waited: the holder is still writing, and its write would replace the waiter's.
+      // ponytail: age, not the holder's pid; a write that takes 15 s (a canvas many times today's) would need the pid.
       let stale = false;
-      try { stale = Date.now() - fs.statSync(dir).mtimeMs > 5000; } catch {} // the lock went away meanwhile: the loop tries again
-      if (stale || Date.now() - start > 4000) { try { fs.rmdirSync(dir); } catch {} continue; } // another process removed it first
+      try { stale = Date.now() - fs.statSync(dir).mtimeMs > 15000; } catch {} // the lock went away meanwhile: the loop tries again
+      if (stale) { try { fs.rmdirSync(dir); } catch {} continue; } // another process removed it first
       sleepSync(10);
     }
   }

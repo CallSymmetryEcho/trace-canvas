@@ -273,3 +273,16 @@ sleep 0.5; node --input-type=module -e "import {mutate,addCommit} from '$S'; mut
 ### 测了什么
 - 单元测试 230/230（本轮新增 2 个，都在修复前跑过、确认会失败；f0c8f14 的测试修复前只确认了第一个断言失败，其余断言对应的是子 agent 给的复现）。
 - 进程：本 worktree 和本 scratchpad 的残留为 0；子 agent 也查过它自己起的进程。
+
+## 第 8 轮：hook 遇到怪事件；对整个分支做一次不带先入之见的复查
+
+### hook（我自己测的，脚本 <scratchpad>/hk/fuzz.mjs）
+hook 在每个 agent 的每一轮里都会运行，它出错就会影响 agent 本身。测了 24 种怪事件：不是 JSON、null、数组、事件名是对象、prompt 是对象/数组/5 MB、cwd 是数字或目录不存在、transcript_path 是对象、tool_input 是 null 或字符串、session_id 是数字，Codex、Gemini、AGY 各自的怪格式。
+- 结果：全部退出码 0，每次 50–110 毫秒，stdout 要么为空，要么正好是一个 JSON；data.json 里没有类型不对的字段。错误日志只记了预期中的 3 条（坏 JSON、null、数字 cwd），都被吞掉了，没有影响 agent。**不用修。**
+
+### 浏览器测试
+5/5 通过（第 6、7 轮改了字段检查、findTodo、ensureThread 之后重跑）。
+
+### 进程检查
+- 按路径查，本 worktree 和本 scratchpad 的残留为 0。
+- 有一个 6 天前的进程（另一个会话的一个脚本）被我过宽的匹配规则命中了。它不是我的，我没碰，之后把匹配规则收窄到了我自己的 scratchpad 路径。

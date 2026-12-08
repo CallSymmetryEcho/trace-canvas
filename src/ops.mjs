@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 // Operations shared by the MCP server and the command line:
 // putting a session on the canvas, merging threads, and merging data sets.
-import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, createThread, findThreadByName, goalOf, hashId, lastCommit, readConfig, threadById, threadIdOf } from './store.mjs';
+import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, createThread, findThreadByName, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
@@ -679,7 +679,8 @@ export function mergeDataset(d, incoming) {
   }
   for (const c of src.commits) {
     if (!c || !c.id || d.commits[c.id]) continue;
-    d.commits[c.id] = { ...c, thread: c.thread === INBOX ? INBOX : (mapT(c.thread) || INBOX), ...(c.mergeOf ? { mergeOf: mapT(c.mergeOf) } : {}) };
+    // A record from a file is data from outside: its time is a number and its title text, as every reader of the canvas expects.
+    d.commits[c.id] = { ...c, ts: parseTs(c.ts), title: String(c.title ?? ''), thread: c.thread === INBOX ? INBOX : (mapT(c.thread) || INBOX), ...(c.mergeOf ? { mergeOf: mapT(c.mergeOf) } : {}) };
     commits++;
   }
   const have = new Set(Object.values(d.edges).map(e => `${e.from}>${e.to}:${e.label}`));

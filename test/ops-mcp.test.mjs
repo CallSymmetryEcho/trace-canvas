@@ -374,3 +374,21 @@ test('in a query, the rare word that names the thing outweighs the common words 
   // one rare word against four common pairs: the record holding the rare one is the line's closest
   assert.match(listThreads(d, { query: '最近的待办里哪条有 When2meet' })[0].hits[0].title, /When2meet/);
 });
+
+test('mcp answers every request even when one has a method that is not text, alone or in a batch', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const input = ['{"jsonrpc":"2.0","id":2,"method":5}', '[{"jsonrpc":"2.0","id":30,"method":"ping"},{"jsonrpc":"2.0","id":31,"method":7}]'].join('\n') + '\n';
+  const r = spawnSync(process.execPath, [path.join(here, '..', 'bin', 'trace-canvas.mjs'), 'mcp'], { input, encoding: 'utf8', timeout: 10000,
+    env: { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-bad-')) } });
+  const [one, batch] = r.stdout.trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(one.id, 2); assert.equal(one.error.code, -32601);
+  assert.deepEqual(batch.map(m => [m.id, m.error ? m.error.code : 'ok']), [[30, 'ok'], [31, -32601]]);
+});
+
+test('an imported record whose time is not a number gets one, so reading its line does not fail', () => {
+  const d = emptyData();
+  mergeDataset(d, { threads: [], commits: [{ id: 'cY', kind: 'task', title: 5, thread: 'inbox', ts: 'soon' }, { id: 'cZ', kind: 'note', title: 'z', thread: 'inbox', ts: '2026-12-01T00:00:00Z' }], edges: [] });
+  assert.equal(typeof d.commits.cY.ts, 'number'); assert.equal(d.commits.cY.title, '5');
+  assert.equal(d.commits.cZ.ts, Date.parse('2026-12-01T00:00:00Z'));
+  assert.doesNotThrow(() => listThreads(d, { query: 'z' }));
+});

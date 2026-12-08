@@ -437,7 +437,7 @@ async function handle(msg) {
       }
     }
     default:
-      if (method && method.startsWith('notifications/')) return null;
+      if (typeof method === 'string' && method.startsWith('notifications/')) return null;
       return fail(-32601, `Method not found: ${method}`);
   }
 }
@@ -450,8 +450,10 @@ export function runMcp(input = process.stdin, output = process.stdout) {
   const process1 = async line => {
     let msg;
     try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
-    if (Array.isArray(msg)) { const out = []; for (const m of msg) { const r = await handle(m); if (r) out.push(r); } if (out.length) send(out); }
-    else send(await handle(msg));
+    // Each request gets its answer even when another in the batch fails: a client waits for every id it sent.
+    const one = async m => { try { return await handle(m); } catch (e) { return m && m.id != null ? { jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(e && e.message || e) } } : null; } };
+    if (Array.isArray(msg)) { const out = []; for (const m of msg) { const r = await one(m); if (r) out.push(r); } if (out.length) send(out); }
+    else send(await one(msg));
   };
   const enqueue = line => { chain = chain.then(() => process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
   input.setEncoding('utf8');

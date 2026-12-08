@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { importText, emptyData, mutate, readData } from '../src/store.mjs';
+import { importText, emptyData, mutate, readData, ensureThread, addCommit } from '../src/store.mjs';
 import { allowSafeTools, install, uninstall } from '../src/install.mjs';
 
 test('importText reads agent JSON lines and creates missing threads', () => {
@@ -137,4 +137,40 @@ test('a writer waits for a slow holder of the lock instead of taking it and losi
   while (!fs.existsSync(path.join(env.TRACE_CANVAS_HOME, '.lock'))) await new Promise(r => setTimeout(r, 20));
   await Promise.all([slow, run(`mutate(d => { addCommit(d, { title: 'fast' }); }, process.env);`)]);
   assert.deepEqual(Object.values(readData(env).commits).map(c => c.title).sort(), ['fast', 'slow']);
+});
+
+test('a server over a data file that cannot be read starts, says why, and writes nothing', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-srv-bad-'));
+  const file = path.join(process.env.TRACE_CANVAS_HOME, 'data.json');
+  fs.writeFileSync(file, '{"threads":');
+  const { startServer } = await import('../src/server.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  try {
+    const r = await fetch(url + 'api/data');
+    assert.equal(r.status, 500);
+    assert.match((await r.json()).error, /could not be read/);
+    const doc = { thread: 'inbox', kind: 'idea', title: 'x', ts: 1, parents: [] };
+    await fetch(url + 'api/docs/commits/c1', { method: 'PUT', headers: { 'X-Trace-Canvas': '1' }, body: JSON.stringify(doc) });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"threads":');
+  } finally {
+    server.close();
+  }
+});
+
+test('a stale lock that is a file, or a folder with files in it, is cleared instead of spinning forever', () => {
+  for (const make of [l => fs.writeFileSync(l, ''), l => { fs.mkdirSync(l); fs.writeFileSync(path.join(l, 'x'), ''); }]) {
+    const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-lockfile-')) };
+    const lock = path.join(env.TRACE_CANVAS_HOME, '.lock'), old = new Date(Date.now() - 3600e3);
+    make(lock); fs.utimesSync(lock, old, old);
+    mutate(d => { d.threads.a = { id: 'a' }; }, env);
+    assert.ok(readData(env).threads.a);
+  }
+});
+
+test('a line named like a property every object has is a line of its own, not the inbox', () => {
+  const d = emptyData();
+  for (const name of ['constructor', '__proto__', 'toString']) {
+    const c = addCommit(d, { thread: ensureThread(d, name), title: 'hi' });
+    assert.equal(d.threads[c.thread].name, name);
+  }
 });

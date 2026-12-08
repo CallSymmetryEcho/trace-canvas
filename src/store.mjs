@@ -64,7 +64,9 @@ export function withLock(fn, env) {
       // ponytail: age, not the holder's pid; a write that takes 15 s (a canvas many times today's) would need the pid.
       let stale = false;
       try { stale = Date.now() - fs.statSync(dir).mtimeMs > 15000; } catch {} // the lock went away meanwhile: the loop tries again
-      if (stale) { try { fs.rmdirSync(dir); } catch {} continue; } // another process removed it first
+      // A stale lock may be a file or hold files (not one this code made): removed all the same. One that cannot be removed
+      // is an error, not a loop that spins forever.
+      if (stale) { try { fs.rmSync(dir, { recursive: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; } continue; } // ENOENT: another process removed it first
       sleepSync(10);
     }
   }
@@ -142,7 +144,8 @@ export function threadIdOf(d, c) { return c && c.thread && d.threads[c.thread] ?
 // A line by id or by key. A combine leaves the folded lines' ids and keys on the line that kept
 // their records (aliases), so bindings and folders that pointed at them still find it.
 const aliased = (d, ref) => Object.values(d.threads).find(t => (t.aliases || []).includes(ref)) || null;
-export const threadById = (d, id) => (id && (d.threads[id] || aliased(d, id))) || null;
+// Own lines only: a name such as "constructor" is a line's name, not something every object has.
+export const threadById = (d, id) => (id && ((Object.hasOwn(d.threads, id) && d.threads[id]) || aliased(d, id))) || null;
 export const threadByKey = (d, key) => (key && (Object.values(d.threads).find(t => t.key === key) || aliased(d, key))) || null;
 // The line that keeps a combine's records takes the first key if it had none; the folded lines'
 // ids and other keys become its aliases. app/index.html does the same in mergeMany.
@@ -231,7 +234,7 @@ export function findThreadByName(d, name) {
   const n = String(name || '').trim().toLowerCase();
   if (!n) return null;
   if (n === INBOX || n === '收件箱') return INBOX;
-  if (d.threads[name]) return name;
+  if (Object.hasOwn(d.threads, name)) return name;
   for (const t of Object.values(d.threads)) if ((t.name || '').trim().toLowerCase() === n) return t.id;
   return null;
 }
@@ -318,7 +321,7 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
   const validId = id => typeof id === 'string' && /^[\w\-.~:@+]{1,180}$/.test(id);
   if (data && !Array.isArray(data) && typeof data === 'object' && (Array.isArray(data.threads) || Array.isArray(data.commits))) {
     let n = 0;
-    for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = { ...doc }; n++; }
+    for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = col === 'commits' ? { ...doc, ts: parseTs(doc.ts), title: String(doc.title ?? '') } : { ...doc }; n++; }
     return n;
   }
   let recs;

@@ -710,3 +710,15 @@ test('detaching a line merged before anything was logged on it leaves no record 
   const ids = new Set(Object.keys(d.commits));
   assert.deepEqual(Object.values(d.commits).flatMap(c => (c.parents || []).filter(p => !ids.has(p))), []);
 });
+
+test('detaching with take repoints a merge from the line, made before anything was logged on it, at the record taken in', async () => {
+  const { forkThread, mergeThreads, detachThread } = await import('../src/ops.mjs');
+  const d = emptyData(), a = createThread(d, { name: 'main line' }), o = createThread(d, { name: 'other' });
+  addCommit(d, { thread: a.id, kind: 'agent', title: 'a1' });
+  const o1 = addCommit(d, { thread: o.id, kind: 'agent', title: 'o1' });
+  const side = forkThread(d, { from: a.id, name: 'side' }, { TRACE_CANVAS_LANG: 'en' }).thread;
+  mergeThreads(d, { sources: [side.id], target: a.id }, { TRACE_CANVAS_LANG: 'en' });
+  detachThread(d, { thread: side.id, take: o1.id });
+  const merge = Object.values(d.commits).find(c => c.kind === 'merge');
+  assert.ok(merge.parents.includes(o1.id), JSON.stringify(merge.parents));
+});

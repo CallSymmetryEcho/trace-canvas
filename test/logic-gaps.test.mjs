@@ -609,3 +609,13 @@ test('a dispatch that starts a new session leaves the assignee its first to-do a
     assert.equal(d.commits[a].assignee, who);
   }
 });
+
+test('a line put on a repository by hand, with no session yet, is handed over to start in that repository', async () => {
+  const { handTo } = await import('../src/ops.mjs');
+  const { linkRepo } = await import('../src/history.mjs');
+  const { env, repo } = sandbox();
+  const d = emptyData(), th = createThread(d, { name: 'Parser' });
+  linkRepo(d, th, repo);
+  const todo = addCommit(d, { thread: th.id, kind: 'task', title: 'Fix the lexer' });
+  assert.match(handTo(d, { ref: todo.id, to: 'codex' }, env).command, new RegExp(`^cd '${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}' && `));
+});

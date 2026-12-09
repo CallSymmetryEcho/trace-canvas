@@ -134,7 +134,7 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
   // Ids go into shell commands as they are (TRACE_CANVAS_THREAD=…, a tmux session's name), and imported data may carry any id.
   for (const id of [tid, todo && todo.id]) if (id && !/^[\w-]+$/.test(id)) throw new Error(`"${String(id).slice(0, 40)}" is not an id this can start a session with`);
   const live = listLive(env).filter(s => sessionThreadOf(d, s, env) === tid).sort((a, b) => b.lastSeen - a.lastSeen);
-  const dir = here ? lineDir(th) || (live[0] ? live[0].cwd : '') || startDir(d, th, env) : ''; // here: false for a command run on another machine
+  const dir = here ? lineDir(th) || (live[0] ? live[0].cwd : '') || startDir(d, th, env) || (th.repoDir && fs.existsSync(th.repoDir) ? th.repoDir : '') : ''; // here: false for a command run on another machine; a line put on a repository by hand (history --repo) and no session yet: that repository
   const far = !here && on ? startDir(d, th, env, on) : ''; // there: where that machine's sessions on the line worked, if the folder is still there
   // A prompt of the caller's own (trace_fork's) still opens as a hand-over: the hooks know it by that (it is never a
   // to-do) and put the new session on the line from it, where TRACE_CANVAS_THREAD does not reach (Codex's shared daemon).

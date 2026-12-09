@@ -175,3 +175,16 @@ test('an agent that exits without reading a long prompt is an error, not the end
   for (let i = 0; i < 5; i++) addCommit(d, { thread: th.id, kind: 'decision', title: `Ask first ${i}` });
   assert.ok(precedents(d, 'ask', { limit: -1 }).length <= 1);
 });
+
+test('a retro rule for a line whose folder is the home folder is not written into the home folder\'s AGENTS.md and CLAUDE.md', () => {
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-retro-home-')), HOME = process.env.HOME;
+  fs.writeFileSync(path.join(fake, 'AGENTS.md'), '# every project\n');
+  process.env.HOME = fake; // never the real one, even if this fails
+  try {
+    const d = { threads: { t1: { id: 't1', name: 'errands', note: fake } }, commits: {}, edges: {}, sessions: { s1: { id: 's1', thread: 't1', cwd: fake } } };
+    d.commits.r = { id: 'r', thread: 't1', kind: 'note', title: 'Retro', ts: 1, retro: { items: [{ title: 'x', rule: 'Ask first', layer: 'project' }] } };
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, { ...process.env, HOME: fake }), /no project folder on this machine: apply the rule to the line, or to long-term memory/);
+    assert.equal(fs.readFileSync(path.join(fake, 'AGENTS.md'), 'utf8'), '# every project\n');
+    assert.ok(!fs.existsSync(path.join(fake, 'CLAUDE.md')));
+  } finally { process.env.HOME = HOME; }
+});

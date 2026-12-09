@@ -209,9 +209,11 @@ export function applyRetro(d, { record, n, layer }, env = process.env) {
     where = d.threads[tid] ? d.threads[tid].name : tid;
   } else if (layer === 'project') {
     // The line's folder: its path, or the folder most of its sessions ran in.
-    const dirs = sessionList(d, tid).map(s => s.cwd).filter(Boolean);
-    const dir = lineDir(d.threads[tid]) || dirs.sort((a, b) => dirs.filter(x => x === b).length - dirs.filter(x => x === a).length)[0];
-    if (!dir || !fs.existsSync(dir)) throw new Error('This line has no project folder on this machine');
+    // Not the home folder or / : the AGENTS.md and CLAUDE.md there are every project's, so a line's rule became a global one.
+    const notProject = x => !x || [os.homedir(), '/'].includes(path.resolve(x));
+    const dirs = sessionList(d, tid).map(s => s.cwd).filter(x => !notProject(x));
+    const dir = [lineDir(d.threads[tid])].find(x => !notProject(x)) || dirs.sort((a, b) => dirs.filter(x => x === b).length - dirs.filter(x => x === a).length)[0];
+    if (!dir || !fs.existsSync(dir)) throw new Error('This line has no project folder on this machine: apply the rule to the line, or to long-term memory, instead');
     const claude = path.join(dir, 'CLAUDE.md'), agents = path.join(dir, 'AGENTS.md');
     const imports = fs.existsSync(claude) && /^@AGENTS\.md\s*$/m.test(fs.readFileSync(claude, 'utf8'));
     const files = fs.existsSync(claude) || fs.existsSync(agents) ? [agents, claude].filter(f => fs.existsSync(f) && !(imports && f === claude)) : [claude, agents];

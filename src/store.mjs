@@ -382,8 +382,8 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
     }, last);
     n++;
   }
-  // A truncated backup or the wrong file read as nothing, and the import said it took 0 items as if done.
-  if (!n) throw new Error(`Nothing there reads as records${/^[[{]/.test(text) && bad ? ` (not whole JSON: ${bad})` : ''}; nothing was imported`);
+  // A truncated backup or the wrong file read as nothing, and the import said it took 0 items as if done. Valid and empty ([], no input) stays a quiet 0.
+  if (!n && text && data === null && !recs.length) throw new Error(`Nothing there reads as records${/^[[{]/.test(text) && bad ? ` (not whole JSON: ${bad})` : ''}; nothing was imported`);
   return n;
 }
 

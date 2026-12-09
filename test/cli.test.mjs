@@ -82,6 +82,7 @@ test('log refuses a kind it does not know (a typo for task) and logs nothing', a
   assert.match(r.stderr, /No kind "todo": one of idea, task, agent, decision, note/);
   assert.equal(fs.existsSync(path.join(env.TRACE_CANVAS_HOME, 'data.json')) && Object.keys(JSON.parse(fs.readFileSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'), 'utf8')).commits).length, false);
   assert.equal(spawnSync(process.execPath, [bin, 'log', 'Ship it', '--thread', 'x', '--kind', 'task'], { env }).status, 0);
+  assert.match(spawnSync(process.execPath, [bin, 'log', 'Ship it', '--kind'], { env, encoding: 'utf8' }).stderr, /^--kind needs a value: one of idea, task/);
 });
 
 test('import of a file with nothing it can read (a truncated backup, the wrong file) fails and says why', async () => {
@@ -98,4 +99,7 @@ test('import of a file with nothing it can read (a truncated backup, the wrong f
   assert.match(text.stderr, /^Nothing there reads as records; nothing was imported$/m);
   const ok = imp('ok.jsonl', '{"title": "One", "thread": "A"}\n{"title": "Two", "thread": "A"}\n');
   assert.deepEqual([ok.status, ok.stdout.trim()], [0, 'Imported 2 items']);
+  // Valid and empty (an agent's run that produced nothing this time) is no failure.
+  const none = imp('none.json', '[]');
+  assert.deepEqual([none.status, none.stdout.trim()], [0, 'Imported 0 items']);
 });

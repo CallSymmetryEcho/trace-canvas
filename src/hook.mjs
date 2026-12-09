@@ -120,14 +120,9 @@ export function claimFolder(d, th, dir, remove = false) {
 }
 
 // Finds or creates the thread for a repository/branch. Exported for transcript capture.
-export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptForName = '', agent = AGENT, cwd = '' }) {
+export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptForName = '', agent = AGENT, cwd = '', handed = () => '' }) {
   const claimed = folderLine(d, info, cwd);
   if (claimed) return claimed;
-  // A folder without git inside the folder of the line the session is on (a resumed session that went into week3/clips of a
-  // course folder) is still that line's work: it made a new line named after the subfolder.
-  // Not a line of the home folder or / : every folder is inside it.
-  const was = prevThreadId && d.threads[prevThreadId], dir = was && [was.note, was.repoDir].map(x => String(x || '').trim()).find(x => path.isAbsolute(x) && !samePlace(x, os.homedir()) && !samePlace(x, '/'));
-  if (dir && info.folder === undefined && cwd && insidePlace(cwd, dir) && !samePlace(cwd, dir)) return was;
   const key = threadKey(info, cfg, sid);
   let t = threadByKey(d, key);
   if (t) return t;
@@ -135,6 +130,12 @@ export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptFo
   const old = info.folder && info.folder !== info.repo ? threadKey({ ...info, repo: info.folder }, cfg, sid) : null;
   t = old && threadByKey(d, old);
   if (t) { t.aliases = [...new Set([...(t.aliases || []), t.key, old].filter(k => k && k !== key))]; t.key = key; return t; }
+  // A session handed this line (dispatch resumes it with TRACE_CANVAS_THREAD) that went into a folder without git inside the
+  // line's folder (a week's subfolder of a course folder) is still on the line's work: it made a new line named after the
+  // subfolder. Only then: a session of the person's own that moves on to another folder gets that folder's line, as before.
+  // Not a line of the home folder or / : every folder is inside it.
+  const was = prevThreadId && d.threads[prevThreadId], dir = was && [was.note, was.repoDir].map(x => String(x || '').trim()).find(x => path.isAbsolute(x) && !samePlace(x, os.homedir()) && !samePlace(x, '/'));
+  if (dir && info.folder === undefined && cwd && insidePlace(cwd, dir) && !samePlace(cwd, dir) && threadById(d, handed()) === was) return was;
   if (cfg.group === 'session') {
     const date = new Date().toISOString().slice(5, 10);
     return createThread(d, { id: hashId('t', key), name: firstLine(promptForName, 60) || tr(cfg.lang, 'sessionThread', info.repo, date), key });
@@ -244,7 +245,7 @@ export function handleHook(input, env = process.env) {
     if (d.sessions[sid] && !s.machine && cfg.machine) { s.machine = cfg.machine; changed = true; }
     const touch = () => { d.sessions[sid] = Object.assign(s, { id: sid, agent: ag.name, agentKey: input._agent || 'claude', resume: ag.resume(sid), cwd: dir, machine: cfg.machine, last: Date.now() }); changed = true; };
     const thread = prompt => {
-      const t = leadsTo(d, (s.bound && threadById(d, s.thread)) || resolveThread(d, info, { cfg, sid, prevThreadId: s.thread, promptForName: prompt || state.lastPrompt, agent: ag.name, cwd }));
+      const t = leadsTo(d, (s.bound && threadById(d, s.thread)) || resolveThread(d, info, { cfg, sid, prevThreadId: s.thread, promptForName: prompt || state.lastPrompt, agent: ag.name, cwd, handed: () => handedThread(env) }));
       s.thread = t.id; touch(); return t;
     };
 

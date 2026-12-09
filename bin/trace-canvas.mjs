@@ -114,7 +114,9 @@ Live sessions
   trace-canvas cases [--thread T] [query]          Decisions, Questions + answers, reviews as JSON lines {situation, rule,
                                                    action, outcome}; with a query, the closest few (as trace_precedents)
   trace-canvas tokens [--days 7]                   How much of recent Claude Code sessions' tokens went to Trace Canvas
-  trace-canvas tokens --thread T [--since TIME]    Tokens each session on a line used since its Autopilot round began, subagents apart
+  trace-canvas tokens --thread T [--since TIME] [--over N]
+                                                   Tokens each session on a line used since its Autopilot round began, subagents apart;
+                                                   --over: exit 3 when the total is past N
   trace-canvas retro <thread> [--since T | --all] [--until T]
                                                    Rank the line's work by back-and-forth (rounds, time, tokens)
                                                    and suggest rules, using your local claude or codex; by default
@@ -542,6 +544,8 @@ async function main() {
         if (!th) { console.error(`No line "${line}"`); process.exit(1); }
         const sinceArg = str(flag('since', '')), since = sinceArg ? (/^\d+$/.test(sinceArg) ? Number(sinceArg) : Date.parse(sinceArg)) : (th.autopilot && th.autopilot.on) || 0;
         // A time it cannot read was taken as no time, and the total silently ran from the start of the line.
+        const overArg = str(flag('over', '')), over = overArg ? Number(overArg) : null;
+        if (overArg && !(over >= 0)) { console.error(`--over "${overArg}" is not a number of tokens (300000000 or 3e8)`); process.exit(1); }
         if (sinceArg && isNaN(since)) { console.error(`--since "${sinceArg}" is not a time: give a date (2026-12-08), a date and time, or milliseconds`); process.exit(1); }
         const k = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`, tot = r => r.fresh + r.cached + r.output, all = { fresh: 0, cached: 0, output: 0 };
         const add = r => { all.fresh += r.fresh; all.cached += r.cached; all.output += r.output; };
@@ -556,6 +560,8 @@ async function main() {
           console.log(`  ${s.id.slice(0, 8)} itself ${k(main.fresh)} · ${k(main.cached)} · ${k(main.output)} = ${k(tot(main))}${subagents.length ? `; ${subagents.length} subagent${subagents.length === 1 ? '' : 's'} ${k(w.fresh)} · ${k(w.cached)} · ${k(w.output)} = ${k(tot(w))}` : ''}`);
         }
         console.log(`  total ${k(all.fresh)} · ${k(all.cached)} · ${k(all.output)} = ${k(tot(all))}`);
+        // --over N: a budget for a script to watch (exit 3 past it), where someone found out only by looking.
+        if (over != null && tot(all) > over) { console.error(`Over the budget: ${k(tot(all))} > ${k(over)}`); process.exit(3); }
         break;
       }
       // trace-canvas tokens [--days 7]: how much of recent Claude Code sessions' tokens went to Trace Canvas.

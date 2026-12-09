@@ -145,3 +145,20 @@ test('log writes a to-do whose title is already open on the line, and says so; t
   assert.equal((list.match(/The pushed branch did not move/g) || []).length, 2);
   assert.match(list, new RegExp(`same title as ${one}`));
 });
+
+test('tokens --over N exits 3 once the line has used more than N, for a script to watch', async () => {
+  const { handleHook } = await import('../src/hook.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-cli-home-')), env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-cli-')), TRACE_CANVAS_MAP: '', TRACE_CANVAS_LANG: 'en', HOME: home };
+  const tr = path.join(home, '.claude', 'projects', 'p', 's1.jsonl'), at = new Date().toISOString();
+  fs.mkdirSync(path.dirname(tr), { recursive: true });
+  fs.writeFileSync(tr, JSON.stringify({ type: 'assistant', timestamp: at, sessionId: 's1', message: { id: 'm1', model: 'x', usage: { input_tokens: 1000, output_tokens: 10 } } }) + '\n');
+  handleHook({ session_id: 's1', cwd: home, transcript_path: tr, hook_event_name: 'UserPromptSubmit', prompt: 'Plan the weather page', prompt_id: 'p1' }, env);
+  const { readData } = await import('../src/store.mjs');
+  const line = Object.values(readData(env).threads)[0].name;
+  const run = n => spawnSync(process.execPath, [cli, 'tokens', '--thread', line, '--since', '0', '--over', n], { encoding: 'utf8', env, timeout: 10000 });
+  assert.equal(run('100000').status, 0);
+  const over = run('500');
+  assert.equal(over.status, 3, over.stdout + over.stderr);
+  assert.match(over.stderr, /Over the budget/);
+  assert.equal(run('lots').status, 1);
+});

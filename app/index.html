@@ -1951,7 +1951,7 @@ function flush(col, id) {
   const key = col + '/' + id;
   const p = (chains.get(key) || Promise.resolve()).then(() => withSlot(() => writeDoc(col, id))).catch(onWriteError);
   chains.set(key, p);
-  p.finally(() => { if (chains.get(key) === p) { chains.delete(key); if (S.mode === 'server') written.set(key, loadSeq); } });
+  p.finally(() => { if (chains.get(key) === p) { chains.delete(key); if (!timers.has(key)) dirty.delete(key); if (S.mode === 'server') written.set(key, loadSeq); } });
 }
 async function writeDoc(col, id, retried) {
   if (S.mode === 'local') { saveLocal(); return; }
@@ -1986,8 +1986,17 @@ function onWriteError(e) {
 }
 function canWrite() { if (S.readOnly) { toast(t('tReadOnly')); return false; } return true; }
 // Every local write, an import made on the page among them, is made safe as rows from the server are (safeRow).
-function putDoc(col, doc, delay) { doc = safeRow(col, doc); S[col].set(doc.id, doc); persist(col, doc.id, delay); render(); }
-function patchDoc(col, id, patch, delay) { const cur = S[col].get(id); if (!cur) return; putDoc(col, { ...cur, ...patch }, delay); }
+// dirty: per doc waiting to be saved, the fields the person changed (from patchDoc), or null for the whole doc. A refresh
+// that comes meanwhile keeps the rest from the server: a to-do an agent marked done while its body was being typed was
+// saved back as not done when the typing stopped (the page sends the whole doc).
+const dirty = new Map();
+function putDoc(col, doc, delay, fields = null) {
+  doc = safeRow(col, doc); S[col].set(doc.id, doc);
+  const key = col + '/' + doc.id, was = dirty.get(key);
+  dirty.set(key, fields && was !== null ? new Set([...(was || []), ...fields]) : null);
+  persist(col, doc.id, delay); render();
+}
+function patchDoc(col, id, patch, delay) { const cur = S[col].get(id); if (!cur) return; putDoc(col, { ...cur, ...patch }, delay, Object.keys(patch)); }
 function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); }
 
 // Replace one collection with fresh rows, keeping local edits the rows can't have yet:
@@ -2010,8 +2019,8 @@ function applyRows(col, rows, seq) {
     if (c !== col) continue;
     if (seq > written.get(key)) written.delete(key);
     if (!timers.has(key) && !chains.has(key) && !written.has(key)) continue;
-    const local = S[col].get(id);
-    if (local) m.set(id, local); else m.delete(id);
+    const local = S[col].get(id), f = dirty.get(key), r = m.get(id);
+    if (local) m.set(id, f && r ? { ...r, ...Object.fromEntries([...f].map(k => [k, local[k]])) } : local); else m.delete(id);
   }
   if (col === 'threads' && S.dragId && S.threads.has(S.dragId)) m.set(S.dragId, S.threads.get(S.dragId));
   if (col === 'threads' && S.dragMembers) for (const id of S.dragMembers) if (S.threads.has(id)) m.set(id, S.threads.get(id));

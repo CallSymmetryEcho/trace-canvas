@@ -216,8 +216,11 @@ export function handleHook(input, env = process.env) {
   // The session's terminal tab and agent process, looked up until the process is found (Go to the terminal; live while it runs).
   // A new process for the same session (the Agent SDK starts one each turn): its pid, so replies to it still find it.
   // A pane noted before tmuxOf checked its tty may be inherited from another program's pane: looked up once more.
-  const terminal = ev === 'SessionEnd' ? null : !(known && 'pid' in known) || (known.pane && !known.tmuxChecked) ? terminalOf(env)
-    : +env.CLAUDE_PID && known.pid !== +env.CLAUDE_PID ? { pid: +env.CLAUDE_PID } : null;
+  // CLAUDE_PID is Claude Code's own process only in its own hooks: an agy or codex started from a Claude Code session's shell
+  // inherits it, and its session took that Claude Code's process for its own (live while it ran, in its terminal).
+  const tenv = (input._agent || 'claude') === 'claude' ? env : { ...env, CLAUDE_PID: '' };
+  const terminal = ev === 'SessionEnd' ? null : !(known && 'pid' in known) || (known.pane && !known.tmuxChecked) ? terminalOf(tenv)
+    : +tenv.CLAUDE_PID && known.pid !== +tenv.CLAUDE_PID ? { pid: +tenv.CLAUDE_PID } : null;
   // The repository a commit landed in, which is often not cwd's (`cd other && git commit`).
   const bashCmd = ev === 'PostToolUse' && input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : '';
   const commitRepo = GIT_COMMIT.test(bashCmd) || GIT_PICK.test(bashCmd) ? gitRoot(commandDir(bashCmd, cwd)) : null;

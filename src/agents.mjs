@@ -384,7 +384,7 @@ function agyParent(id, transcript, env) {
   const kept = names.find(n => n.endsWith(`.agent-${id}.json`));
   if (kept) return kept.slice(0, kept.indexOf('.agent-'));
   if (names.includes(`${id}.json`)) return '';
-  const me = terminalOf(env).pid;
+  const me = terminalOf({ ...env, CLAUDE_PID: '' }).pid; // agy's own process, not a Claude Code's it was started from
   const par = listLive(env).filter(s => s.agentKey === 'agy' && s.id !== id && (!me || !s.pid || s.pid === me)).sort((x, y) => (y.lastSeen || 0) - (x.lastSeen || 0))[0];
   if (!par) return '';
   let first = '';

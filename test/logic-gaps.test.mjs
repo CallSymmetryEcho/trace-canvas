@@ -806,3 +806,12 @@ test('a session on the home folder\'s line still gets a new line for a project f
   } finally { process.env.HOME = HOME; }
   assert.ok(Object.values(s.data().threads).some(t => t.name === 'garden'));
 });
+
+test('an agy session started from a Claude Code session\'s shell does not take that Claude Code\'s process (CLAUDE_PID) for its own', () => {
+  const s = sandbox({ CLAUDE_PID: String(process.pid) }); // a process that is alive: the Claude Code it was started from
+  const fire = (sid, _agent) => handleHook({ session_id: sid, _agent, cwd: s.repo, transcript_path: path.join(s.root, sid + '.jsonl'), hook_event_name: 'UserPromptSubmit', prompt: 'Summarise the open questions', prompt_id: 'p' + sid }, s.env);
+  fire('agy1', 'agy'); fire('cc1', 'claude');
+  const live = id => JSON.parse(fs.readFileSync(path.join(s.env.TRACE_CANVAS_HOME, 'live', id + '.json'), 'utf8'));
+  assert.notEqual(live('agy1').pid, process.pid);
+  assert.equal(live('cc1').pid, process.pid); // Claude Code's own hook: its own process, as before
+});

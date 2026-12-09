@@ -344,3 +344,17 @@ test('Sync now on the page runs apart: the server answers other requests while t
     Object.assign(process.env, keep);
   }
 });
+
+test('a sync is timed from when it started, so the page server\'s ask every 2 minutes is not skipped every other time', () => {
+  const { a } = twoMachines();
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'x' }).id, kind: 'note', title: 'n' }); }, a.env);
+  // A git that takes a while, so the sync's end is well after its start.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-slowgit-')), real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nsleep 0.2\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const PATH = process.env.PATH; process.env.PATH = `${bin}:${PATH}`;
+  const t0 = Date.now();
+  try { assert.ok(!a.sync().error); } finally { process.env.PATH = PATH; }
+  const took = Date.now() - t0, last = Number(fs.readFileSync(path.join(a.env.TRACE_CANVAS_HOME, '.sync-last'), 'utf8'));
+  assert.ok(took > 800, `the sync took ${took} ms`);
+  assert.ok(last - t0 < 300, `.sync-last is ${last - t0} ms after the start of a ${took} ms sync`);
+});

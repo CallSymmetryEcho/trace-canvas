@@ -198,7 +198,7 @@ const firstErr = out => gitLine(out) || String(out || '').split('\n').map(l => l
 export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALLOW_DELETES === '1', adopt = env.TRACE_CANVAS_ADOPT === '1' } = {}) {
   const cfg = readConfig(env), mapDir = cfg.map, machine = cfg.machine;
   if (!mapDir || !fs.existsSync(path.join(mapDir, '.git'))) return { error: 'No location map repository (setup --map, or clone it to ~/agent-map)' };
-  const lock = path.join(home(env), '.sync-lock');
+  const lock = path.join(home(env), '.sync-lock'), started = Date.now();
   try { fs.mkdirSync(lock); } catch {
     try { if (Date.now() - fs.statSync(lock).mtimeMs < 120000) return { busy: true }; } catch {} // the lock went away meanwhile
   }
@@ -255,7 +255,9 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     // came and the repository reached 436 MB where 38 MB packed. Packed here once about a hundred are loose (git
     // estimates the count), after the push so a sync is not held up; history is kept as it is.
     if (committed) git(mapDir, ['-c', 'gc.auto=100', '-c', 'gc.autoDetach=false', 'gc', '--auto', '-q'], 0);
-    fs.writeFileSync(path.join(home(env), '.sync-last'), String(Date.now()));
+    // When it started: the page server asks every 2 minutes, and the time it ended was under 2 minutes before the next ask,
+    // so every other one was skipped and it synced every 4.
+    fs.writeFileSync(path.join(home(env), '.sync-last'), String(started));
     // Commits that are still not on the remote mean the other machines do not have them: a failure, not a quiet "Committed".
     const unpushed = Number(git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out) || 0;
     const others = {};

@@ -468,12 +468,21 @@ export function runMcp(input = process.stdin, output = process.stdout) {
     if (Array.isArray(msg)) { const out = []; for (const m of msg) { const r = await one(m); if (r) out.push(r); } if (out.length) send(out); }
     else send(await one(msg));
   };
-  const enqueue = line => { chain = chain.then(() => process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
+  let stopping = false;
+  const enqueue = line => { chain = chain.then(() => stopping ? null : process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
+  // Out once the call that is running has finished and every answer is written: exited at once, an answer still in the
+  // pipe was cut (the write is already on the disk, so a client that asks again logs it twice), and a signal in the middle
+  // of a write left the data lock behind (every write after it waited 15 s) and a .tmp file. The ones still queued are
+  // dropped on a signal: the client is going.
+  const done = () => chain.then(() => output.write('', () => process.exit(0)));
+  // The client gone (its end of the pipe closed): nobody to answer.
+  output.on('error', e => { if (e && e.code === 'EPIPE') { stopping = true; chain.then(() => process.exit(0)); } });
+  if (input === process.stdin) for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { stopping = true; done(); });
   input.setEncoding('utf8');
   input.on('data', chunk => {
     buf += chunk;
     let i;
     while ((i = buf.indexOf('\n')) !== -1) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) enqueue(line); }
   });
-  input.on('end', () => { const line = buf.trim(); if (line) enqueue(line); chain.then(() => process.exit(0)); });
+  input.on('end', () => { const line = buf.trim(); if (line) enqueue(line); done(); });
 }

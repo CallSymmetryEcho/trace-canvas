@@ -497,3 +497,26 @@ test('one bad transcript is one session less: a broken link, a folder, odd text 
   assert.equal(findTranscript({ sessionId: 'folder' }, env), null); // by id too, a folder is not a transcript
   assert.equal(findTranscript({ sessionId: 12345 }, env), null); // not a string: looked up, not a TypeError
 });
+
+test('the MCP server writes every answer before it exits, and leaves quietly when the client closes its end', async () => {
+  const { spawn } = await import('node:child_process');
+  const cli = new URL('../bin/trace-canvas.mjs', import.meta.url).pathname;
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-exit-')) };
+  // A reader that comes late: 50 tool lists are several pipe buffers.
+  const p = spawn(process.execPath, [cli, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  p.stdout.pause();
+  p.stdin.end(Array.from({ length: 50 }, (_, i) => JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' })).join('\n') + '\n');
+  await new Promise(r => setTimeout(r, 1000));
+  let out = ''; p.stdout.setEncoding('utf8'); p.stdout.on('data', c => { out += c; }); p.stdout.resume();
+  await new Promise(r => p.on('close', r));
+  const lines = out.trim().split('\n');
+  assert.equal(lines.length, 50);
+  assert.equal(JSON.parse(lines[49]).id, 49);
+  // The client's end closed: no EPIPE stack, exit 0.
+  const q = spawn(process.execPath, [cli, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let err = ''; q.stderr.on('data', c => { err += c; });
+  q.stdout.destroy();
+  q.stdin.end(Array.from({ length: 50 }, (_, i) => JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' })).join('\n') + '\n');
+  const code = await new Promise(r => q.on('close', r));
+  assert.deepEqual([code, err], [0, '']);
+});

@@ -465,9 +465,9 @@ export function detachThread(d, { thread, take = '' }) {
   const old = th.parent, on = c => threadIdOf(d, c) === tid;
   const repoint = (from, to, which) => { for (const c of Object.values(d.commits)) if (which(c) && (c.parents || []).includes(from)) c.parents = [...new Set(c.parents.flatMap(p => (p === from ? to : [p])))]; };
   if (first) { repoint(first.id, first.parents || [], c => !on(c)); first.parents = []; first.thread = tid; }
-  for (const c of Object.values(d.commits)) if (c.kind === 'fork' && on(c)) { delete d.commits[c.id]; repoint(c.id, first ? [first.id] : [], () => true); }
+  for (const c of Object.values(d.commits)) if (c.kind === 'fork' && on(c)) { delete d.commits[c.id]; repoint(c.id, first ? [first.id] : [], () => true); for (const t of Object.values(d.threads)) if (t.forkOf === c.id) t.forkOf = first ? first.id : null; }
   // Every record that pointed at the fork record, here or on another line (a merge made before anything was logged here, a fork of
-  // this fork), now points at the record taken in, or at nothing.
+  // this fork), and a line forked from it, now points at the record taken in, or at nothing.
   // Nothing on the line points back at the line it came from any more, but a merge from it.
   for (const c of Object.values(d.commits)) if (on(c) && c.kind !== 'merge' && c.parents) c.parents = c.parents.filter(p => !d.commits[p] || threadIdOf(d, d.commits[p]) !== old);
   th.parent = null; th.forkOf = null;

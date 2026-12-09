@@ -722,3 +722,28 @@ test('detaching with take repoints a merge from the line, made before anything w
   const merge = Object.values(d.commits).find(c => c.kind === 'merge');
   assert.ok(merge.parents.includes(o1.id), JSON.stringify(merge.parents));
 });
+
+test('detaching a line leaves no line forked from its removed fork record still naming it, on the server and on the page', async () => {
+  const { forkThread, detachThread } = await import('../src/ops.mjs');
+  const env = { TRACE_CANVAS_LANG: 'en' }, d = emptyData(), a = createThread(d, { name: 'main line' });
+  addCommit(d, { thread: a.id, kind: 'agent', title: 'a1' });
+  const b = forkThread(d, { from: a.id, name: 'b' }, env), c = forkThread(d, { from: b.thread.id, name: 'c' }, env).thread;
+  assert.equal(c.forkOf, b.record.id);
+  detachThread(d, { thread: b.thread.id });
+  assert.equal(d.threads[c.id].forkOf, null);
+  // The page's own detach: the same records, in its maps.
+  const page = fs.readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
+  const src = page.slice(page.indexOf('function detachThread(tid) {'), page.indexOf('\n}\n', page.indexOf('function detachThread(tid) {')) + 2);
+  const e = emptyData(), x = createThread(e, { name: 'main line' });
+  addCommit(e, { thread: x.id, kind: 'agent', title: 'a1' });
+  const y = forkThread(e, { from: x.id, name: 'y' }, env), z = forkThread(e, { from: y.thread.id, name: 'z' }, env).thread;
+  const { mergeThreads } = await import('../src/ops.mjs');
+  mergeThreads(e, { sources: [y.thread.id], target: x.id }, env);
+  const S = { commits: new Map(Object.entries(e.commits)), threads: new Map(Object.entries(e.threads)) };
+  const col = n => (n === 'commits' ? S.commits : S.threads);
+  const patchDoc = (n, id, p) => col(n).set(id, { ...col(n).get(id), ...p }), removeDoc = (n, id) => col(n).delete(id);
+  new Function('S', 'getThread', 'tidOf', 'patchDoc', 'removeDoc', 'toast', 't', `${src}; detachThread(${JSON.stringify(y.thread.id)});`)(S, id => S.threads.get(id), r => r.thread, patchDoc, removeDoc, () => {}, () => '');
+  const ids = new Set(S.commits.keys());
+  assert.deepEqual([...S.commits.values()].flatMap(r => (r.parents || []).filter(p => !ids.has(p))), []);
+  assert.equal(S.threads.get(z.id).forkOf, null);
+});

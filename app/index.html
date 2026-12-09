@@ -2982,7 +2982,9 @@ $('#focus-banner').addEventListener('click', e => { if (e.target.id === 'peek-ba
 function detachThread(tid) {
   const th = getThread(tid), old = th.parent, on = c => tidOf(c) === tid;
   for (const c of [...S.commits.values()].filter(c => c.kind === 'fork' && on(c))) {
-    for (const x of S.commits.values()) if (on(x) && (x.parents || []).includes(c.id)) patchDoc('commits', x.id, { parents: x.parents.filter(p => p !== c.id) }, 0);
+    // Here or on another line (a merge made before anything was logged here); a line forked from it no longer names it either.
+    for (const x of S.commits.values()) if ((x.parents || []).includes(c.id)) patchDoc('commits', x.id, { parents: x.parents.filter(p => p !== c.id) }, 0);
+    for (const x of S.threads.values()) if (x.forkOf === c.id) patchDoc('threads', x.id, { forkOf: null }, 0);
     removeDoc('commits', c.id);
   }
   for (const x of [...S.commits.values()]) if (on(x) && x.kind !== 'merge' && (x.parents || []).some(p => S.commits.has(p) && tidOf(S.commits.get(p)) === old))

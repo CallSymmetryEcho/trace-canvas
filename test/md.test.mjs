@@ -249,3 +249,11 @@ test('a long hostile line renders in linear time: brackets, a heading padded wit
   for (const deep of ['>'.repeat(100000) + ' x', Array.from({ length: 3000 }, (_, i) => ' '.repeat(i * 2) + '- x').join('\n')]) assert.match(mdHTML(deep), /x/, 'deep nesting is cut off, not a stack overflow');
   assert.equal(mdHTML('> > q'), '<blockquote><blockquote><p>q</p></blockquote></blockquote>');
 });
+
+test('a Markdown link is a link only to a web address: javascript:, data: and others stay text', () => {
+  for (const href of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x']) {
+    const html = mdHTML(`see [here](${href}) now`);
+    assert.doesNotMatch(html, /<a /, href);
+  }
+  assert.match(mdHTML('see [here](https://x.org/a) now'), /<a href="https:\/\/x\.org\/a"/);
+});

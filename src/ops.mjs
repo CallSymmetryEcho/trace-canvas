@@ -86,6 +86,8 @@ export function findTodo(d, { task, thread, done = false }) {
   const pool = Object.values(d.commits).filter(x => isTodo(x) && !!x.done === !!done && (!tid || threadIdOf(d, x) === tid));
   const want = norm(ref), exact = pool.filter(x => norm(x.title) === want);
   const hits = exact.length ? exact : pool.filter(x => norm(x.title).includes(want));
+  // An id this machine has never seen: most likely added on another machine and not synced here yet (retryAfterSync).
+  if (!hits.length && !Object.hasOwn(d.commits, ref) && /^c(?=[a-z-]*\d)[a-z0-9-]{10,}$/.test(ref)) throw Object.assign(new Error(`No to-do with id ${ref} on this machine: it may have been added on another machine and not synced here yet`), { notHere: true });
   if (hits.length !== 1) throw new Error(hits.length ? `${hits.length} tasks match "${ref}"; pass the id or the thread` : `No ${done ? 'done' : 'open'} task matches "${ref}"`);
   return hits[0];
 }

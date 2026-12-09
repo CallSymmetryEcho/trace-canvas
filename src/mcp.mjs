@@ -12,6 +12,7 @@ import { agentEnv, agentKey, agentOf, isMachine } from './agents.mjs';
 import { sessionOfPid } from './live.mjs';
 import { bindLiveSession, captureSession, detachThread, forkThread, listTasks, listThreads, liveSessions, mergeDataset, mergeThreads, readThread, setTaskDone } from './ops.mjs';
 import { precedents } from './precedents.mjs';
+import { retryAfterSync } from './sync.mjs';
 import { currentSessionId, describeSession, findTranscript, findTranscripts, parseTranscript } from './transcript.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -375,7 +376,7 @@ async function callTool(name, a = {}) {
     }
     case 'trace_task_done': {
       const done = a.done !== false;
-      const c = mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '' }));
+      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '' })));
       return { text: `${done ? 'Ticked' : 'Reopened'} "${c.title}".`, data: { id: c.id, title: c.title, done: c.done, doneBy: c.doneBy || null } };
     }
     case 'trace_live': {

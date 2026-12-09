@@ -455,7 +455,8 @@ async function main() {
       const thread = str(flag('thread', '')), agent = str(flag('agent', '')), undo = !!flag('undo', false);
       const ref = argv.join(' ').trim(); // after the flags are taken out
       if (!ref) { console.error('Usage: trace-canvas done <task id or title> [--thread T] [--agent A] [--undo]'); process.exit(1); }
-      const c = mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human' }));
+      const { retryAfterSync } = await import('../src/sync.mjs');
+      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human' })));
       console.log(`${undo ? 'Reopened' : 'Ticked'} "${c.title}"`);
       break;
     }

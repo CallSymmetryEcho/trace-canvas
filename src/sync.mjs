@@ -187,6 +187,15 @@ export const autopilotSig = d => JSON.stringify(Object.values(d.threads || {}).f
 
 // How the last sync went, for the page: { at, failed, lastOk, others: { machine: when its file last changed } }.
 const statusFile = env => path.join(home(env), '.sync-status.json');
+// A to-do named by an id this machine has not seen (another machine's, not synced here yet): one sync, then once more.
+export function retryAfterSync(fn, env = process.env) {
+  try { return fn(); } catch (e) {
+    if (!e.notHere) throw e;
+    const r = runSync(env);
+    if (r.error || r.busy) { e.message += r.busy ? ' (a sync is running; try again in a minute)' : ` (could not sync: ${r.error})`; throw e; }
+    try { return fn(); } catch (e2) { if (e2.notHere) e2.message += ' (synced just now and still not here: the machine that has it may not have pushed yet; trace-canvas sync there first)'; throw e2; }
+  }
+}
 export function syncStatus(env = process.env) { try { return JSON.parse(fs.readFileSync(statusFile(env), 'utf8')); } catch { return null; } }
 function noteStatus(env, failed, others) {
   const old = syncStatus(env) || {}, at = Date.now();

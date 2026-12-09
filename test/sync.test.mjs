@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { handleHook, repoInfo } from '../src/hook.mjs';
-import { machineOwner, runSync, syncDocs, syncSoon, syncStatus } from '../src/sync.mjs';
+import { machineOwner, retryAfterSync, runSync, syncDocs, syncSoon, syncStatus } from '../src/sync.mjs';
+import { setTaskDone } from '../src/ops.mjs';
 import { addCommit, canonicalize, createThread, emptyData, hashId, mutate, readData, threadById } from '../src/store.mjs';
 
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -360,4 +361,16 @@ test('a sync is timed from when it started, so the page server\'s ask every 2 mi
   const took = Date.now() - t0, last = Number(fs.readFileSync(path.join(a.env.TRACE_CANVAS_HOME, '.sync-last'), 'utf8'));
   assert.ok(took > 800, `the sync took ${took} ms`);
   assert.ok(last - t0 < 300, `.sync-last is ${last - t0} ms after the start of a ${took} ms sync`);
+});
+
+test('ticking a to-do by an id this machine has not seen yet syncs once and finds it; one that is nowhere says it may not be synced', () => {
+  const { a, b } = twoMachines();
+  b.sync();
+  const id = mutate(d => addCommit(d, { thread: createThread(d, { name: 'ta' }).id, kind: 'task', title: 'Grade week 3' }).id, a.env);
+  a.sync();
+  const tick = task => retryAfterSync(() => mutate(d => setTaskDone(d, { task, by: 'Claude Code' }), b.env), b.env);
+  assert.equal(tick(id).title, 'Grade week 3');
+  assert.equal(b.data().commits[id].done, true);
+  assert.throws(() => tick('cmzz0000000000'), /not synced here yet.*still not here/);
+  assert.throws(() => tick('Grade week 9'), /^Error: No open task matches/); // a title: no sync, as before
 });

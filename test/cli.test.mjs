@@ -83,3 +83,19 @@ test('log refuses a kind it does not know (a typo for task) and logs nothing', a
   assert.equal(fs.existsSync(path.join(env.TRACE_CANVAS_HOME, 'data.json')) && Object.keys(JSON.parse(fs.readFileSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'), 'utf8')).commits).length, false);
   assert.equal(spawnSync(process.execPath, [bin, 'log', 'Ship it', '--thread', 'x', '--kind', 'task'], { env }).status, 0);
 });
+
+test('import of a file with nothing it can read (a truncated backup, the wrong file) fails and says why', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { spawnSync } = await import('node:child_process'), { fileURLToPath } = await import('node:url');
+  const assert = (await import('node:assert/strict')).default;
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'trace-canvas.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-import-')), env = { ...process.env, TRACE_CANVAS_HOME: path.join(dir, 'tc'), TRACE_CANVAS_MAP: '' };
+  const imp = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return spawnSync(process.execPath, [bin, 'import', path.join(dir, name)], { env, encoding: 'utf8' }); };
+  const cut = imp('cut.json', '{"threads": [{"id": "t1", "name": "A"}], "commits": [{"id": "c1", "thr');
+  assert.equal(cut.status, 1);
+  assert.match(cut.stderr, /Nothing there reads as records \(not whole JSON: .+\); nothing was imported/);
+  const text = imp('notes.txt', 'hello world\n');
+  assert.equal(text.status, 1);
+  assert.match(text.stderr, /^Nothing there reads as records; nothing was imported$/m);
+  const ok = imp('ok.jsonl', '{"title": "One", "thread": "A"}\n{"title": "Two", "thread": "A"}\n');
+  assert.deepEqual([ok.status, ok.stdout.trim()], [0, 'Imported 2 items']);
+});

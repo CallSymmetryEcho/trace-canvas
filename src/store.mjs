@@ -353,8 +353,8 @@ export function parseTs(v) {
 // (one JSON object, an array of them, or JSON lines).
 export function importText(d, text, { defaultThread = INBOX } = {}) {
   text = String(text || '').trim();
-  let data = null;
-  try { data = JSON.parse(text); } catch {} // not JSON: read below as text, or refused there
+  let data = null, bad = '';
+  try { data = JSON.parse(text); } catch (e) { bad = e.message; } // not JSON: read below as text, or refused there
   const validId = id => typeof id === 'string' && /^[\w\-.~:@+]{1,180}$/.test(id);
   if (data && !Array.isArray(data) && typeof data === 'object' && (Array.isArray(data.threads) || Array.isArray(data.commits))) {
     let n = 0;
@@ -382,6 +382,8 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
     }, last);
     n++;
   }
+  // A truncated backup or the wrong file read as nothing, and the import said it took 0 items as if done.
+  if (!n) throw new Error(`Nothing there reads as records${/^[[{]/.test(text) && bad ? ` (not whole JSON: ${bad})` : ''}; nothing was imported`);
   return n;
 }
 

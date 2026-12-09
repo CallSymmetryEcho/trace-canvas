@@ -9,13 +9,14 @@ export const GIT_COMMIT = /(?:^|[\s;&|(`\/])git(?:\s+(?:-[cC]\s+(?:[^\s;&|"']|"[
 
 // The folder a commit command ran in: `git -C <dir>`, else after the `cd <dir>`s before the commit,
 // else cwd. Quotes, ~ and $HOME are handled; anything cleverer (other variables, subshells) gives cwd.
-const GIT_PICK = /(?:^|[\s;&|(`\/])git(?:\s+-[cC]\s+\S+)*\s+(?:cherry-pick|revert)\b(?!\s+--(?:abort|quit|skip))/m;
+// git cherry-pick and git revert, with git's options read as for a commit; not --abort or --quit (--skip goes on with the rest).
+export const GIT_PICK = new RegExp(GIT_COMMIT.source.replace(/commit\\b$/, String.raw`(?:cherry-pick|revert)\b(?!\s+--(?:abort|quit)\b)`), 'm');
 const COMMIT_LINE = /^\[([^\]\s]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\] (.+)$/gm;
 
 export function commandDir(cmd, cwd) {
   cmd = String(cmd || '');
   const unq = s => s.replace(/^(['"])(.*)\1$/, '$2').replace(/^(~|\$HOME)(?=\/|$)/, os.homedir());
-  const hit = GIT_COMMIT.exec(cmd), at = hit ? hit.index + hit[0].indexOf('git') : -1;
+  const hit = GIT_COMMIT.exec(cmd) || GIT_PICK.exec(cmd), at = hit ? hit.index + hit[0].indexOf('git') : -1;
   let dir = cwd || process.cwd();
   for (const m of (at >= 0 ? cmd.slice(0, at) : '').matchAll(/(?:^|[;&|(]|\s)cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g)) {
     const to = unq(m[1]);

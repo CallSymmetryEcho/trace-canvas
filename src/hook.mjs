@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { RETURN_LIMIT, samePlace, dataFile, home, mutate, readConfig, readData, createThread, addCommit, lastCommit, goalOf, hashId, threadById, threadByKey, leadsTo, isTodo, AUTOPILOT_ASK, AUTOPILOT_WORKER, AUTOPILOT_END, EVOLVE_ROUND } from './store.mjs';
-import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, commandDir, commitMessage, headline, firstLine, cleanPrompt } from './git-events.mjs';
+import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, GIT_PICK, commandDir, commitMessage, headline, firstLine, cleanPrompt } from './git-events.mjs';
 import { tr } from './i18n.mjs';
 import { QA_MIN, appendQa } from './qa.mjs';
 const threadIdOfLocal = (d, c) => (c && c.thread && d.threads[c.thread] ? c.thread : 'inbox');
@@ -213,9 +213,10 @@ export function handleHook(input, env = process.env) {
     : +env.CLAUDE_PID && known.pid !== +env.CLAUDE_PID ? { pid: +env.CLAUDE_PID } : null;
   // The repository a commit landed in, which is often not cwd's (`cd other && git commit`).
   const bashCmd = ev === 'PostToolUse' && input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : '';
-  const commitRepo = GIT_COMMIT.test(bashCmd) ? gitRoot(commandDir(bashCmd, cwd)) : null;
+  const commitRepo = GIT_COMMIT.test(bashCmd) || GIT_PICK.test(bashCmd) ? gitRoot(commandDir(bashCmd, cwd)) : null;
   // `git commit -q` (or output cut by `| tail`) prints no sha: then the commit is HEAD, if it was made just now.
-  const head = commitRepo ? git(commitRepo, ['log', '-1', '--format=%H%x09%ct%x09%s']).split('\t') : [];
+  // Not after a cherry-pick or revert: one stopped on a conflict or aborted leaves an old HEAD.
+  const head = commitRepo && GIT_COMMIT.test(bashCmd) ? git(commitRepo, ['log', '-1', '--format=%H%x09%ct%x09%s']).split('\t') : [];
   const headNow = head.length === 3 && Date.now() - Number(head[1]) * 1000 < 120e3 ? { sha: head[0], subject: head[2] } : null;
   try { updateLive(input, { info, key: info ? threadKey(info, cfg, sid) : null, env, agent: ag.name, agentKey: input._agent || 'claude', resume: ag.resume(sid), machine: cfg.machine, terminal }); } catch {} // the live bar is bookkeeping: the record itself is written below
   if (!LOG_EVENTS.includes(ev)) return { live: ev };

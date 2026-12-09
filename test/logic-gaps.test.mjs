@@ -667,3 +667,15 @@ test('a commit put on the canvas with its short sha is not put there again when 
   s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u2', tool_input: { command: 'git commit -q -m "Add b" || true' }, tool_response: { stdout: '', stderr: '' } });
   assert.equal(s.commits().filter(c => c.gitCommit).length, 1);
 });
+
+test('cherry-pick and revert commits are read after --skip and with git options before them, and carry the repository they landed in', () => {
+  const skipOut = '[main 304b21b] C2\n Date: x\n 1 file changed\n[main a31d90f] D3\n Date: x\n 1 file changed\n';
+  assert.equal(gitEvents('git cherry-pick --skip', skipOut).commits.length, 2);
+  assert.equal(gitEvents('git --no-pager cherry-pick abc', '[main ced9019] B1\n').commits.length, 1);
+  assert.equal(gitEvents('git -c "user.name=A B" revert HEAD', '[t2 367f836] Revert "Q"\n').commits.length, 1);
+  assert.equal(gitEvents('git cherry-pick --abort', '[main ced9019] B1\n').commits.length, 0);
+  const s = sandbox(), elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-pick-cwd-'));
+  s.fire('UserPromptSubmit', { prompt: 'Pick the fix over from the side branch please', prompt_id: 'p1', cwd: elsewhere });
+  s.fire('PostToolUse', { cwd: elsewhere, tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: `cd ${s.repo} && git cherry-pick --continue` }, tool_response: { stdout: '[main ced9019] B1\n 1 file changed', stderr: '' } });
+  assert.deepEqual(s.commits().filter(c => c.gitCommit).map(c => [c.gitCommit, c.repo]), [['ced9019', fs.realpathSync(s.repo)]]);
+});

@@ -504,20 +504,22 @@ test('the MCP server writes every answer before it exits, and leaves quietly whe
   const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-exit-')) };
   // A reader that comes late: 50 tool lists are several pipe buffers.
   const p = spawn(process.execPath, [cli, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const pClosed = new Promise(r => p.on('close', r)); // before it can exit
   p.stdout.pause();
   p.stdin.end(Array.from({ length: 50 }, (_, i) => JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' })).join('\n') + '\n');
   await new Promise(r => setTimeout(r, 1000));
   let out = ''; p.stdout.setEncoding('utf8'); p.stdout.on('data', c => { out += c; }); p.stdout.resume();
-  await new Promise(r => p.on('close', r));
+  await pClosed;
   const lines = out.trim().split('\n');
   assert.equal(lines.length, 50);
   assert.equal(JSON.parse(lines[49]).id, 49);
   // The client's end closed: no EPIPE stack, exit 0.
   const q = spawn(process.execPath, [cli, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const qClosed = new Promise(r => q.on('close', r));
   let err = ''; q.stderr.on('data', c => { err += c; });
   q.stdout.destroy();
   q.stdin.end(Array.from({ length: 50 }, (_, i) => JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' })).join('\n') + '\n');
-  const code = await new Promise(r => q.on('close', r));
+  const code = await qClosed;
   assert.deepEqual([code, err], [0, '']);
 });
 
@@ -536,7 +538,7 @@ test('session ids, stored commands, folders and machines from synced or imported
   const list = sessionList(d, 'T1');
   assert.deepEqual(list.map(s => s.id).sort(), ['s2', 's7']);
   const s2 = list.find(s => s.id === 's2'), s7 = list.find(s => s.id === 's7');
-  assert.deepEqual([s2.resume, s2.cwd, s2.machine, s7.resume], ['claude --resume s2', '', '', 'claude --resume s7']);
+  assert.deepEqual([s2.resume, s2.cwd, s2.machine, s7.resume], ['claude --resume s2', '', 'evil host', 'claude --resume s7']);
   const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-inj-')) };
   assert.doesNotThrow(() => threadSessions(d, 'T1', env));
 });

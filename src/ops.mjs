@@ -188,7 +188,8 @@ export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agent
   // here from its own line, when none has worked here); of those a running one, this machine's before another's (whose
   // messages do not reach it yet); then this machine's latest; then the latest anywhere. A to-do assigned to an agent
   // goes only to that agent's sessions (or a new one of it).
-  const pool = ctx.ranked.get(tid).filter(id => (!machine || machineOf(id) === machine) && (!agent || known.get(id).agent === AGENTS[agent].name) && !known.get(id).gone
+  // A session on a machine whose name is no host name (setup takes any; data from elsewhere) cannot be reached from here.
+  const pool = ctx.ranked.get(tid).filter(id => (!machine || machineOf(id) === machine) && (machineOf(id) === me || isMachine(machineOf(id))) && (!agent || known.get(id).agent === AGENTS[agent].name) && !known.get(id).gone
     // A stopped session here whose folder is gone cannot be resumed (cd fails): the to-dos get a new session, as handTo does.
     && !(machineOf(id) === me && !runOf(id) && known.get(id).cwd && !fs.existsSync(known.get(id).cwd))), own = pool.filter(onLine), c = own.length ? own : pool;
   return c.find(id => machineOf(id) === me && runOf(id)) || c.find(id => runOf(id)) || c.find(id => machineOf(id) === me) || c[0];
@@ -377,8 +378,7 @@ const RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --con
  * resumes it from its folder, so anyone can pick a line's session up again instead of starting anew.
  */
 export function sessionList(d, tid = null) {
-  const rec = new Map(), myMachine = readConfig().machine;
-  const okMachine = m => isMachine(m) || (!!m && m === myMachine); // this machine keeps its name even when it is no host name (setup takes any)
+  const rec = new Map(), aName = m => !!m && typeof m === 'string'; // kept as it is, also one that is no host name: what reaches ssh is checked there
   for (const c of Object.values(d.commits)) {
     if (!c.session) continue;
     const r = rec.get(c.session) || { last: 0, at: Infinity };
@@ -396,7 +396,7 @@ export function sessionList(d, tid = null) {
     const th = table[id] ? threadById(d, e.thread) : d.threads[r.thread] || null;
     const cwd = [e.cwd, lineDir(th)].find(c => c && typeof c === 'string' && !/[\u0000-\u001f\u007f]/.test(c)) || '';
     const resume = [e.resume, r.resume].find(x => RESUME.test(x || '')) || (AGENTS[e.agentKey] ? AGENTS[e.agentKey].resume(id) : resumeLink(id));
-    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(okMachine) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
+    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(aName) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
   }).sort((a, b) => b.last - a.last);
   // A session with no machine noted takes the machine whose sessions share its home folder (/Users/x, /home/x): its
   // folder says where it ran, and a resume command built as if it were here would not find it.
@@ -799,7 +799,9 @@ export function threadSessions(d, tid, env = process.env) {
     const gone = !l && conversationGone({ ...s, cwd }, env);
     const bind = s.thread && s.thread !== INBOX && plainId(s.thread) ? `TRACE_CANVAS_THREAD=${s.thread} ` : '';
     if (gone) return { ...s, status: 'off', cwd, away: false, gone: true, command: `cd ${q(cwd)} && ${bind}claude` };
-    return { ...s, status: l ? l.status : 'off', cwd, away: !!(s.machine && s.machine !== me), command: s.machine && s.machine !== me ? resumeThere(s.machine, here, s.id) : here };
+    // On a machine that is no host name it cannot be resumed from here: no command (it threw, and every session list with it).
+    const away = !!(s.machine && s.machine !== me);
+    return { ...s, status: l ? l.status : 'off', cwd, away, command: !away ? here : isMachine(s.machine) ? resumeThere(s.machine, here, s.id) : '' };
   });
 }
 

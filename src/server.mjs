@@ -268,6 +268,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
       if (req.method === 'POST' && p === '/api/resume') {
         const sid = String(JSON.parse(await readBody(req)).session || ''), s = threadSessions(readData(), null).find(x => x.id === sid);
         if (!s) return send(res, 200, { error: 'No such session' });
+        if (!s.command) return send(res, 200, { error: `"${s.machine}" is no host name, so its session cannot be resumed from here` });
         const failed = terminalCommand('') ? await openTerminal(s.command) : 'No terminal to open on this machine (macOS, or a Linux desktop); copy the command instead';
         return send(res, 200, failed ? { error: failed, command: s.command } : { ok: true, command: s.command });
       }

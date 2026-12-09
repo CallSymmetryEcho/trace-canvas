@@ -789,7 +789,8 @@ async function main() {
     }
     case 'sync': {
       const { runSync } = await import('../src/sync.mjs');
-      const r = runSync(process.env, { allowDeletes: flag('allow-deletes', false), adopt: flag('adopt', false) });
+      // The environment's TRACE_CANVAS_ALLOW_DELETES / _ADOPT count as the flags (the page's Sync now runs this command).
+      const r = runSync(process.env, { allowDeletes: flag('allow-deletes', false) || process.env.TRACE_CANVAS_ALLOW_DELETES === '1', adopt: flag('adopt', false) || process.env.TRACE_CANVAS_ADOPT === '1' });
       // --nudge: what this sync pushed, the other machines pull now (their own sync, over ssh), not in 2 minutes.
       // Only after pushing changes made here, so a machine that only took them in does not nudge back.
       if (flag('nudge', false) && r.pushed && r.changed) {

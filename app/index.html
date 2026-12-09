@@ -1995,10 +1995,13 @@ function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); 
 // Fields that go into markup unescaped (a style, a class) are made safe as they arrive: a line's colour and place and a
 // record's kind came from another machine, an import or an agent as they were, and markup in one ran as the page (it
 // can start agents through the server). What the page itself writes is never anything else.
-const CSS_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{1,20}|(rgb|hsl)a?\([\d\s.,%/]+\))$/i;
+// Only what could leave its attribute is replaced (a quote, an angle bracket, a semicolon, a brace): a colour written
+// otherwise (oklch, hsl with deg) or a kind from a newer version is kept, since a row the page writes back carries it
+// to every machine.
+const CSS_COLOR = /^[\w#%(),.\s\/+-]{1,80}$/;
 const num = v => (typeof v === 'number' && isFinite(v) ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : 0);
-const safeRow = (col, r) => col === 'threads' ? { ...r, color: CSS_COLOR.test(r.color || '') ? r.color : '#5B6B7F', ...('x' in r ? { x: num(r.x) } : {}), ...('y' in r ? { y: num(r.y) } : {}) }
-  : col === 'commits' && !['idea', 'task', 'agent', 'decision', 'note', 'fork', 'merge'].includes(r.kind) ? { ...r, kind: 'note' } : r;
+const safeRow = (col, r) => col === 'threads' ? { ...r, ...(r.color == null || CSS_COLOR.test(String(r.color)) ? {} : { color: '#5B6B7F' }), ...('x' in r ? { x: num(r.x) } : {}), ...('y' in r ? { y: num(r.y) } : {}) }
+  : col === 'commits' && r.kind != null && !/^[\w-]{1,40}$/.test(String(r.kind)) ? { ...r, kind: 'note' } : r;
 function applyRows(col, rows, seq) {
   const m = new Map();
   for (const r of rows) if (r && r.id) m.set(r.id, safeRow(col, r));

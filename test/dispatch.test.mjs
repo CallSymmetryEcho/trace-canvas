@@ -485,6 +485,13 @@ test('a machine that is no host name: this machine keeps its own name, a to-do\'
     d.sessions.mine = { id: 'mine', thread: t, agent: 'Codex', agentKey: 'codex', cwd: tmp, machine: "Bob's Mac", last: Date.now() };
     const s = sessionList(d, t).find(x => x.id === 'mine');
     assert.deepEqual([s.machine, s.resume], ["Bob's Mac", 'codex resume mine']);
+    // Another machine whose name is no host name: its session is not given to a lab machine sharing its home folder,
+    // has no command (it cannot be reached from here), and the list does not throw.
+    d.sessions.far = { id: 'far', thread: t, cwd: '/Users/bob/proj', machine: "Ann's PC", last: 1 };
+    d.sessions.lab1 = { id: 'lab1', thread: t, cwd: '/Users/bob/other', machine: 'lab', last: 1 };
+    const { threadSessions } = await import('../src/ops.mjs');
+    const far = threadSessions(d, t, env).find(x => x.id === 'far');
+    assert.deepEqual([far.machine, far.away, far.command], ["Ann's PC", true, '']);
     const todo = addCommit(d, { thread: t, kind: 'task', title: 'Somewhere', extra: { on: 'bad host' } });
     assert.doesNotThrow(() => dispatch(d, { refs: [todo.id], awayLive: () => ({ sessions: [] }) }, env));
     assert.equal(tmuxAttach({ machine: 'lab', pane: '%1\u0015touch x' }), '');

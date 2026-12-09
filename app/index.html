@@ -4952,7 +4952,9 @@ document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest(
 async function syncNow() {
   toast(t('tSyncing'));
   const r = await fetch('/api/sync', { method: 'POST', headers: { 'X-Trace-Canvas': '1' } }).then(x => x.json()).catch(() => ({ error: t('syncOfflineTitle') }));
-  toast(r.error ? t('tSyncFailed', r.error) : r.busy ? t('tSyncBusy') : t('tSynced', r.imported || 0, r.offline || r.unpushed));
+  // Nothing came in: when each other machine last pushed ("0 changes" read the same whether it had nothing new or had not pushed yet).
+  const last = r.imported ? '' : Object.entries(r.others || {}).map(([m, ts]) => t('syncStale', m, fmtRel(ts))).join(' · ');
+  toast(r.error ? t('tSyncFailed', r.error) : r.busy ? t('tSyncBusy') : t('tSynced', r.imported || 0, r.offline || r.unpushed) + (last ? ` · ${last}` : ''));
 }
 menu.addEventListener('click', e => {
   const b = e.target.closest('[data-menu]'); if (!b) return;

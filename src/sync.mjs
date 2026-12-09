@@ -278,7 +278,8 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     if (!error && !pulled.ok && !pulled.net) error = `could not pull: ${firstErr(pulled.out)}`;
     const failed = error || (!pulled.ok ? `could not pull: ${firstErr(pulled.out)}` : unpushed ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed${pushError ? `: ${pushError}` : ''}` : null);
     noteStatus(env, failed, others);
-    return { machine, imported: res.imported, changed: res.changed, moved: res.moved, committed, pushed, unpushed, offline: !pulled.ok && !!pulled.net, error, ...(pushError ? { pushError } : {}) };
+    // others: when each other machine last pushed, so "0 changes" can tell "nothing new" from "not pushed yet".
+    return { machine, imported: res.imported, changed: res.changed, moved: res.moved, committed, pushed, unpushed, offline: !pulled.ok && !!pulled.net, error, others, ...(pushError ? { pushError } : {}) };
   } catch (e) {
     noteStatus(env, String(e && e.message || e));
     return { error: String(e && e.message || e) };

@@ -821,6 +821,9 @@ async function main() {
       if (r.error) { console.error(`Sync failed: ${r.error}`); process.exit(1); }
       if (r.busy) { console.log('Another sync is running.'); break; }
       console.log(`${r.machine}: ${r.imported} change${r.imported === 1 ? '' : 's'} from other machines, ${r.changed} here${r.moved ? `; ${r.moved} lines got stable ids` : ''}. ${r.offline ? 'Offline: pushes next time.' : r.unpushed ? `${r.unpushed} commit${r.unpushed === 1 ? '' : 's'} not pushed yet: the other machines do not have them.${r.pushError ? ` ${r.pushError}` : ''}` : r.pushed ? 'Pushed.' : r.committed ? 'Committed.' : 'Up to date.'}`);
+      // Nothing came in: when each other machine last pushed, so "nothing new there" and "not pushed yet" read apart.
+      const ago = ts => { const m = Math.round((Date.now() - ts) / 6e4); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+      if (!r.imported && Object.keys(r.others || {}).length) console.log(`Last pushed: ${Object.entries(r.others).map(([m, ts]) => `${m} ${ago(ts)}`).join(', ')}`);
       if (r.offline || r.unpushed) process.exitCode = 1;
       break;
     }

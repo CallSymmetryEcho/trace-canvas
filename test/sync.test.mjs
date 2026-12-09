@@ -374,3 +374,14 @@ test('ticking a to-do by an id this machine has not seen yet syncs once and find
   assert.throws(() => tick('cmzz0000000000'), /not synced here yet.*still not here/);
   assert.throws(() => tick('Grade week 9'), /^Error: No open task matches/); // a title: no sync, as before
 });
+
+test('a sync that brings in nothing says when each other machine last pushed', () => {
+  const { a, b } = twoMachines();
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'ta' }).id, kind: 'note', title: 'x' }); }, a.env);
+  a.sync(); b.sync();
+  const r = b.sync();
+  assert.equal(r.imported, 0);
+  assert.ok(Date.now() - r.others.mac < 120000, JSON.stringify(r.others));
+  const cli = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'trace-canvas.mjs');
+  assert.match(execFileSync(process.execPath, [cli, 'sync'], { encoding: 'utf8', env: b.env }), /Last pushed: mac \d+ min ago/);
+});

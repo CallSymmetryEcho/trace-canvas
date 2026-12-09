@@ -186,5 +186,17 @@ test('a retro rule for a line whose folder is the home folder is not written int
     assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, { ...process.env, HOME: fake }), /no project folder on this machine: apply the rule to the line, or to long-term memory/);
     assert.equal(fs.readFileSync(path.join(fake, 'AGENTS.md'), 'utf8'), '# every project\n');
     assert.ok(!fs.existsSync(path.join(fake, 'CLAUDE.md')));
+    // A link to the home folder, and HOME with a trailing slash, are the home folder too.
+    const link = path.join(path.dirname(fake), path.basename(fake) + '-link'); fs.symlinkSync(fake, link);
+    d.threads.t1.note = link; d.sessions.s1.cwd = link;
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, process.env), /no project folder/);
+    process.env.HOME = fake + '/'; d.threads.t1.note = fake;
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, process.env), /no project folder/);
+    // The line's own folder is the home folder: not another project one of its sessions once ran in.
+    const other = path.join(fake, 'other'); fs.mkdirSync(other); d.sessions.s2 = { id: 's2', thread: 't1', cwd: other };
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, process.env), /no project folder/);
+    assert.deepEqual(fs.readdirSync(other), []);
+    assert.equal(fs.readFileSync(path.join(fake, 'AGENTS.md'), 'utf8'), '# every project\n');
+    assert.ok(!fs.existsSync(path.join(fake, 'CLAUDE.md')));
   } finally { process.env.HOME = HOME; }
 });

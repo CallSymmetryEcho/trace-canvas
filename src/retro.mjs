@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { addCommit, jsonLine, readConfig, threadIdOf } from './store.mjs';
+import { addCommit, jsonLine, readConfig, samePlace, threadIdOf } from './store.mjs';
 import { lineDir, sessionList } from './ops.mjs';
 import { findTranscript, n, parseTranscript } from './transcript.mjs';
 import { onPath } from './install.mjs';
@@ -210,9 +210,11 @@ export function applyRetro(d, { record, n, layer }, env = process.env) {
   } else if (layer === 'project') {
     // The line's folder: its path, or the folder most of its sessions ran in.
     // Not the home folder or / : the AGENTS.md and CLAUDE.md there are every project's, so a line's rule became a global one.
-    const notProject = x => !x || [os.homedir(), '/'].includes(path.resolve(x));
-    const dirs = sessionList(d, tid).map(s => s.cwd).filter(x => !notProject(x));
-    const dir = [lineDir(d.threads[tid])].find(x => !notProject(x)) || dirs.sort((a, b) => dirs.filter(x => x === b).length - dirs.filter(x => x === a).length)[0];
+    // Compared as places (a link to the home folder, HOME with a trailing slash). A line whose own folder is the home folder
+    // has none: not the folder another of its sessions once ran in either.
+    const notProject = x => !x || samePlace(x, os.homedir()) || samePlace(x, '/'), note = lineDir(d.threads[tid]);
+    const dirs = note ? [] : sessionList(d, tid).map(s => s.cwd).filter(x => !notProject(x));
+    const dir = note ? (notProject(note) ? '' : note) : dirs.sort((a, b) => dirs.filter(x => x === b).length - dirs.filter(x => x === a).length)[0];
     if (!dir || !fs.existsSync(dir)) throw new Error('This line has no project folder on this machine: apply the rule to the line, or to long-term memory, instead');
     const claude = path.join(dir, 'CLAUDE.md'), agents = path.join(dir, 'AGENTS.md');
     const imports = fs.existsSync(claude) && /^@AGENTS\.md\s*$/m.test(fs.readFileSync(claude, 'utf8'));

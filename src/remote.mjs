@@ -24,6 +24,17 @@ export function remoteLiveSync(machine) {
   catch (e) { return { machine, sessions: [], error: String(e.message || e).split('\n')[0].slice(0, 160) }; }
 }
 
+/**
+ * Asks each machine to sync now with its own trace-canvas, all at once, so what it has not pushed yet is in the map
+ * repository before this machine pulls (the page's Sync now). Never waits past `timeout`, never rejects: a machine that
+ * is asleep, unreachable or slow is named in `unreached` and the caller syncs with what is there.
+ */
+export function askSync(machines, { timeout = 20000 } = {}) {
+  const names = machines.filter(isMachine);
+  return Promise.all(names.map(m => new Promise(done => execFile('ssh', [...ARGS, m, `exec "$SHELL" -lc 'trace-canvas sync --quiet'`], { timeout }, err => done(!err)))))
+    .then(ok => ({ asked: names.filter((_, i) => ok[i]), unreached: names.filter((_, i) => !ok[i]) }));
+}
+
 /** The machines this canvas has heard of (its sessions and records say where they ran), other than this one. */
 export function otherMachines(d, env = process.env) {
   const me = readConfig(env).machine, seen = new Set();

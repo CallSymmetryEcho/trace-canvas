@@ -253,3 +253,20 @@ test('the map repository is packed as syncs add to it: loose objects do not pile
   assert.match(git(a.map, 'log', '--format=%s'), /canvas: mac\nmany\ninit/); // every commit is still there
   assert.equal(git(a.map, 'fsck', '--connectivity-only'), '');
 });
+
+test('Sync now asks the other machines to sync first: one that hangs or fails is named and never holds it up', async () => {
+  const { askSync } = await import('../src/remote.mjs');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-ssh-')), log = path.join(bin, 'log'), PATH0 = process.env.PATH;
+  // a stand-in ssh: the last-but-one argument is the machine; "slow" hangs, "down" fails, any other answers
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nfor a; do prev="$m"; m="$a"; done\necho "$prev|$m" >> "${log}"\ncase "$prev" in slow) exec sleep 30;; down) exit 255;; esac\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${PATH0}`;
+  try {
+    const t0 = Date.now(), r = await askSync(['mac', 'slow', 'down', '-oProxyCommand=x'], { timeout: 400 });
+    assert.deepEqual(r, { asked: ['mac'], unreached: ['slow', 'down'] });
+    assert.ok(Date.now() - t0 < 3000, 'the one that hangs is given up on');
+    const ran = fs.readFileSync(log, 'utf8');
+    assert.match(ran, /mac\|exec "\$SHELL" -lc 'trace-canvas sync --quiet'/);
+    assert.ok(!ran.includes('ProxyCommand'), 'a name that is no host is not passed to ssh');
+    assert.deepEqual(await askSync([]), { asked: [], unreached: [] });
+  } finally { process.env.PATH = PATH0; }
+});

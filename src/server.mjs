@@ -17,7 +17,7 @@ import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, 
 import { applyRetro, askAgent, retroRecord, runRetro } from './retro.mjs';
 import { AGENTS, deliverRow, focusTab, openTerminal, terminalCommand } from './agents.mjs';
 import { draftLessons, rememberLesson } from './lessons.mjs';
-import { otherMachines, remoteLive } from './remote.mjs';
+import { askSync, otherMachines, remoteLive } from './remote.mjs';
 import { repoHead, staleAgainst } from './version.mjs';
 import { commitDiff, commitInfo, explainCommit, pullFile, readLinkedImage, readLinkedMd } from './git-view.mjs';
 import { autopilotSig, runSync, syncSoon, syncStatus } from './sync.mjs';
@@ -323,7 +323,9 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         return;
       }
       if (req.method === 'GET' && p === '/api/doctor') return send(res, 200, { checks: remote ? [] : doctor() });
-      if (req.method === 'POST' && p === '/api/sync') { const r = runSync(); broadcast('change'); return send(res, 200, r); }
+      // Sync now: the other machines push what they have first (each syncs every few minutes on its own, so a pull alone
+      // often brought nothing), then this one syncs. The asking is awaited, not blocking: the page goes on being served.
+      if (req.method === 'POST' && p === '/api/sync') { const { unreached } = await askSync(otherMachines(readData())); const r = runSync(); broadcast('change'); return send(res, 200, { ...r, ...(unreached.length ? { unreached } : {}) }); }
       if (req.method === 'POST' && p === '/api/bind') {
         const body = JSON.parse(await readBody(req));
         const t = mutate(d => bindLiveSession(d, { sessionId: String(body.session || ''), thread: body.thread ? String(body.thread) : null }));

@@ -270,6 +270,8 @@ async function main() {
       const links = []; for (let l; (l = flag('link', null)) != null;) if (str(l)) links.push(str(l));
       const title = argv.join(' ').trim();
       if (!title) { console.error('Usage: trace-canvas log "title" [--thread name] [--kind agent] [--assignee codex] [--on machine]'); process.exit(1); }
+      const kinds = ['idea', 'task', 'agent', 'decision', 'note']; // a typo (--kind todo) was logged as an agent record, with no word
+      if (!kinds.includes(str(kind))) { console.error(`No kind "${str(kind)}": one of ${kinds.join(', ')}`); process.exit(1); }
       const c = mutate(d => addCommit(d, { thread: thread && thread !== true ? ensureThread(d, thread) : INBOX, kind: str(kind) || 'agent', title, body: str(body), links, agent: str(agent), extra: { ...(assignee ? { assignee } : {}), ...(on ? { on } : {}) } }));
       console.log(`Logged ${c.id}`);
       break;

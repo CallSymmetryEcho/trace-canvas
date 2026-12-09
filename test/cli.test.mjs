@@ -71,3 +71,15 @@ test('dispatch on a machine with no terminal starts the agent in tmux, as MCP an
   assert.match(out, /in tmux session tc-/);
   assert.match(fs.readFileSync(said, 'utf8'), /new-session/);
 });
+
+test('log refuses a kind it does not know (a typo for task) and logs nothing', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { spawnSync } = await import('node:child_process'), { fileURLToPath } = await import('node:url');
+  const assert = (await import('node:assert/strict')).default;
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'trace-canvas.mjs');
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-kind-')), TRACE_CANVAS_MAP: '' };
+  const r = spawnSync(process.execPath, [bin, 'log', 'Ship it', '--thread', 'x', '--kind', 'todo'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /No kind "todo": one of idea, task, agent, decision, note/);
+  assert.equal(fs.existsSync(path.join(env.TRACE_CANVAS_HOME, 'data.json')) && Object.keys(JSON.parse(fs.readFileSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'), 'utf8')).commits).length, false);
+  assert.equal(spawnSync(process.execPath, [bin, 'log', 'Ship it', '--thread', 'x', '--kind', 'task'], { env }).status, 0);
+});

@@ -14,9 +14,10 @@
 import { HEADS, isHandoff, isNudge } from './prompts.mjs';
 import { lessonsFor } from './lessons.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { RETURN_LIMIT, samePlace, dataFile, home, mutate, readConfig, readData, createThread, addCommit, lastCommit, goalOf, hashId, threadById, threadByKey, leadsTo, isTodo, AUTOPILOT_ASK, AUTOPILOT_WORKER, AUTOPILOT_END, EVOLVE_ROUND } from './store.mjs';
+import { RETURN_LIMIT, samePlace, insidePlace, dataFile, home, mutate, readConfig, readData, createThread, addCommit, lastCommit, goalOf, hashId, threadById, threadByKey, leadsTo, isTodo, AUTOPILOT_ASK, AUTOPILOT_WORKER, AUTOPILOT_END, EVOLVE_ROUND } from './store.mjs';
 import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, GIT_PICK, commandDir, commitMessage, headline, firstLine, cleanPrompt } from './git-events.mjs';
 import { tr } from './i18n.mjs';
 import { QA_MIN, appendQa } from './qa.mjs';
@@ -122,6 +123,11 @@ export function claimFolder(d, th, dir, remove = false) {
 export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptForName = '', agent = AGENT, cwd = '' }) {
   const claimed = folderLine(d, info, cwd);
   if (claimed) return claimed;
+  // A folder without git inside the folder of the line the session is on (a resumed session that went into week3/clips of a
+  // course folder) is still that line's work: it made a new line named after the subfolder.
+  // Not a line of the home folder or / : every folder is inside it.
+  const was = prevThreadId && d.threads[prevThreadId], dir = was && [was.note, was.repoDir].map(x => String(x || '').trim()).find(x => path.isAbsolute(x) && !samePlace(x, os.homedir()) && !samePlace(x, '/'));
+  if (dir && info.folder === undefined && cwd && insidePlace(cwd, dir) && !samePlace(cwd, dir)) return was;
   const key = threadKey(info, cfg, sid);
   let t = threadByKey(d, key);
   if (t) return t;

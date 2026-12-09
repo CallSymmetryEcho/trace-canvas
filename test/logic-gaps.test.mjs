@@ -773,3 +773,30 @@ test('the page imports a record with a blank line name into the default line, as
   assert.deepEqual(got, ['inbox', 'new']);
   assert.deepEqual(made, ['Weather']);
 });
+
+test('a session that goes into a subfolder (no git) of its line\'s folder stays on that line, not a new line named after the subfolder', () => {
+  const s = sandbox({ TRACE_CANVAS_PROMPTS: 'all' }); // every prompt a record, so each one finds its line
+  const course = path.join(s.root, 'Course TA'), video = path.join(course, 'week3', 'clips');
+  fs.mkdirSync(video, { recursive: true });
+  s.fire('UserPromptSubmit', { prompt: 'Sort out the grading for this week', prompt_id: 'p1', cwd: course });
+  s.fire('UserPromptSubmit', { prompt: 'Now cut the lecture video into parts', prompt_id: 'p2', cwd: video });
+  const d = s.data(), lines = Object.values(d.threads).map(t => t.name);
+  assert.ok(lines.includes('Course TA'), lines.join(', '));
+  assert.ok(s.commits().filter(c => c.kind === 'task').every(c => d.threads[c.thread].name === 'Course TA'));
+  assert.ok(!lines.includes('clips'), lines.join(', '));
+  // A folder of its own elsewhere is still its own line.
+  const other = path.join(s.root, 'errands'); fs.mkdirSync(other);
+  s.fire('UserPromptSubmit', { prompt: 'Book the car service for Friday', prompt_id: 'p3', cwd: other });
+  assert.ok(Object.values(s.data().threads).some(t => t.name === 'errands'));
+});
+
+test('a session on the home folder\'s line still gets a new line for a project folder (no git) under home', () => {
+  const s = sandbox({ TRACE_CANVAS_PROMPTS: 'all' }), HOME = process.env.HOME, fake = path.join(s.root, 'me');
+  fs.mkdirSync(path.join(fake, 'garden'), { recursive: true });
+  process.env.HOME = fake;
+  try {
+    s.fire('UserPromptSubmit', { prompt: 'What is on my plate today', prompt_id: 'p1', cwd: fake });
+    s.fire('UserPromptSubmit', { prompt: 'Plan the spring planting beds', prompt_id: 'p2', cwd: path.join(fake, 'garden') });
+  } finally { process.env.HOME = HOME; }
+  assert.ok(Object.values(s.data().threads).some(t => t.name === 'garden'));
+});

@@ -123,7 +123,10 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   let away = [], awaySig = '';
   const pollAway = async () => {
     if (!clients.size) return;
-    const got = readConfig().awayLive ? await Promise.all(otherMachines(readData()).map(remoteLive)) : [];
+    // data.json unreadable: none this time. Thrown here (async, from a timer) it ended the whole server, where every
+    // request answers 500 and the page says so.
+    let ms = []; try { ms = readConfig().awayLive ? otherMachines(readData()) : []; } catch { return; }
+    const got = await Promise.all(ms.map(remoteLive));
     const sig = JSON.stringify(got.map(m => [m.machine, m.error ? 'x' : '', m.sessions.map(s => [s.id, s.status, s.activity, s.threadId])]));
     away = got;
     if (sig !== awaySig) { awaySig = sig; broadcast('live'); }
@@ -283,12 +286,15 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
           if (!name || name === '.' || name === '..') return send(res, 400, { error: 'name' });
           const dir = path.join(home(), 'research', 'uploads', crypto.randomBytes(6).toString('hex')), file = path.join(dir, name);
           fs.mkdirSync(dir, { recursive: true });
-          const ok = await new Promise(done => {
-            let size = 0; const out = fs.createWriteStream(file);
-            req.on('data', c => { size += c.length; if (size > 500 << 20) { req.destroy(); out.destroy(); done(false); } });
-            req.pipe(out); out.on('finish', () => done(true)); out.on('error', () => done(false)); req.on('error', () => done(false));
+          // An upload cut off (the tab closed) leaves the file open: it is closed, or the deleted file kept its disk space
+          // until the server restarted. A failure that is not the size says what it was (a name too long).
+          const err = await new Promise(done => {
+            let size = 0; const out = fs.createWriteStream(file), fail = e => { out.destroy(); done(e); };
+            req.on('data', c => { size += c.length; if (size > 500 << 20) { req.destroy(); fail('big'); } });
+            req.pipe(out); out.on('finish', () => done(null)); out.on('error', e => fail(String(e.code || e.message || e)));
+            req.on('error', () => fail('cut off')); req.on('close', () => { if (!req.complete) fail('cut off'); });
           });
-          if (!ok) { fs.rmSync(dir, { recursive: true, force: true }); return send(res, 200, { error: 'big' }); }
+          if (err) { fs.rmSync(dir, { recursive: true, force: true }); return send(res, 200, { error: err }); }
           return send(res, 200, { path: file });
         }
         const b = JSON.parse((await readBody(req)) || '{}'), card = String(b.card || '');

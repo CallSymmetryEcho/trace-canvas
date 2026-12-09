@@ -243,3 +243,25 @@ test('an import hangs each record from its line\'s last one exactly as one-by-on
   };
   assert.deepEqual(build(true), build(false));
 });
+
+test('a page opened with other machines\' sessions on and data.json unreadable does not end the server', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-srv-away-'));
+  const { startServer } = await import('../src/server.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  const thrown = []; const catcher = e => thrown.push(e); process.on('unhandledRejection', catcher);
+  const http = await import('node:http');
+  let sse;
+  try {
+    writeConfig({ ...readConfig(), awayLive: true });
+    fs.writeFileSync(path.join(process.env.TRACE_CANVAS_HOME, 'data.json'), '{"threads":{"t1"');
+    sse = http.get(url + 'api/events', r => r.on('data', () => {}));
+    sse.on('error', () => {});
+    await new Promise(r => setTimeout(r, 400));
+    assert.deepEqual(thrown.map(String), []);
+  } finally {
+    process.off('unhandledRejection', catcher);
+    sse && sse.destroy();
+    server.closeAllConnections && server.closeAllConnections(); server.close();
+    fs.unwatchFile(path.join(process.env.TRACE_CANVAS_HOME, 'data.json'));
+  }
+});

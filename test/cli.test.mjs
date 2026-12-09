@@ -43,6 +43,11 @@ test('update: says whether there is a newer version, fast-forwards to it, and re
   assert.equal(r.status, 1);
   assert.match(r.stderr, /this copy has 1 commit of its own that the newest version does not .*merge or rebase them/);
   assert.equal(git(local, 'rev-parse', 'HEAD'), head);
+  // HEAD on no branch: said in words.
+  git(local, 'checkout', '-q', '--detach');
+  const r2 = spawnSync(process.execPath, [path.join(local, 'bin', 'trace-canvas.mjs'), 'update'], { encoding: 'utf8', env });
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /is not on a branch that follows the remote/);
 });
 
 test('log takes every --link, and none of them ends up in the title', async () => {

@@ -584,6 +584,8 @@ async function main() {
       let behind = 0;
       if (!restartOnly) {
         try { git('fetch', '-q'); } catch (e) { console.error(`Could not reach the remote: ${why(e)}`); process.exit(1); }
+        // No branch followed upstream (HEAD detached, or a branch of one's own): say so, not git's 'Command failed: …'.
+        try { git('rev-parse', '--abbrev-ref', '@{u}'); } catch { console.error(`Could not update: ${root} is not on a branch that follows the remote (git -C ${root} switch main, then update again)`); process.exit(1); }
         const before = git('rev-parse', '--short', 'HEAD'); behind = Number(git('rev-list', '--count', 'HEAD..@{u}')) || 0;
         if (!behind) console.log(`Up to date (${before}).`);
         else {

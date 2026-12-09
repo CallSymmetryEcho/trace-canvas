@@ -135,7 +135,7 @@ export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptFo
   // subfolder. Only then: a session of the person's own that moves on to another folder gets that folder's line, as before.
   // Not a line of the home folder or / : every folder is inside it.
   const was = prevThreadId && d.threads[prevThreadId], dir = was && [was.note, was.repoDir].map(x => String(x || '').trim()).find(x => path.isAbsolute(x) && !samePlace(x, os.homedir()) && !samePlace(x, '/'));
-  if (dir && info.folder === undefined && cwd && insidePlace(cwd, dir) && !samePlace(cwd, dir) && threadById(d, handed()) === was) return was;
+  if (dir && info.folder === undefined && cwd && insidePlace(cwd, dir) && !samePlace(cwd, dir) && leadsTo(d, threadById(d, handed())) === leadsTo(d, was)) return was; // also once the handed line was merged into this one
   if (cfg.group === 'session') {
     const date = new Date().toISOString().slice(5, 10);
     return createThread(d, { id: hashId('t', key), name: firstLine(promptForName, 60) || tr(cfg.lang, 'sessionThread', info.repo, date), key });
@@ -247,8 +247,9 @@ export function handleHook(input, env = process.env) {
     // A session noted before machines were (or only ever ended since) has none: any event of its gives it this one.
     if (d.sessions[sid] && !s.machine && cfg.machine) { s.machine = cfg.machine; changed = true; }
     const touch = () => { d.sessions[sid] = Object.assign(s, { id: sid, agent: ag.name, agentKey: input._agent || 'claude', resume: ag.resume(sid), cwd: dir, machine: cfg.machine, last: Date.now() }); changed = true; };
+    let handed; // ps up the process tree, once for this hook (it runs inside the data lock)
     const thread = prompt => {
-      const t = leadsTo(d, (s.bound && threadById(d, s.thread)) || resolveThread(d, info, { cfg, sid, prevThreadId: s.thread, promptForName: prompt || state.lastPrompt, agent: ag.name, cwd, handed: () => handedThread(env) }));
+      const t = leadsTo(d, (s.bound && threadById(d, s.thread)) || resolveThread(d, info, { cfg, sid, prevThreadId: s.thread, promptForName: prompt || state.lastPrompt, agent: ag.name, cwd, handed: () => (handed ??= handedThread(env)) }));
       s.thread = t.id; touch(); return t;
     };
 

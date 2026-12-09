@@ -815,3 +815,14 @@ test('an agy session started from a Claude Code session\'s shell does not take t
   assert.notEqual(live('agy1').pid, process.pid);
   assert.equal(live('cc1').pid, process.pid); // Claude Code's own hook: its own process, as before
 });
+
+test('a session handed a line that was merged since stays on the line it went into, in a subfolder (no git) of that line\'s folder', async () => {
+  const { resolveThread } = await import('../src/hook.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-handed-merged-')), course = path.join(root, 'course'), week = path.join(course, 'week3');
+  fs.mkdirSync(week, { recursive: true });
+  const d = emptyData(), y = createThread(d, { name: 'course', key: 'course', note: course }), x = createThread(d, { name: 'old', key: 'old' });
+  x.status = 'merged'; x.mergedInto = y.id;
+  const info = { repo: 'week3', root: week, branch: null }, cfg = { lang: 'en' };
+  assert.equal(resolveThread(d, info, { cfg, sid: 's1', prevThreadId: y.id, cwd: week, handed: () => x.id }), y);
+  assert.notEqual(resolveThread(d, info, { cfg, sid: 's2', prevThreadId: y.id, cwd: week, handed: () => '' }).id, y.id); // handed nothing: its folder's line
+});

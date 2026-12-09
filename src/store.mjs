@@ -62,10 +62,12 @@ export function readData(env) {
 }
 
 // Written whole or not at all: a process killed half way leaves the old file, never half of the new one.
+// A file that is a link (the canvas kept in a synced folder) is written where it points: renamed over, the link became
+// a file of its own here and the canvas there stopped getting anything. A write that fails (a full disk) leaves no .tmp.
 function writeWhole(file, text) {
+  try { file = fs.realpathSync(file); } catch {} // not there yet: written as named
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
+  try { fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
 function writeData(d, env) { writeWhole(dataFile(env), JSON.stringify(d)); }
 

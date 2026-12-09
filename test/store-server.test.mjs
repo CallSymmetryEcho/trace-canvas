@@ -265,3 +265,16 @@ test('a page opened with other machines\' sessions on and data.json unreadable d
     fs.unwatchFile(path.join(process.env.TRACE_CANVAS_HOME, 'data.json'));
   }
 });
+
+test('a canvas kept elsewhere through a link is written there, and the link stays a link', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-link-')), real = path.join(dir, 'synced', 'data.json');
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(dir, 'home') };
+  fs.mkdirSync(path.dirname(real)); fs.mkdirSync(env.TRACE_CANVAS_HOME);
+  fs.writeFileSync(real, JSON.stringify(emptyData()));
+  fs.symlinkSync(real, path.join(env.TRACE_CANVAS_HOME, 'data.json'));
+  mutate(d => { addCommit(d, { thread: ensureThread(d, 'Linked').id, title: 'kept there' }); }, env);
+  assert.ok(fs.lstatSync(path.join(env.TRACE_CANVAS_HOME, 'data.json')).isSymbolicLink());
+  assert.ok(Object.values(JSON.parse(fs.readFileSync(real, 'utf8')).commits).some(c => c.title === 'kept there'));
+  assert.deepEqual(fs.readdirSync(path.dirname(real)).filter(f => f.endsWith('.tmp')), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

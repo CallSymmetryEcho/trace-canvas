@@ -668,6 +668,8 @@ export function unmergeThread(d, ref) {
   for (const c of Object.values(d.commits)) {
     if (c.kind !== 'merge' || c.mergeOf !== id) continue;
     for (const x of Object.values(d.commits)) if ((x.parents || []).includes(c.id)) x.parents = x.parents.flatMap(p => (p === c.id ? (c.parents || []).slice(0, 1) : [p]));
+    // A line forked from the merge record (the target's newest record just after the merge) branches from the record before it.
+    for (const x of Object.values(d.threads)) if (x.forkOf === c.id) x.forkOf = (c.parents || [])[0] || null;
     delete d.commits[c.id];
   }
   t.status = (prev && prev.status) || 'active'; t.mergedInto = null;

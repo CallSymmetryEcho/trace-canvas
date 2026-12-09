@@ -747,3 +747,17 @@ test('detaching a line leaves no line forked from its removed fork record still 
   assert.deepEqual([...S.commits.values()].flatMap(r => (r.parents || []).filter(p => !ids.has(p))), []);
   assert.equal(S.threads.get(z.id).forkOf, null);
 });
+
+test('undoing a merge leaves a line forked from the merge record branching from the record before it', async () => {
+  const { forkThread, mergeThreads, unmergeThread } = await import('../src/ops.mjs');
+  const env = { TRACE_CANVAS_LANG: 'en' }, d = emptyData(), a = createThread(d, { name: 'main line' }), b = createThread(d, { name: 'b' });
+  const a1 = addCommit(d, { thread: a.id, kind: 'agent', title: 'a1', ts: 1 });
+  addCommit(d, { thread: b.id, kind: 'agent', title: 'b1', ts: 2 });
+  mergeThreads(d, { sources: [b.id], target: a.id }, env);
+  const merge = Object.values(d.commits).find(c => c.kind === 'merge');
+  const f = forkThread(d, { from: merge.id, name: 'after' }, env).thread;
+  unmergeThread(d, b.id);
+  assert.equal(d.commits[merge.id], undefined);
+  assert.equal(d.threads[f.id].forkOf, merge.parents[0]);
+  assert.equal(merge.parents[0], a1.id);
+});

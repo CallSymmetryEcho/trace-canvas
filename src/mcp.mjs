@@ -471,9 +471,9 @@ export function runMcp(input = process.stdin, output = process.stdout) {
   let stopping = false;
   const enqueue = line => { chain = chain.then(() => stopping ? null : process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
   // Out once every answer is written: exited at once, an answer still in the pipe was cut (the write is already on the
-  // disk, so a client that asks again logs it twice). A client that never reads is not waited for past 5 s. A signal
-  // still ends it at once: a lock its write leaves behind is taken over by the next write (src/store.mjs withLock).
-  const done = () => chain.then(() => { output.write('', () => process.exit(0)); setTimeout(() => process.exit(0), 5000); });
+  // disk, so a client that asks again logs it twice). A client that stops reading and never closes its end keeps it
+  // until it is stopped: a signal ends it at once, as it always did.
+  const done = () => chain.then(() => output.write('', () => process.exit(0)));
   // The client gone (its end of the pipe closed): nobody to answer.
   output.on('error', e => { if (e && e.code === 'EPIPE') { stopping = true; chain.then(() => process.exit(0)); } });
   input.setEncoding('utf8');

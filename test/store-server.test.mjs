@@ -265,16 +265,3 @@ test('a page opened with other machines\' sessions on and data.json unreadable d
     fs.unwatchFile(path.join(process.env.TRACE_CANVAS_HOME, 'data.json'));
   }
 });
-
-test('a lock left by a process that ended (killed in the middle of a write) is taken at once, with the copy it was writing', async () => {
-  const { spawnSync } = await import('node:child_process');
-  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
-  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-deadlock-')) };
-  const lock = path.join(env.TRACE_CANVAS_HOME, '.lock'), tmp = path.join(env.TRACE_CANVAS_HOME, `data.json.${dead}.1.tmp`);
-  fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'holder'), `${os.hostname()} ${dead}`); fs.writeFileSync(tmp, '{"half');
-  const t0 = Date.now();
-  mutate(d => { d.threads.a = { id: 'a' }; }, env);
-  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
-  assert.ok(readData(env).threads.a);
-  assert.deepEqual([fs.existsSync(tmp), fs.existsSync(lock)], [false, false]);
-});

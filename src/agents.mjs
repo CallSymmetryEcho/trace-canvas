@@ -184,6 +184,7 @@ export const resumeThere = (machine, cmd, id) => remote(machine, `if command -v 
 // its tty), shown and attached over ssh. '' when it is not in tmux.
 export function tmuxAttach(s) {
   if (!s.machine || !(s.pane || (s.term === 'tmux' && /^\/dev\/(pts\/|ttys?)\d+$/.test(s.tty || '')))) return '';
+  if ((s.pane && !/^%\d+$/.test(s.pane)) || /[\u0000-\u001f\u007f]/.test(s.tmux || '')) return ''; // another machine's live output: a pane id, a socket path
   const t = s.tmux ? `tmux -S ${q(s.tmux)}` : 'tmux';
   const tty = /^\/dev\/(pts\/|ttys?)\d+$/.test(s.tty || '') ? s.tty : '';
   const find = s.pane ? q(s.pane) : `"$(${t} list-panes -a -F '#{pane_tty} #{pane_id}' | awk '$1=="${s.tty}"{print $2}')"`;

@@ -472,3 +472,23 @@ test('a failed tmux start says why in a line, not with the whole command', async
   assert.equal(await startDetached({ machine: 'lab', name: 'n', cmd: 'x' }, fail(null, { killed: true })), 'no answer in 30 s from lab');
   assert.equal(await startDetached({ machine: '', name: 'n', cmd: 'x' }, fail(1)), 'tmux exited 1');
 });
+
+test('a machine that is no host name: this machine keeps its own name, a to-do\'s `on` does not stop the dispatch', async () => {
+  const { sessionList } = await import('../src/ops.mjs');
+  const { tmuxAttach } = await import('../src/agents.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-badmachine-'));
+  const keep = process.env.TRACE_CANVAS_MACHINE;
+  process.env.TRACE_CANVAS_MACHINE = "Bob's Mac";
+  try {
+    const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_LANG: 'en' };
+    const d = emptyData(), t = createThread(d, { name: 'Line' }).id;
+    d.sessions.mine = { id: 'mine', thread: t, agent: 'Codex', agentKey: 'codex', cwd: tmp, machine: "Bob's Mac", last: Date.now() };
+    const s = sessionList(d, t).find(x => x.id === 'mine');
+    assert.deepEqual([s.machine, s.resume], ["Bob's Mac", 'codex resume mine']);
+    const todo = addCommit(d, { thread: t, kind: 'task', title: 'Somewhere', extra: { on: 'bad host' } });
+    assert.doesNotThrow(() => dispatch(d, { refs: [todo.id], awayLive: () => ({ sessions: [] }) }, env));
+    assert.equal(tmuxAttach({ machine: 'lab', pane: '%1\u0015touch x' }), '');
+  } finally {
+    if (keep === undefined) delete process.env.TRACE_CANVAS_MACHINE; else process.env.TRACE_CANVAS_MACHINE = keep;
+  }
+});

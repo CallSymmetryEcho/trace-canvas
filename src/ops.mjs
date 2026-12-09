@@ -239,7 +239,9 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
     const groups = new Map();
     for (const c of cs) if (isTodo(c) && !c.done && (named.has(c.id) || (lines.has(tid) && !c.assignee))) {
       // Autopilot: the whole line goes to one session (its prompt makes every to-do its own); it asks about what it cannot do there.
-      const g = ownSession ? '\t' : `${on || c.on || ''}\t${AGENTS[c.assignee] ? c.assignee : ''}`;
+      // A to-do's machine that is no host name (synced, imported) is no machine: it made the whole dispatch throw. One the
+      // person gave (on) is refused with its reason, below.
+      const g = ownSession ? '\t' : `${on || (isMachine(c.on) ? c.on : '')}\t${AGENTS[c.assignee] ? c.assignee : ''}`;
       groups.set(g, [...(groups.get(g) || []), c]);
     }
     for (const [g, group] of groups) {
@@ -375,7 +377,8 @@ const RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --con
  * resumes it from its folder, so anyone can pick a line's session up again instead of starting anew.
  */
 export function sessionList(d, tid = null) {
-  const rec = new Map();
+  const rec = new Map(), myMachine = readConfig().machine;
+  const okMachine = m => isMachine(m) || (!!m && m === myMachine); // this machine keeps its name even when it is no host name (setup takes any)
   for (const c of Object.values(d.commits)) {
     if (!c.session) continue;
     const r = rec.get(c.session) || { last: 0, at: Infinity };
@@ -392,8 +395,8 @@ export function sessionList(d, tid = null) {
     const r = rec.get(id) || {}, e = table[id] || {};
     const th = table[id] ? threadById(d, e.thread) : d.threads[r.thread] || null;
     const cwd = [e.cwd, lineDir(th)].find(c => c && typeof c === 'string' && !/[\u0000-\u001f\u007f]/.test(c)) || '';
-    const resume = [e.resume, r.resume].find(x => RESUME.test(x || '')) || resumeLink(id);
-    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(isMachine) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
+    const resume = [e.resume, r.resume].find(x => RESUME.test(x || '')) || (AGENTS[e.agentKey] ? AGENTS[e.agentKey].resume(id) : resumeLink(id));
+    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(okMachine) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
   }).sort((a, b) => b.last - a.last);
   // A session with no machine noted takes the machine whose sessions share its home folder (/Users/x, /home/x): its
   // folder says where it ran, and a resume command built as if it were here would not find it.

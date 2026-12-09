@@ -2188,7 +2188,7 @@ function liveList(list) {
 }
 function liveDetail(s) {
   // A background session (claude --bg) is joined with attach; --resume would start a second copy of it.
-  const here = s.kind === 'bg' ? `claude attach ${s.id}` : s.resume || `claude --resume ${s.id}`;
+  const here = s.kind === 'bg' ? `claude attach ${sidQ(s.id)}` : resumeOf(s.id, s.resume);
   // On another machine: resumed there over ssh, in its login shell; its chat, terminal and line are that machine's.
   const cmd = s.attach ? s.attach : s.away ? resumeThere(s.machine, `${s.cwd ? `cd ${shq(s.cwd)} && ` : ''}${here}`, s.id) : here;
   const opts = `<option value="">${esc(t('liveAuto'))}</option>` + orderedThreads().filter(th => (th.status !== 'merged' && inFocus(th)) || th.id === s.threadId)
@@ -4420,13 +4420,13 @@ async function applyRetro(cid, n) {
 // One session: open its chat or terminal, or copy the command that resumes it. l is its live entry, if running.
 function sessionItem(s, l, latest = '') {
   const st = l ? l.status : 'off', cwd = s.cwd || (l && l.cwd);
-  const here = `${cwd ? `cd ${shq(cwd)} && ` : ''}${s.resume || (l && l.resume) || `claude --resume ${s.id}`}`;
+  const here = `${cwd ? `cd ${shq(cwd)} && ` : ''}${resumeOf(s.id, s.resume, l && l.resume)}`;
   // A session from another machine resumes there, over ssh (the machine names are the ssh aliases).
   // Over ssh, in the login shell there: ssh alone has a bare PATH without claude or codex.
   // Running there in tmux: attach to it, not a second copy (l.attach, from the page server).
   // gone: its conversation is no longer on this machine (the server looked), so resuming cannot work: a new session
   // in its folder, on its line, is offered instead (the server builds the same command for the button).
-  const gone = !l && s.gone, fresh = `${cwd ? `cd ${shq(cwd)} && ` : ''}${s.thread && s.thread !== INBOX ? `TRACE_CANVAS_THREAD=${s.thread} ` : ''}claude`;
+  const gone = !l && s.gone, fresh = `${cwd ? `cd ${shq(cwd)} && ` : ''}${s.thread && s.thread !== INBOX && plainId(s.thread) ? `TRACE_CANVAS_THREAD=${s.thread} ` : ''}claude`;
   const away = !gone && s.machine && S.machine && s.machine !== S.machine, cmd = gone ? fresh : l && l.attach ? l.attach : away ? resumeThere(s.machine, here, s.id) : here;
   // Not running: one press resumes it in a terminal tab here (another machine's over ssh, in tmux there).
   const jump = (away ? (l ? jumpTo(l, 'btn btn-primary') : '') : jumpTo({ ...l, ...s, desktopId: s.desktopId || (l && l.desktopId), tty: l && l.tty }, 'btn btn-primary'))
@@ -4436,7 +4436,7 @@ function sessionItem(s, l, latest = '') {
 }
 // The session an agent logged this record in: its chat, or the command that resumes it.
 function fromView(c) {
-  const s = c.fromSession && (S.sessions.find(x => x.id === c.fromSession) || { id: c.fromSession });
+  const s = c.fromSession && plainId(c.fromSession) && (S.sessions.find(x => x.id === c.fromSession) || { id: c.fromSession });
   return s ? `<div class="sec-label">${esc(t('loggedIn'))}</div><ul class="l-list s-list">${sessionItem(s, S.live.find(l => l.id === s.id))}</ul>` : '';
 }
 // The line's sessions, running ones first, then the most recent. A running one opens its live panel;
@@ -5472,10 +5472,16 @@ function returnTodo(id) {
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', grok: 'Grok Build' };
 const AGENT_LAUNCH = { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}` };
 const shq = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
+// As on the server (src/agents.mjs): ids and stored commands come from other machines and imports, and a copied command
+// is run. An id that is no plain id is quoted; a stored resume command is used only as an agent's own with a plain id.
+const plainId = s => /^\w[\w.-]{0,127}$/.test(String(s));
+const sidQ = id => plainId(id) ? id : shq(id);
+const OWN_RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation) \w[\w.-]{0,127}$/;
+const resumeOf = (id, ...stored) => stored.find(x => OWN_RESUME.test(x || '')) || `claude --resume ${sidQ(id)}`;
 // A command on another machine, as the server's remote() (src/agents.mjs) writes it: its login shell, with ~/.local/bin
 // first on PATH, where claude's and codex's installers put them and a non-interactive login shell does not look.
 // Resuming another machine's session: over ssh, in tmux session tc-<id> there (as resumeThere in src/agents.mjs).
-const resumeThere = (machine, cmd, id) => sshThere(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8)} ${shq(cmd)}; else ${cmd}; fi`);
+const resumeThere = (machine, cmd, id) => sshThere(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8).replace(/[^\w-]/g, '')} ${shq(cmd)}; else ${cmd}; fi`);
 const sshThere = (machine, cmd) => `ssh -t ${machine} ${shq(`exec "$SHELL" -lc ${shq(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)}`;
 function handClick(e) {
   const open = e.target.closest('[data-hand-open]');
@@ -5509,7 +5515,7 @@ function handCommand(c) {
   if (!th) { toast(t('handNeedsLine')); return ''; }
   const note = String(th.note || '').trim(), live = liveOn(tid).sort((a, b) => b.lastSeen - a.lastSeen)[0];
   const dir = /^\/\S*$/.test(note) ? note : live ? live.cwd : '';
-  return `${dir ? `cd ${shq(dir)} && ` : ''}TRACE_CANVAS_THREAD=${tid} TRACE_CANVAS_TODO=${c.id} ${AGENT_LAUNCH[c.assignee](t('handPrompt', flat(th.name), tid, [...flat(c.title)].length > 40 ? [...flat(c.title)].slice(0, 40).join('') + '…' : flat(c.title), c.id))}`;
+  return `${dir ? `cd ${shq(dir)} && ` : ''}TRACE_CANVAS_THREAD=${sidQ(tid)} TRACE_CANVAS_TODO=${sidQ(c.id)} ${AGENT_LAUNCH[c.assignee](t('handPrompt', flat(th.name), tid, [...flat(c.title)].length > 40 ? [...flat(c.title)].slice(0, 40).join('') + '…' : flat(c.title), c.id))}`;
 }
 const sheetBody = $('#sheet-body');
 // In the reader on a commit's file, ‹ and › turn the page, and so does a swipe mostly sideways: left to the next file, right to the previous one.

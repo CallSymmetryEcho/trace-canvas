@@ -1991,9 +1991,16 @@ function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); 
 
 // Replace one collection with fresh rows, keeping local edits the rows can't have yet:
 // waiting to be written, being written, or (server refresh `seq`) written after that refresh started.
+// Fields that go into markup unescaped (a style, a class) are made safe as they arrive: a line's colour and place and a
+// record's kind came from another machine, an import or an agent as they were, and markup in one ran as the page (it
+// can start agents through the server). What the page itself writes is never anything else.
+const CSS_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{1,20}|(rgb|hsl)a?\([\d\s.,%/]+\))$/i;
+const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
+const safeRow = (col, r) => col === 'threads' ? { ...r, color: CSS_COLOR.test(r.color || '') ? r.color : '#5B6B7F', ...('x' in r ? { x: num(r.x) } : {}), ...('y' in r ? { y: num(r.y) } : {}) }
+  : col === 'commits' && !['idea', 'task', 'agent', 'decision', 'note', 'fork', 'merge'].includes(r.kind) ? { ...r, kind: 'note' } : r;
 function applyRows(col, rows, seq) {
   const m = new Map();
-  for (const r of rows) if (r && r.id) m.set(r.id, r);
+  for (const r of rows) if (r && r.id) m.set(r.id, safeRow(col, r));
   for (const key of new Set([...timers.keys(), ...chains.keys(), ...written.keys()])) {
     const [c, id] = key.split('/');
     if (c !== col) continue;
@@ -4001,7 +4008,10 @@ async function imgBlob(path, from, rec) {
     const r = await fetch(`/api/img?${q}`, { headers: { 'X-Trace-Canvas': '1' }, cache: 'no-store' });
     if (/json/.test(r.headers.get('content-type') || '')) return await r.json();
     const blob = await r.blob();
-    return { url: URL.createObjectURL(blob), blob, from: r.headers.get('x-from-machine'), at: Number(r.headers.get('x-pulled-at')) }; // the reader revokes it when it shows something else
+    // An SVG as a blob: URL is a document of this page's origin when opened in a tab of its own, and its scripts run with
+    // the page's rights. As a data: URL it has no origin (and a browser does not open one as a page).
+    const url = /svg/i.test(blob.type) ? await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(blob); }) : URL.createObjectURL(blob);
+    return { url, blob, from: r.headers.get('x-from-machine'), at: Number(r.headers.get('x-pulled-at')) }; // the reader revokes it when it shows something else
   } catch { return { error: t('syncOfflineTitle') }; }
 }
 // A file only another machine has: the reader says where it is and offers to pull it; a pulled copy says where it came from.
@@ -4264,7 +4274,7 @@ function liveRuns(c) {
   const file = p => '<div><code>' + esc(p.split('/').slice(-2).join('/')) + '</code>' + (isMdPath(p) ? rsOpenBtn('read-file', p) : isImgPath(p) ? rsOpenBtn('view-img', p) : '') + '</div>';
   const run = r => {
     const fin = ['last.md', 'result.md'].map(n => r.dir + '/' + n).find(p => (c.links || []).includes(p));
-    return '<div class="rs-run"><div class="rs-run-h"><b>' + esc(t('wbName_' + r.workbench)) + '</b> · ' + esc(t(r.mode === 'control' ? 'rsModeControl' : 'rsModeSingle')) + ' · v' + r.version
+    return '<div class="rs-run"><div class="rs-run-h"><b>' + esc(t('wbName_' + r.workbench)) + '</b> · ' + esc(t(r.mode === 'control' ? 'rsModeControl' : 'rsModeSingle')) + ' · v' + esc(r.version)
       + ' <span class="rs-chip2 rs-s-' + esc(r.status) + '">' + esc(t('rsStatus_' + r.status)) + (r.manual ? ' · ' + esc(t('rsManualTag')) : '') + '</span></div>'
       + fld('rsWhere2', t('wbWhere_' + r.workbench)) + fld('rsReqModel', r.requestedModel || t('wbModelDefault_' + r.workbench)) + fld('rsActModel', r.model)
       + (/^https?:\/\//.test(r.session || '') ? '<div><span class="muted">' + esc(t('rsSession')) + '</span> <a href="' + esc(r.session) + '" target="_blank" rel="noopener noreferrer">' + esc(r.session) + '</a></div>' : fld('rsSession', r.session)) + fld('rsStarted', fmtAbs(r.startedAt)) + fld('rsEnded', r.endedAt && fmtAbs(r.endedAt)) + fld('rsUsage', r.usage) + (r.denied ? fld('rsDenied', t('rsDeniedN', r.denied)) : '') + fld('rsDir', r.resultDir || r.dir)
@@ -4301,7 +4311,7 @@ function researchView(c) {
   const runRow = r => '<tr><td><b>' + esc(r.name) + '</b><div class="rs-st rs-' + esc(r.state || '') + '">' + esc(r.status || '') + '</div></td><td>'
     + [[t('rsHost'), r.host], [t('rsExec'), r.executor], [t('rsModel'), r.model], [t('rsRoute'), r.route], [t('rsSession'), r.session], [t('rsInput'), r.input], [t('rsReview'), r.reviewed]]
       .filter(x => x[1]).map(x => '<div><span class="muted">' + esc(x[0]) + '</span> ' + esc(x[1]) + '</div>').join('')
-    + (r.url ? '<div><a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(t('rsOpenRun')) + '</a></div>' : '') + '</td></tr>';
+    + (/^https?:\/\//i.test(r.url || '') ? '<div><a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(t('rsOpenRun')) + '</a></div>' : '') + '</td></tr>';
   const names = runs.filter(r => r.state !== 'stopped').map(r => r.name);
   return '<div class="rs">'
     + '<div class="sec-label">' + esc(t('rsQuestion')) + '</div><p class="rs-q">' + esc(R.question) + '</p>'
@@ -5482,7 +5492,7 @@ const resumeOf = (id, ...stored) => stored.find(x => OWN_RESUME.test(x || '')) |
 // first on PATH, where claude's and codex's installers put them and a non-interactive login shell does not look.
 // Resuming another machine's session: over ssh, in tmux session tc-<id> there (as resumeThere in src/agents.mjs).
 const resumeThere = (machine, cmd, id) => sshThere(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8).replace(/[^\w-]/g, '')} ${shq(cmd)}; else ${cmd}; fi`);
-const sshThere = (machine, cmd) => `ssh -t ${machine} ${shq(`exec "$SHELL" -lc ${shq(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)}`;
+const sshThere = (machine, cmd) => !/^[A-Za-z0-9_][\w.@-]*$/.test(String(machine)) ? '' : `ssh -t ${machine} ${shq(`exec "$SHELL" -lc ${shq(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)}`;
 function handClick(e) {
   const open = e.target.closest('[data-hand-open]');
   if (open) {

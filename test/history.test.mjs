@@ -164,6 +164,8 @@ test('a branch named like an option is no branch, a subject with record separato
     const t = Date.now(); GIT_COMMIT.test(cmd); assert.ok(Date.now() - t < 200, 'no exponential backtracking: ' + cmd.slice(0, 20));
   }
   assert.ok(GIT_COMMIT.test(`git -c 'user.name=A B' -c "core.x=y" -c k=v commit -m x`), 'quoted and plain values still read');
+  assert.ok(GIT_COMMIT.test('git -c user.name="A B" commit -m x'), 'a value quoted part way, the usual way to set a name');
+  for (const cmd of ['git ' + '-c a="b" '.repeat(3000) + 'x', 'git -c ' + 'a"b"'.repeat(3000) + ' x']) { const t = Date.now(); GIT_COMMIT.test(cmd); assert.ok(Date.now() - t < 200, 'linear'); }
   const { gitEvents, commitMessage } = await import('../src/git-events.mjs');
   for (const [f, ...args] of [[gitEvents, 'git push', ' \n'.repeat(4000)], [commitMessage, "git commit -m \"$(cat <<'EOF'\nx" + '\n'.repeat(100000) + 'y']]) {
     const t = Date.now(); f(...args); assert.ok(Date.now() - t < 500, 'blank output or a blank heredoc is read in linear time');

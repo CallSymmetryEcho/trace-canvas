@@ -699,3 +699,14 @@ test('records imported with a blank, 0 or false line go to the default line, not
   assert.equal(importText(d, JSON.stringify([{ title: 'a', thread: '   ' }, { title: 'b', thread: 0 }, { title: 'c', thread: false }])), 3);
   assert.deepEqual(Object.values(d.commits).map(c => c.thread), [INBOX, INBOX, INBOX]);
 });
+
+test('detaching a line merged before anything was logged on it leaves no record pointing at the removed fork record', async () => {
+  const { forkThread, mergeThreads, detachThread } = await import('../src/ops.mjs');
+  const d = emptyData(), a = createThread(d, { name: 'main line' });
+  addCommit(d, { thread: a.id, kind: 'agent', title: 'a1' });
+  const side = forkThread(d, { from: a.id, name: 'side' }, { TRACE_CANVAS_LANG: 'en' }).thread;
+  mergeThreads(d, { sources: [side.id], target: a.id }, { TRACE_CANVAS_LANG: 'en' });
+  detachThread(d, { thread: side.id });
+  const ids = new Set(Object.keys(d.commits));
+  assert.deepEqual(Object.values(d.commits).flatMap(c => (c.parents || []).filter(p => !ids.has(p))), []);
+});

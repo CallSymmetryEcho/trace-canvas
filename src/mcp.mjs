@@ -470,14 +470,12 @@ export function runMcp(input = process.stdin, output = process.stdout) {
   };
   let stopping = false;
   const enqueue = line => { chain = chain.then(() => stopping ? null : process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
-  // Out once the call that is running has finished and every answer is written: exited at once, an answer still in the
-  // pipe was cut (the write is already on the disk, so a client that asks again logs it twice), and a signal in the middle
-  // of a write left the data lock behind (every write after it waited 15 s) and a .tmp file. The ones still queued are
-  // dropped on a signal: the client is going.
-  const done = () => chain.then(() => output.write('', () => process.exit(0)));
+  // Out once every answer is written: exited at once, an answer still in the pipe was cut (the write is already on the
+  // disk, so a client that asks again logs it twice). A client that never reads is not waited for past 5 s. A signal
+  // still ends it at once: a lock its write leaves behind is taken over by the next write (src/store.mjs withLock).
+  const done = () => chain.then(() => { output.write('', () => process.exit(0)); setTimeout(() => process.exit(0), 5000); });
   // The client gone (its end of the pipe closed): nobody to answer.
   output.on('error', e => { if (e && e.code === 'EPIPE') { stopping = true; chain.then(() => process.exit(0)); } });
-  if (input === process.stdin) for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { stopping = true; done(); });
   input.setEncoding('utf8');
   input.on('data', chunk => {
     buf += chunk;

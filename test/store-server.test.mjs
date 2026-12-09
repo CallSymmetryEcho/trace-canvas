@@ -266,20 +266,15 @@ test('a page opened with other machines\' sessions on and data.json unreadable d
   }
 });
 
-test('a command stopped by a signal in the middle of a write lets the data lock go', async () => {
-  const { spawn } = await import('node:child_process');
-  const cli = new URL('../bin/trace-canvas.mjs', import.meta.url).pathname;
-  const H = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-sig-'));
-  const commits = {}; for (let i = 0; i < 100000; i++) commits['c' + i] = { id: 'c' + i, thread: 't1', title: 'x'.repeat(150), ts: i, kind: 'note' };
-  fs.writeFileSync(path.join(H, 'data.json'), JSON.stringify({ threads: { t1: { id: 't1', name: 'A' } }, commits, edges: {} }));
-  const env = { ...process.env, TRACE_CANVAS_HOME: H, TRACE_CANVAS_PLATFORM: 'headless' };
-  for (const ms of [120, 220]) {
-    const p = spawn(process.execPath, [cli, 'log', '--thread', 'A', 'stopped'], { env, stdio: 'ignore' });
-    const closed = new Promise(r => p.on('close', r));
-    await new Promise(r => setTimeout(r, ms));
-    if (p.exitCode === null) p.kill('SIGTERM');
-    await closed;
-    assert.equal(fs.existsSync(path.join(H, '.lock')), false, `lock left after a signal at ${ms} ms`);
-  }
-  assert.deepEqual(fs.readdirSync(H).filter(f => f.endsWith('.tmp')), []);
+test('a lock left by a process that ended (killed in the middle of a write) is taken at once, with the copy it was writing', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-deadlock-')) };
+  const lock = path.join(env.TRACE_CANVAS_HOME, '.lock'), tmp = path.join(env.TRACE_CANVAS_HOME, `data.json.${dead}.1.tmp`);
+  fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'holder'), `${os.hostname()} ${dead}`); fs.writeFileSync(tmp, '{"half');
+  const t0 = Date.now();
+  mutate(d => { d.threads.a = { id: 'a' }; }, env);
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+  assert.ok(readData(env).threads.a);
+  assert.deepEqual([fs.existsSync(tmp), fs.existsSync(lock)], [false, false]);
 });

@@ -39,10 +39,6 @@ function terminalQr(text) {
   return lines.join('\n');
 }
 const argv = process.argv.slice(2);
-// A signal (a hook past its timeout, Ctrl-C, a closed terminal) killed the process wherever it was, also inside a write:
-// the data lock stayed and every write after it waited 15 s. With a handler, Node takes the signal once the step that is
-// running is done (writes are synchronous), so the lock is let go first. A command with its own (mcp) answers it itself.
-for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) process.on(sig, () => { if (process.listenerCount(sig) === 1) process.exit(code); });
 // --help or -h anywhere prints the help and runs nothing (`trace-canvas dispatch --help` must not dispatch).
 const cmd = argv.includes('--help') || argv.includes('-h') ? 'help' : argv[0] && !argv[0].startsWith('-') ? argv.shift() : 'serve';
 

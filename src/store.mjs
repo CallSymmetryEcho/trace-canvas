@@ -69,24 +69,41 @@ function writeWhole(file, text) {
 }
 function writeData(d, env) { writeWhole(dataFile(env), JSON.stringify(d)); }
 
+// The pid that holds the lock when it is a process of this computer that has ended, else null.
+function holderGone(dir) {
+  try {
+    const [host, pid] = fs.readFileSync(path.join(dir, 'holder'), 'utf8').split(' ');
+    if (host !== os.hostname() || !(Number(pid) > 0) || Number(pid) === process.pid) return null;
+    try { process.kill(Number(pid), 0); return null; } catch (e) { return e.code === 'ESRCH' ? Number(pid) : null; } // EPERM: alive, another user's
+  } catch { return null; } // no holder written: the age decides
+}
 export function withLock(fn, env) {
   fs.mkdirSync(home(env), { recursive: true });
   const dir = lockDir(env);
   for (;;) {
-    try { fs.mkdirSync(dir); break; } catch (e) {
+    try { fs.mkdirSync(dir); } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      // Only a lock this old is one a killed process left behind. A waiter never takes a younger one however long it has
-      // waited: the holder is still writing, and its write would replace the waiter's.
-      // ponytail: age, not the holder's pid; a write that takes 15 s (a canvas many times today's) would need the pid.
+      // A lock whose holder (on this computer) is gone was left by a killed process (a hook past its timeout, a client
+      // closing the MCP server, Ctrl-C): taken at once, with the copy that process was writing; a killed write left both
+      // and every write after it waited 15 s. One with no holder written yet (killed between the two steps, or made by an
+      // older version) counts as stale only at this age. A waiter never takes a live holder's lock however long it has
+      // waited: its write would replace the waiter's.
       let stale = false;
       try { stale = Date.now() - fs.statSync(dir).mtimeMs > 15000; } catch {} // the lock went away meanwhile: the loop tries again
+      const dead = holderGone(dir);
+      if (dead) { stale = true; for (const f of fs.readdirSync(path.dirname(dir))) if (f.startsWith(`data.json.${dead}.`) && f.endsWith('.tmp')) try { fs.rmSync(path.join(path.dirname(dir), f)); } catch {} } // gone meanwhile: nothing to clear
       // A stale lock may be a file or hold files (not one this code made): removed all the same. One that cannot be removed
       // is an error, not a loop that spins forever.
+      // Read again just before: another waiter may have taken it over and be writing in it now.
+      if (stale && dead && holderGone(dir) !== dead) continue;
       if (stale) { try { fs.rmSync(dir, { recursive: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; } continue; } // ENOENT: another process removed it first
       sleepSync(10);
+      continue;
     }
+    try { fs.writeFileSync(path.join(dir, 'holder'), `${os.hostname()} ${process.pid}`); } catch {} // not written: the lock counts by its age alone
+    break;
   }
-  try { return fn(); } finally { try { fs.rmdirSync(dir); } catch {} } // already removed
+  try { return fn(); } finally { try { fs.rmSync(dir, { recursive: true }); } catch {} } // already removed
 }
 
 // Runs fn(data) under the lock. fn returns false to skip the write. While it runs, new records and

@@ -33,3 +33,16 @@ test('doctor says the canvas cannot be read (every write is refused then), not o
   const r = doctor(env, path.join(top, 'home')).find(x => x.id === 'data');
   assert.equal(r && r.ok, false);
 });
+
+test('doctor run in a project set up with setup --project finds its hooks, MCP server and skill there', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-doctor-proj-')), homeDir = path.join(root, 'home'), proj = path.join(root, 'proj');
+  fs.mkdirSync(path.join(homeDir, '.claude'), { recursive: true });
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(root, 'tc'), TRACE_CANVAS_MAP: '' };
+  const ok = () => Object.fromEntries(doctor(env, homeDir, proj).filter(r => ['hooks', 'mcp', 'skill'].includes(r.id)).map(r => [r.id, r.ok]));
+  fs.mkdirSync(path.join(proj, '.claude', 'skills', 'trace-canvas'), { recursive: true });
+  assert.deepEqual(ok(), { hooks: false, mcp: false, skill: false });
+  fs.writeFileSync(path.join(proj, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `"${process.execPath}" "/x/trace-canvas/bin/trace-canvas.mjs" hook` }] }] } }));
+  fs.writeFileSync(path.join(proj, '.mcp.json'), JSON.stringify({ mcpServers: { 'trace-canvas': { command: 'node' } } }));
+  fs.writeFileSync(path.join(proj, '.claude', 'skills', 'trace-canvas', 'SKILL.md'), 'x');
+  assert.deepEqual(ok(), { hooks: true, mcp: true, skill: true });
+});

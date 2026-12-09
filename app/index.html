@@ -1931,7 +1931,7 @@ function threadByName(name) {
 
 /* ================= store ================= */
 let db = null;
-const timers = new Map();
+const timers = new Map(), dirty = new Map(); // dirty: see putDoc
 const chains = new Map();
 // Server mode: a doc's last write landed after this many refreshes had started; older refreshes can't have it.
 const written = new Map();
@@ -1944,6 +1944,7 @@ async function withSlot(fn) {
 }
 function persist(col, id, delay = 300) {
   const key = col + '/' + id;
+  dirty.set(key, null); // a write not made through patchDoc (a drag, /qa) keeps the whole local doc; putDoc narrows it after
   clearTimeout(timers.get(key));
   timers.set(key, setTimeout(() => { timers.delete(key); flush(col, id); }, delay));
 }
@@ -1987,14 +1988,14 @@ function onWriteError(e) {
 function canWrite() { if (S.readOnly) { toast(t('tReadOnly')); return false; } return true; }
 // Every local write, an import made on the page among them, is made safe as rows from the server are (safeRow).
 // dirty: per doc waiting to be saved, the fields the person changed (from patchDoc), or null for the whole doc. A refresh
-// that comes meanwhile keeps the rest from the server: a to-do an agent marked done while its body was being typed was
-// saved back as not done when the typing stopped (the page sends the whole doc).
-const dirty = new Map();
+// that comes meanwhile keeps the rest from the server, unless it is older than a write of ours that has landed (written): a to-do an agent marked done while its body was being typed was
+// saved back as not done when the typing stopped (the page sends the whole doc). dirty is declared beside timers.
 function putDoc(col, doc, delay, fields = null) {
   doc = safeRow(col, doc); S[col].set(doc.id, doc);
   const key = col + '/' + doc.id, was = dirty.get(key);
+  persist(col, doc.id, delay);
   dirty.set(key, fields && was !== null ? new Set([...(was || []), ...fields]) : null);
-  persist(col, doc.id, delay); render();
+  render();
 }
 function patchDoc(col, id, patch, delay) { const cur = S[col].get(id); if (!cur) return; putDoc(col, { ...cur, ...patch }, delay, Object.keys(patch)); }
 function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); }
@@ -2020,7 +2021,7 @@ function applyRows(col, rows, seq) {
     if (seq > written.get(key)) written.delete(key);
     if (!timers.has(key) && !chains.has(key) && !written.has(key)) continue;
     const local = S[col].get(id), f = dirty.get(key), r = m.get(id);
-    if (local) m.set(id, f && r ? { ...r, ...Object.fromEntries([...f].map(k => [k, local[k]])) } : local); else m.delete(id);
+    if (local) m.set(id, f && r && !written.has(key) ? { ...r, ...Object.fromEntries([...f].map(k => [k, local[k]])) } : local); else m.delete(id);
   }
   if (col === 'threads' && S.dragId && S.threads.has(S.dragId)) m.set(S.dragId, S.threads.get(S.dragId));
   if (col === 'threads' && S.dragMembers) for (const id of S.dragMembers) if (S.threads.has(id)) m.set(id, S.threads.get(id));

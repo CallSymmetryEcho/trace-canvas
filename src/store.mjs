@@ -306,7 +306,7 @@ export const AUTOPILOT_WORKER = /^(Worker|并行)\s*[:：]/i;
 // The record an Autopilot agent writes when it has done what is open, before it waits for more (src/ops.mjs).
 export const AUTOPILOT_END = /^Autopilot (summary|小结)/i;
 // Self-iteration (evolve): each round ends in one decision titled "Evolve round N: kept|reverted · …" (src/ops.mjs evolveRules).
-export const EVOLVE_ROUND = /^(Evolve round|自迭代\s*第?)\s*\d+/i;
+export const EVOLVE_ROUND = /^(Evolve round|自迭代(?:\s*第)?)\s*\d+/i;
 /** A line's self-iteration settings as given (the page or the API): the measure is required, the budget is capped. */
 export function evolveConfig(e) {
   if (!e || typeof e !== 'object') return null;

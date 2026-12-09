@@ -240,3 +240,10 @@ test('a pull asks the other machine for the path as placed (from the record root
   assert.deepEqual(await pullFile(d2, there + '/a.md', 'a', env, ok), { ok: true });
   assert.equal((await pullFile(d2, there + '/a.md/b.md', 'a', env, ok)).error, 'pull');
 });
+
+test('a long hostile line renders in linear time: brackets, a heading padded with spaces, a padded table rule', () => {
+  for (const s of ['['.repeat(100000), '!['.repeat(50000), '# a' + ' '.repeat(100000) + 'x', '# ' + '#'.repeat(100000) + 'x', 'a | b\n-' + ' '.repeat(100000) + 'x']) {
+    const t = Date.now(); mdHTML(s); assert.ok(Date.now() - t < 500, `quadratic on ${JSON.stringify(s.slice(0, 12))}`);
+  }
+  assert.equal(mdHTML('## Title ##'), '<h2>Title</h2>');
+});

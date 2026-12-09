@@ -39,7 +39,7 @@ export function gitEvents(cmd, stdout = '', stderr = '', gitOperation = null) {
     }
   }
   if (/\bgit\b[^\n;&|]*\bpush\b/.test(cmd) && !/Everything up-to-date/.test(out)) {
-    const ref = out.match(/^\s*[+*\-!= ]?\s*(?:[0-9a-f]+\.\.\.?[0-9a-f]+|\[new branch\]|\[new tag\])\s+(\S+)\s+->\s+(\S+)/m);
+    const ref = out.match(/^[ \t]*(?:[+*\-!=][ \t]*)?(?:[0-9a-f]+\.\.\.?[0-9a-f]+|\[new branch\]|\[new tag\])[ \t]+(\S+)[ \t]+->[ \t]+(\S+)/m); // within a line: \s across lines took cubic time on blank output
     if (ref) ev.push = ref[2];
   }
   if (/\bgh\s+pr\s+create\b/.test(cmd)) {
@@ -53,7 +53,7 @@ export function gitEvents(cmd, stdout = '', stderr = '', gitOperation = null) {
 
 // The commit subject from `-m "…"`, or from the heredoc in the usual `-m "$(cat <<'EOF' … EOF)"` form.
 export function commitMessage(cmd) {
-  const m = cmd.match(/<<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\s*\1/) || cmd.match(/\s-m\s+(["'])([\s\S]*?)\1/);
+  const m = cmd.match(/<<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n[ \t]*\1/) || cmd.match(/\s-m\s+(["'])([\s\S]*?)\1/);
   return m ? m[2].split('\n').map(s => s.trim()).find(Boolean) || '' : '';
 }
 
@@ -91,7 +91,7 @@ export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']
 export function headline(msg, n = 110) {
   const lines = String(msg || '').replace(/```[\s\S]*?```/g, '\n').split('\n').map(x => x.trim()).filter(Boolean);
   const pick = lines.find(l => !/^#{1,6}\s/.test(l) && l.replace(/[^\p{L}\p{N}]/gu, '').length > 2) || lines[0] || '';
-  const plain = pick.replace(/^#{1,6}\s+/, '').replace(/^([-*+]|\d+[.)])\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/(^|[^\w])_{1,2}([^_\n]+?)_{1,2}(?!\w)/g, '$1$2').replace(/[*`>|]/g, '').trim(); // _emphasis_ goes, snake_case stays
+  const plain = pick.replace(/^#{1,6}\s+/, '').replace(/^([-*+]|\d+[.)])\s+/, '').replace(/\[([^[\]]+)\]\([^)]+\)/g, '$1').replace(/(^|[^\w])_{1,2}([^_\n]+?)_{1,2}(?!\w)/g, '$1$2').replace(/[*`>|]/g, '').trim(); // _emphasis_ goes, snake_case stays
   const sentence = plain.split(/(?<=[.!?])\s+|(?<=[。！？])/)[0] || plain;
   return sentence.length > n ? sentence.slice(0, n - 1) + '…' : sentence;
 }

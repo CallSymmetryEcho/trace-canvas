@@ -276,5 +276,13 @@ test('a canvas kept elsewhere through a link is written there, and the link stay
   assert.ok(fs.lstatSync(path.join(env.TRACE_CANVAS_HOME, 'data.json')).isSymbolicLink());
   assert.ok(Object.values(JSON.parse(fs.readFileSync(real, 'utf8')).commits).some(c => c.title === 'kept there'));
   assert.deepEqual(fs.readdirSync(path.dirname(real)).filter(f => f.endsWith('.tmp')), []);
+  // That folder not mounted: the link points at nothing, and is not written over with an empty canvas.
+  fs.renameSync(path.dirname(real), path.join(dir, 'unmounted'));
+  assert.throws(() => mutate(d => { ensureThread(d, 'Lost'); }, env), /not there/);
+  assert.ok(fs.lstatSync(path.join(env.TRACE_CANVAS_HOME, 'data.json')).isSymbolicLink());
+  // config.json is not followed: a link into a dotfiles repository does not get the phone's token.
+  const dot = path.join(dir, 'dotfiles.json'); fs.writeFileSync(dot, '{}'); fs.symlinkSync(dot, path.join(env.TRACE_CANVAS_HOME, 'config.json'));
+  writeConfig({ lang: 'en' }, env);
+  assert.equal(fs.readFileSync(dot, 'utf8'), '{}');
   fs.rmSync(dir, { recursive: true, force: true });
 });

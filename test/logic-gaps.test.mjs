@@ -622,7 +622,7 @@ test('a line put on a repository by hand, with no session yet, is handed over to
 
 test('a commit\'s message is read from the commit itself, not from another -m or heredoc on the same command line', () => {
   assert.equal(commitMessage('python -m pytest -q && git commit -q -m fix'), 'fix');
-  assert.equal(commitMessage('python -m pytest -q && git commit -q -am "Fix it"'), '');
+  assert.equal(commitMessage('python -m pytest -q && git commit -q -am "Fix it"'), 'Fix it');
   assert.equal(commitMessage('python3 -m venv .venv && git commit -q -F msg.txt'), '');
   assert.equal(commitMessage('git commit -m Fix\\ login'), '');
   assert.equal(commitMessage('git commit -F - && python -m pytest'), '');
@@ -632,4 +632,14 @@ test('a commit\'s message is read from the commit itself, not from another -m or
   s.fire('UserPromptSubmit', { prompt: 'Run the tests and commit the fix please', prompt_id: 'p1' });
   s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'pym', tool_input: { command: 'python -m pytest -q && git commit -q -am "init"' }, tool_response: { stdout: '3 passed', stderr: '' } });
   assert.equal(s.commits().filter(c => c.gitCommit).length, 1);
+});
+
+test('a commit message given as -am, -qm, -m"…" or --message is read, and commits made by cherry-pick and revert are read too', () => {
+  for (const cmd of ['git commit -am "Fix it"', 'git commit -qm "Fix it"', 'git commit -m"Fix it"', 'git commit --message="Fix it"', 'git commit --message "Fix it"', 'git commit -m "Fix it" --no-verify']) assert.equal(commitMessage(cmd), 'Fix it', cmd);
+  assert.equal(commitMessage('git commit --amend --no-edit'), '');
+  assert.equal(commitMessage('git revert -m 1 HEAD'), '');
+  assert.deepEqual(gitEvents('git commit -am "Fix it"', '', '', { commit: { sha: 'abc1234', kind: 'committed', branch: 'main' } }).commits, [{ sha: 'abc1234', subject: 'Fix it' }]);
+  assert.deepEqual(gitEvents('git cherry-pick abc123', '[main 1a2b3c4] Picked\n Date: x').commits, [{ sha: '1a2b3c4', subject: 'Picked' }]);
+  assert.deepEqual(gitEvents('git revert --no-edit HEAD', '[main 1a2b3c4] Revert "x"\n 1 file changed').commits, [{ sha: '1a2b3c4', subject: 'Revert "x"' }]);
+  assert.equal(GIT_COMMIT.test('git log --grep revert'), false);
 });

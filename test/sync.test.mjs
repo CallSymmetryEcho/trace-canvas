@@ -291,18 +291,25 @@ test('the map repository is packed as syncs add to it: loose objects do not pile
   assert.equal(git(a.map, 'fsck', '--connectivity-only'), '');
 });
 
-test('an entry from another machine with a field of the wrong type is skipped; a date as text is read as an import reads it', () => {
+test('an entry from another machine whose ts is text that is no date is skipped; one in an older shape is taken as it is', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-badfield-'));
   const lab = emptyData(); createThread(lab, { id: 't1', name: 'Methods' });
   const text = syncDocs(lab, { dir, machine: 'lab', now: 100 }).text;
   const bad = ['{"k":"commits","id":"c1","t":150,"doc":{"id":"c1","thread":"t1","title":"x","ts":"soon"}}',
-    '{"k":"commits","id":"c2","t":150,"doc":{"id":"c2","thread":"t1","title":"y","links":"abc","ts":5}}',
     '{"k":"commits","id":"c3","t":150,"doc":{"id":"c3","thread":"t1","title":7,"ts":"2026-12-08T10:00:00Z"}}'];
   fs.writeFileSync(path.join(dir, 'lab.jsonl'), text + bad.join('\n') + '\n');
   const mac = emptyData();
   syncDocs(mac, { dir, machine: 'mac', now: 200 });
-  assert.deepEqual(['c1' in mac.commits, 'c2' in mac.commits], [false, false]);
-  assert.deepEqual([mac.commits.c3.title, mac.commits.c3.ts], ['7', Date.parse('2026-12-08T10:00:00Z')]);
+  assert.equal('c1' in mac.commits, false);
+  assert.equal(mac.commits.c3.title, 7);
+});
+
+test('a record saved in an older shape (a group that is a number, a ts as text) is not committed again at every sync', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-oldshape-'));
+  const mac = emptyData(); createThread(mac, { id: 't1', name: 'Methods' });
+  mac.threads.t1.group = 7; mac.commits.c1 = { id: 'c1', thread: 't1', title: 5, ts: '2026-12-08T10:00:00Z' };
+  fs.writeFileSync(path.join(dir, 'mac.jsonl'), syncDocs(mac, { dir, machine: 'mac', now: 100 }).text);
+  assert.equal(syncDocs(mac, { dir, machine: 'mac', now: 200 }).changed, 0);
 });
 
 test('a pull that fails with the remote reached (a detached HEAD) is said as it is, not as offline', () => {

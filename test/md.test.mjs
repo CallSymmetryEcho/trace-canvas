@@ -246,4 +246,6 @@ test('a long hostile line renders in linear time: brackets, a heading padded wit
     const t = Date.now(); mdHTML(s); assert.ok(Date.now() - t < 500, `quadratic on ${JSON.stringify(s.slice(0, 12))}`);
   }
   assert.equal(mdHTML('## Title ##'), '<h2>Title</h2>');
+  for (const deep of ['>'.repeat(100000) + ' x', Array.from({ length: 3000 }, (_, i) => ' '.repeat(i * 2) + '- x').join('\n')]) assert.match(mdHTML(deep), /x/, 'deep nesting is cut off, not a stack overflow');
+  assert.equal(mdHTML('> > q'), '<blockquote><blockquote><p>q</p></blockquote></blockquote>');
 });

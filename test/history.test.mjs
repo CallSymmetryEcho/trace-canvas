@@ -66,7 +66,8 @@ test('a repository line takes in its first-parent commits and past sessions once
   assert.equal(commitsIn[0].gitCommit, s.shas[0]);
   // A past session is one record and joins the line's sessions, resumable from the repository.
   const codexRec = recs.find(c => c.session === '11111111-2222-3333-4444-555555555555');
-  assert.match(codexRec.body, /^Codex session · 2026-01-06 \d\d:\d\d–\d\d:\d\d · 1 prompt$/);
+  const day = new Date('2026-01-06T10:00:00Z').toLocaleDateString('sv'); // shown in local time: 2026-01-07 at UTC+14
+  assert.match(codexRec.body, new RegExp(`^Codex session · ${day} \\d\\d:\\d\\d–\\d\\d:\\d\\d · 1 prompt$`));
   assert.deepEqual([d.sessions[codexRec.session].thread, d.sessions[codexRec.session].resume, d.sessions[codexRec.session].cwd], [th.id, 'codex resume 11111111-2222-3333-4444-555555555555', s.repo]);
   assert.equal(d.threads[th.id].history, true);
 

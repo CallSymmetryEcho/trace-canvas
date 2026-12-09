@@ -232,9 +232,10 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
   if (!refs.length) for (const t of Object.values(d.threads)) if (!['done', 'merged'].includes(t.status) && !t.archived) lines.add(t.id);
   const tids = [...lines, ...[...named].map(id => threadIdOf(d, d.commits[id]))].filter((t, i, a) => a.indexOf(t) === i);
   const ctx = agentContext(d, env, awayLive), { known, me, runOf } = ctx;
-  const rows = [];
+  const rows = [], byLine = new Map(); // each line's records, read once: per line it read every record (7 s for 300 lines, 50k records)
+  for (const c of Object.values(d.commits)) { const t = threadIdOf(d, c); if (!byLine.has(t)) byLine.set(t, []); byLine.get(t).push(c); }
   for (const tid of tids) {
-    const th = d.threads[tid], cs = Object.values(d.commits).filter(c => threadIdOf(d, c) === tid);
+    const th = d.threads[tid], cs = byLine.get(tid) || [];
     const pick = (machine, agent) => lineAgent(d, tid, { machine, agent }, ctx);
     // The line's open to-dos nobody has, in one group per machine they are for (dispatch's `on`, else the to-do's own).
     const groups = new Map();

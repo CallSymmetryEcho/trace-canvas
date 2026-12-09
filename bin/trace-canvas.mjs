@@ -538,6 +538,8 @@ async function main() {
         const d = readData(), th = threadById(d, line) || d.threads[findThreadByName(d, line)];
         if (!th) { console.error(`No line "${line}"`); process.exit(1); }
         const sinceArg = str(flag('since', '')), since = sinceArg ? (/^\d+$/.test(sinceArg) ? Number(sinceArg) : Date.parse(sinceArg)) : (th.autopilot && th.autopilot.on) || 0;
+        // A time it cannot read was taken as no time, and the total silently ran from the start of the line.
+        if (sinceArg && isNaN(since)) { console.error(`--since "${sinceArg}" is not a time: give a date (2026-12-08), a date and time, or milliseconds`); process.exit(1); }
         const k = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`, tot = r => r.fresh + r.cached + r.output, all = { fresh: 0, cached: 0, output: 0 };
         const add = r => { all.fresh += r.fresh; all.cached += r.cached; all.output += r.output; };
         console.log(`Since ${since ? new Date(since).toISOString() : 'the start'} on "${th.name}" (fresh input · cache reads · output):`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../bin/trace-canvas.mjs', import.meta.url));
@@ -110,4 +110,13 @@ test('import refuses a JSON file with no records in it (a package.json, a list o
   for (const text of ['{"name":"my-app","version":"1.0.0"}', '[{"id":1,"name":"x"}]', '42', '{"type":"user","message":{}}\n{"type":"assistant"}']) assert.throws(() => importText(emptyData(), text), /Nothing there reads as records/, text);
   assert.equal(importText(emptyData(), '[]'), 0);
   assert.equal(importText(emptyData(), ''), 0);
+});
+
+test('tokens refuses a --since it cannot read, instead of counting from the start of the line', () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-cli-')), TRACE_CANVAS_MAP: '', TRACE_CANVAS_LANG: 'en', HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-cli-home-')) };
+  execFileSync(process.execPath, [cli, 'log', 'x', '--thread', 'Weather'], { encoding: 'utf8', env, timeout: 10000 });
+  const r = spawnSync(process.execPath, [cli, 'tokens', '--thread', 'Weather', '--since', 'yesterday'], { encoding: 'utf8', env, timeout: 10000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--since "yesterday" is not a time/);
+  assert.match(execFileSync(process.execPath, [cli, 'tokens', '--thread', 'Weather', '--since', '2026-12-08'], { encoding: 'utf8', env, timeout: 10000 }), /^Since 2026-12-08T/);
 });

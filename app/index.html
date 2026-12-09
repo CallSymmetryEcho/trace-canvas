@@ -1922,7 +1922,7 @@ function matches(c) {
 function hasExamples() { return COLS.some(col => [...S[col].values()].some(d => d.example)); }
 function threadByName(name) {
   // As the server's findThreadByName: full- and half-width forms (论文：x, 论文:x) and runs of spaces are one name.
-  const key = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(), n = key(name);
+  const key = s => String(s || '').replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase(), n = key(name); // not NFKC: 实验① is not 实验1
   if (!n) return null;
   if (n === 'inbox' || n === '收件箱') return INBOX;
   if (S.threads.has(name)) return name;

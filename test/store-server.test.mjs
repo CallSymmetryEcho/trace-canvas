@@ -296,5 +296,7 @@ test('a line is found by its name in full- or half-width form and with any run o
   assert.equal(ensureThread(d, 'Parser  work'), p);
   assert.equal(ensureThread(d, 'ＰＡＲＳＥＲ work'), p);
   assert.equal(findThreadLoose(d, '论文:天气'), id);
-  assert.equal(Object.keys(d.threads).length, 2);
+  // Only width and spaces: 实验① and 实验1, 第Ⅱ部分 and 第II部分, H₂O and H2O stay lines of their own.
+  for (const [a, b] of [['实验①', '实验1'], ['第Ⅱ部分', '第II部分'], ['H₂O 测定', 'H2O 测定']]) assert.notEqual(ensureThread(d, a), ensureThread(d, b), b);
+  assert.equal(ensureThread(d, '论文\u3000天气'), ensureThread(d, '论文 天气'));
 });

@@ -193,7 +193,7 @@ test('trace_log refuses a kind it does not know (a typo for task), and an empty 
 test('the page finds a line by its name in full- or half-width form, as the server does', () => {
   const page = fs.readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
   const src = /^function threadByName\(name\) \{[\s\S]*?^\}/m.exec(page)[0];
-  const S = { threads: new Map([['t1', { id: 't1', name: '论文：天气应用' }], ['t2', { id: 't2', name: 'Parser work' }]]) };
+  const S = { threads: new Map([['t1', { id: 't1', name: '论文：天气应用' }], ['t2', { id: 't2', name: 'Parser work' }], ['t3', { id: 't3', name: '实验①' }]]) };
   const threadByName = new Function('S', 'INBOX', `${src}; return threadByName;`)(S, 'inbox');
-  assert.deepEqual(['论文:天气应用', ' 论文：天气应用 ', 'Parser  work', 'ＰＡＲＳＥＲ work', 'Nope'].map(threadByName), ['t1', 't1', 't2', 't2', null]);
+  assert.deepEqual(['论文:天气应用', ' 论文：天气应用 ', 'Parser  work', 'ＰＡＲＳＥＲ work', 'Nope', '实验1', '实验①'].map(threadByName), ['t1', 't1', 't2', 't2', null, null, 't3']);
 });

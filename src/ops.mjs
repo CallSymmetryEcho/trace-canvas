@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 // Operations shared by the MCP server and the command line:
 // putting a session on the canvas, merging threads, and merging data sets.
-import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
+import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, nameKey, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
@@ -14,7 +14,7 @@ import { tr } from './i18n.mjs';
 import { findTranscript, projectsRoot } from './transcript.mjs';
 import { terms } from './precedents.mjs';
 
-const norm = s => String(s || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '); // 论文：x is 论文:x (as findThreadByName)
+const norm = nameKey; // 论文：x is 论文:x (as findThreadByName)
 
 // A line by id or name, or else by a part of its name that matches exactly one line; several
 // matches is an error that names them. For looking lines up and binding to them; creating a

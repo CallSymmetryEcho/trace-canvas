@@ -261,9 +261,12 @@ export function lastCommit(d, tid) {
   return best;
 }
 
+// A name as typed either way: full-width ASCII and the ideographic space (论文：x, Ａ) as half-width, runs of spaces as one,
+// any case. Only that: NFKC also made ① 1, Ⅱ II and ₂ 2, so 实验① and 实验1 became one line.
+export const nameKey = s => String(s || '').replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
 export function findThreadByName(d, name) {
-  // Full- and half-width forms (论文：x and 论文:x, Ａ and A) and runs of spaces are one name: either made a second line.
-  const key = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(), n = key(name);
+  // Full- and half-width forms (论文：x and 论文:x) and runs of spaces are one name: either made a second line.
+  const key = nameKey, n = key(name);
   if (!n) return null;
   if (n === INBOX || n === '收件箱') return INBOX;
   if (Object.hasOwn(d.threads, name)) return name;
@@ -383,8 +386,8 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
     }, last);
     n++;
   }
-  // A truncated backup or the wrong file read as nothing, and the import said it took 0 items as if done. Valid and empty ([], no input) stays a quiet 0.
-  if (!n && text && data === null && !recs.length) throw new Error(`Nothing there reads as records${/^[[{]/.test(text) && bad ? ` (not whole JSON: ${bad})` : ''}; nothing was imported`);
+  // A truncated backup or the wrong file read as nothing, and the import said it took 0 items as if done. Empty input or [] stays a quiet 0; a package.json, a transcript or [{"id":1}] read as nothing is refused.
+  if (!n && text && !(Array.isArray(data) && !data.length)) throw new Error(`Nothing there reads as records${/^[[{]/.test(text) && bad ? ` (not whole JSON: ${bad})` : ''}; nothing was imported`);
   return n;
 }
 

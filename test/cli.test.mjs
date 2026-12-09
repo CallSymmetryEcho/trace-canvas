@@ -103,3 +103,11 @@ test('import of a file with nothing it can read (a truncated backup, the wrong f
   const none = imp('none.json', '[]');
   assert.deepEqual([none.status, none.stdout.trim()], [0, 'Imported 0 items']);
 });
+
+test('import refuses a JSON file with no records in it (a package.json, a list of other things), and takes [] as nothing to do', async () => {
+  const { importText, emptyData } = await import('../src/store.mjs');
+  const assert = (await import('node:assert/strict')).default;
+  for (const text of ['{"name":"my-app","version":"1.0.0"}', '[{"id":1,"name":"x"}]', '42', '{"type":"user","message":{}}\n{"type":"assistant"}']) assert.throws(() => importText(emptyData(), text), /Nothing there reads as records/, text);
+  assert.equal(importText(emptyData(), '[]'), 0);
+  assert.equal(importText(emptyData(), ''), 0);
+});

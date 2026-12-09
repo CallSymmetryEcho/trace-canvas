@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCard } from './research.mjs';
-import { addCommit, dataFile, ensureThread, insidePlace, findThreadByName, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
+import { addCommit, dataFile, ensureThread, insidePlace, findThreadByName, nameKey, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
 import { handedThread, sessionThread, whereFind } from './hook.mjs';
 import { agentEnv, agentKey, agentOf, isMachine } from './agents.mjs';
 import { sessionOfPid } from './live.mjs';
@@ -277,7 +277,7 @@ async function callTool(name, a = {}) {
       if (!String(a.title || '').trim()) throw new Error('title is required');
       if (a.kind && !KIND.enum.includes(a.kind)) throw new Error(`No kind "${String(a.kind).slice(0, 40)}": one of ${KIND.enum.join(', ')}`); // a typo (todo) was logged as an agent record
       // Agents are reminded of new to-dos on every message, so the same open to-do twice stays one.
-      const norm = s => String(s).normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+      const norm = nameKey;
       let dup = false, from = null;
       // The session that logs it, so anyone can find the conversation behind a to-do (not `session`:
       // a task record with a session is a prompt the hooks logged).

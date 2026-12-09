@@ -309,7 +309,8 @@ export function handleHook(input, env = process.env) {
         const g = { ...gitEvents(cmd, out.stdout, out.stderr, out.gitOperation), repo: commitRepo };
         // Only when the commit did not fail, HEAD carries the message the command gave, and it is not on the canvas yet.
         const msg = commitMessage(cmd), failed = /\b(fatal|error):|nothing to commit|no changes added/i.test(`${out.stdout || ''}\n${out.stderr || ''}`);
-        if (!g.commits.length && headNow && !failed && !/--dry-run/.test(cmd) && (!msg || msg === headNow.subject) && !Object.values(d.commits).some(c => c.gitCommit === headNow.sha)) g.commits.push(headNow);
+        // A commit read from git's output was kept with its short sha: compared by prefix, it is not put there twice.
+        if (!g.commits.length && headNow && !failed && !/--dry-run/.test(cmd) && (!msg || msg === headNow.subject) && !Object.values(d.commits).some(c => c.gitCommit && headNow.sha.startsWith(c.gitCommit))) g.commits.push(headNow);
         if (logGitEvents(d, g, { info, cfg, sid, thread, state, agent: ag.name })) state.turnActions = (state.turnActions || 0) + 1;
       }
     } else if (ev === 'Stop') {

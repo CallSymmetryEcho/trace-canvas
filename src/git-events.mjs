@@ -3,12 +3,15 @@
 import os from 'node:os';
 import path from 'node:path';
 
-// `git commit` (and cherry-pick and revert, which commit too), also with options before the subcommand (`git -C dir -c k=v commit`), as a command
+// `git commit`, also with options before the subcommand (`git -C dir -c k=v commit`), as a command
 // of its own: not `git log --grep commit`, and not code that merely mentions git and commit.
-export const GIT_COMMIT = /(?:^|[\s;&|(`\/])git(?:\s+(?:-[cC]\s+(?:[^\s;&|"']|"[^"]*"|'[^']*')+|--\w[\w-]*(?:=\S*)?|-(?![cC](?:\s|$))\w[\w-]*(?:=\S*)?))*\s+(?:commit|cherry-pick|revert)\b/m; // one way to read each option: "--a" as "-"+"-a", or "-C" as an option or a value-taking one, or a quoted value as quoted or as a plain word, made it exponential; a value is one character or one quoted string at a time, so name="A B" reads too
+export const GIT_COMMIT = /(?:^|[\s;&|(`\/])git(?:\s+(?:-[cC]\s+(?:[^\s;&|"']|"[^"]*"|'[^']*')+|--\w[\w-]*(?:=\S*)?|-(?![cC](?:\s|$))\w[\w-]*(?:=\S*)?))*\s+commit\b/m; // one way to read each option: "--a" as "-"+"-a", or "-C" as an option or a value-taking one, or a quoted value as quoted or as a plain word, made it exponential; a value is one character or one quoted string at a time, so name="A B" reads too
 
 // The folder a commit command ran in: `git -C <dir>`, else after the `cd <dir>`s before the commit,
 // else cwd. Quotes, ~ and $HOME are handled; anything cleverer (other variables, subshells) gives cwd.
+const GIT_PICK = /(?:^|[\s;&|(`\/])git(?:\s+-[cC]\s+\S+)*\s+(?:cherry-pick|revert)\b(?!\s+--(?:abort|quit|skip))/m;
+const COMMIT_LINE = /^\[([^\]\s]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\] (.+)$/gm;
+
 export function commandDir(cmd, cwd) {
   cmd = String(cmd || '');
   const unq = s => s.replace(/^(['"])(.*)\1$/, '$2').replace(/^(~|\$HOME)(?=\/|$)/, os.homedir());
@@ -27,8 +30,11 @@ export function gitEvents(cmd, stdout = '', stderr = '', gitOperation = null) {
   const out = `${stdout || ''}\n${stderr || ''}`;
   const ev = { commits: [], push: null, pr: null, merge: null };
 
+  // git cherry-pick and git revert commit too: read from the line git writes for each commit it made, and nothing else
+  // (no fallback to HEAD or a log's first line: they often stop on a conflict or are aborted, and HEAD is then an old commit).
+  if (!GIT_COMMIT.test(cmd) && GIT_PICK.test(cmd)) for (const m of out.matchAll(COMMIT_LINE)) ev.commits.push({ sha: m[2], subject: m[3] });
   if (GIT_COMMIT.test(cmd) && !/--dry-run/.test(cmd)) {
-    for (const m of out.matchAll(/^\[([^\]\s]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\] (.+)$/gm)) ev.commits.push({ sha: m[2], subject: m[3] });
+    for (const m of out.matchAll(COMMIT_LINE)) ev.commits.push({ sha: m[2], subject: m[3] });
     // Newer Claude Code versions also report the commit as structured data, which survives `| tail` and quiet flags.
     const op = gitOperation && gitOperation.commit;
     if (!ev.commits.length && op && op.sha && (!op.kind || op.kind === 'committed')) ev.commits.push({ sha: String(op.sha), subject: commitMessage(cmd) || String(op.branch || '') });
@@ -54,8 +60,7 @@ export function gitEvents(cmd, stdout = '', stderr = '', gitOperation = null) {
 // The commit subject from `-m "…"` (also -am, -m"…", --message), or from the heredoc in the usual `-m "$(cat <<'EOF' … EOF)"` form.
 export function commitMessage(cmd) {
   // Only what follows the commit: `python -m pytest && git commit …` gave "pytest", and a heredoc written to a file before it its text.
-  const hit = GIT_COMMIT.exec(cmd); if (hit) cmd = cmd.slice(hit.index + hit[0].length);
-  if (hit && !hit[0].endsWith('commit')) return ''; // revert/cherry-pick: -m 1 is a parent number, the message is git's own
+  const hit = GIT_COMMIT.exec(cmd); if (!hit) return ''; cmd = cmd.slice(hit.index + hit[0].length);
   const m = cmd.match(/<<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n[ \t]*\1/) || cmd.match(/\s(?:-[a-zA-Z]*m\s*|--message(?:=|\s+))(["'])([\s\S]*?)\1/)
     || cmd.match(/^[^;&|]*?\s(?:-[a-zA-Z]*m\s+|--message(?:=|\s+))()([^\s"'`$;&|()\\]+)(?=[\s;&|)]|$)/); // -m fix: one plain word in the commit's own command (not a variable, not Fix\ login)
   return m ? m[2].split('\n').map(s => s.trim()).find(Boolean) || '' : '';

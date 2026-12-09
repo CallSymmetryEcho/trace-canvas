@@ -643,3 +643,27 @@ test('a commit message given as -am, -qm, -m"…" or --message is read, and comm
   assert.deepEqual(gitEvents('git revert --no-edit HEAD', '[main 1a2b3c4] Revert "x"\n 1 file changed').commits, [{ sha: '1a2b3c4', subject: 'Revert "x"' }]);
   assert.equal(GIT_COMMIT.test('git log --grep revert'), false);
 });
+
+test('a cherry-pick or revert that stops on a conflict or is aborted puts no commit on the canvas, and a commit after one keeps its message', () => {
+  const s = sandbox();
+  s.git('commit', '-q', '--allow-empty', '-m', 'made by the person in a terminal');
+  s.fire('UserPromptSubmit', { prompt: 'Pick the fix over from the side branch please', prompt_id: 'p1' });
+  s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: 'git cherry-pick abc1234 2>&1; git log --oneline -2' }, tool_response: { stdout: 'error: could not apply abc1234... x\n' + s.git('log', '--oneline', '-2'), stderr: '' } });
+  s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u2', tool_input: { command: 'git cherry-pick --abort' }, tool_response: { stdout: '', stderr: '' } });
+  s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u3', tool_input: { command: 'git revert --abort && git log --oneline -1' }, tool_response: { stdout: s.git('log', '--oneline', '-1'), stderr: '' } });
+  assert.deepEqual(s.commits().filter(c => c.gitCommit), []);
+  assert.equal(commitMessage('git cherry-pick -n abc def && git commit -m "Combine fixes"'), 'Combine fixes');
+  assert.equal(commitMessage('git revert --no-commit HEAD~2..HEAD && git commit -m "Undo the experiment"'), 'Undo the experiment');
+  assert.deepEqual(gitEvents('git cherry-pick -n abc && git commit -q -m "Combine fixes"', '', '', { commit: { sha: 'abc1234', kind: 'committed', branch: 'main' } }).commits, [{ sha: 'abc1234', subject: 'Combine fixes' }]);
+});
+
+test('a commit put on the canvas with its short sha is not put there again when HEAD is read for a later command', () => {
+  const s = sandbox();
+  fs.writeFileSync(path.join(s.repo, 'b.md'), 'y'); s.git('add', '.');
+  s.fire('UserPromptSubmit', { prompt: 'Commit the change and check it please', prompt_id: 'p1' });
+  s.git('commit', '-q', '-m', 'Add b');
+  const short = s.git('rev-parse', '--short', 'HEAD').trim();
+  s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: 'git commit -m "Add b"' }, tool_response: { stdout: `[main ${short}] Add b\n 1 file changed`, stderr: '' } });
+  s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u2', tool_input: { command: 'git commit -q -m "Add b" || true' }, tool_response: { stdout: '', stderr: '' } });
+  assert.equal(s.commits().filter(c => c.gitCommit).length, 1);
+});

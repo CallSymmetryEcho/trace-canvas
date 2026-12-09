@@ -761,3 +761,15 @@ test('undoing a merge leaves a line forked from the merge record branching from 
   assert.equal(d.threads[f.id].forkOf, merge.parents[0]);
   assert.equal(merge.parents[0], a1.id);
 });
+
+test('the page imports a record with a blank line name into the default line, as the server does', () => {
+  const page = fs.readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
+  const at = page.indexOf('function importText(text) {'), src = page.slice(at, page.indexOf('\n}\n', at) + 2);
+  const made = [], S = { captureThread: 'inbox' };
+  const got = [];
+  const run = text => new Function('S', 'COLS', 'putDoc', 'ensureThread', 'addCommit', 'USER_KINDS', 'parseTs', `${src}; return importText;`)(
+    S, [], () => {}, name => { made.push(name); return 'new'; }, c => { got.push(c.thread); return c; }, ['note'], () => 0)(text);
+  assert.equal(run(JSON.stringify([{ title: 'a', thread: '   ' }, { title: 'b', thread: 'Weather' }])), 2);
+  assert.deepEqual(got, ['inbox', 'new']);
+  assert.deepEqual(made, ['Weather']);
+});

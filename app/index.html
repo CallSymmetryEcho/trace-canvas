@@ -2491,7 +2491,8 @@ function importText(text) {
     if (!r || typeof r !== 'object') continue;
     const title = String(r.title || r.summary || r.text || '').trim();
     if (!title) continue;
-    const tid = r.thread ? ensureThread(String(r.thread)) : S.captureThread;
+    // A blank line name goes to the default line, as on the server (it made a new line with a made-up name).
+    const tid = String(r.thread || '').trim() ? ensureThread(String(r.thread)) : S.captureThread;
     addCommit({
       thread: tid, kind: USER_KINDS.includes(r.kind) ? r.kind : 'agent', title,
       body: typeof r.body === 'string' ? r.body : (r.body ? JSON.stringify(r.body) : ''),

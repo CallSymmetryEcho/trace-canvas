@@ -1985,7 +1985,8 @@ function onWriteError(e) {
   else toast(t('tSaveFail'));
 }
 function canWrite() { if (S.readOnly) { toast(t('tReadOnly')); return false; } return true; }
-function putDoc(col, doc, delay) { S[col].set(doc.id, doc); persist(col, doc.id, delay); render(); }
+// Every local write, an import made on the page among them, is made safe as rows from the server are (safeRow).
+function putDoc(col, doc, delay) { doc = safeRow(col, doc); S[col].set(doc.id, doc); persist(col, doc.id, delay); render(); }
 function patchDoc(col, id, patch, delay) { const cur = S[col].get(id); if (!cur) return; putDoc(col, { ...cur, ...patch }, delay); }
 function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); }
 
@@ -1995,7 +1996,7 @@ function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); 
 // record's kind came from another machine, an import or an agent as they were, and markup in one ran as the page (it
 // can start agents through the server). What the page itself writes is never anything else.
 const CSS_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{1,20}|(rgb|hsl)a?\([\d\s.,%/]+\))$/i;
-const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
+const num = v => (typeof v === 'number' && isFinite(v) ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : 0);
 const safeRow = (col, r) => col === 'threads' ? { ...r, color: CSS_COLOR.test(r.color || '') ? r.color : '#5B6B7F', ...('x' in r ? { x: num(r.x) } : {}), ...('y' in r ? { y: num(r.y) } : {}) }
   : col === 'commits' && !['idea', 'task', 'agent', 'decision', 'note', 'fork', 'merge'].includes(r.kind) ? { ...r, kind: 'note' } : r;
 function applyRows(col, rows, seq) {
@@ -2364,7 +2365,7 @@ async function initStore() {
   } else {
     S.mode = 'local';
     const data = ls.get('tc.data', null);
-    if (data) for (const col of COLS) for (const doc of data[col] || []) if (doc && doc.id) S[col].set(doc.id, doc);
+    if (data) for (const col of COLS) for (const doc of data[col] || []) if (doc && doc.id) S[col].set(doc.id, safeRow(col, doc));
     COLS.forEach(c => S.got.add(c));
   }
   render();

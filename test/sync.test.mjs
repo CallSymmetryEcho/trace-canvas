@@ -185,6 +185,9 @@ test('a background sync starts only on a machine that has synced before, and not
   assert.equal(fs.readFileSync(mark, 'utf8'), 'sync --quiet');
   fs.writeFileSync(path.join(home, '.sync-last'), String(Date.now()));
   assert.equal(syncSoon(cli, env), false); // synced a moment ago
+  // The page server's next ask, 120 s after the last, finds that sync's start a little under 120 s before: it runs.
+  fs.writeFileSync(path.join(home, '.sync-last'), String(Date.now() - 119900));
+  assert.equal(syncSoon(cli, env), true);
 });
 
 test('an Autopilot switch that changed syncs at once and nudges the other machines; otherwise every 2 minutes', async () => {

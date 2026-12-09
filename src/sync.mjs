@@ -176,7 +176,9 @@ export function syncSoon(cli, env = process.env, { now = false, spawnIt = spawn 
   if (!cfg.map || !fs.existsSync(path.join(cfg.map, 'canvas', `${cfg.machine}.jsonl`))) return false;
   let last = 0;
   try { last = Number(fs.readFileSync(path.join(home(env), '.sync-last'), 'utf8')) || 0; } catch {} // never synced
-  if (!now && Date.now() - last < 120000) return false;
+  // 110 s, not 120: the page server asks every 120 s, and the sync it starts notes its start a little after the ask, so at
+  // the next ask it was always just under 120 s before and every other one was skipped (it synced every 4 minutes).
+  if (!now && Date.now() - last < 110000) return false;
   spawnIt(process.execPath, [cli, 'sync', '--quiet', ...(now ? ['--nudge'] : [])], { detached: true, stdio: 'ignore', env }).unref();
   return true;
 }
@@ -255,8 +257,7 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     // came and the repository reached 436 MB where 38 MB packed. Packed here once about a hundred are loose (git
     // estimates the count), after the push so a sync is not held up; history is kept as it is.
     if (committed) git(mapDir, ['-c', 'gc.auto=100', '-c', 'gc.autoDetach=false', 'gc', '--auto', '-q'], 0);
-    // When it started: the page server asks every 2 minutes, and the time it ended was under 2 minutes before the next ask,
-    // so every other one was skipped and it synced every 4.
+    // When it started, not ended (see syncSoon's wait).
     fs.writeFileSync(path.join(home(env), '.sync-last'), String(started));
     // Commits that are still not on the remote mean the other machines do not have them: a failure, not a quiet "Committed".
     const unpushed = Number(git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out) || 0;

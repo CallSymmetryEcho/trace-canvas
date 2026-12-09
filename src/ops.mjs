@@ -241,7 +241,7 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       // Autopilot: the whole line goes to one session (its prompt makes every to-do its own); it asks about what it cannot do there.
       // A to-do's machine that is no host name (synced, imported) is no machine: it made the whole dispatch throw. One the
       // person gave (on) is refused with its reason, below.
-      const g = ownSession ? '\t' : `${on || (isMachine(c.on) ? c.on : '')}\t${AGENTS[c.assignee] ? c.assignee : ''}`;
+      const g = ownSession ? '\t' : `${on || (isMachine(c.on) || (c.on && c.on === me) ? c.on : '')}\t${AGENTS[c.assignee] ? c.assignee : ''}`;
       groups.set(g, [...(groups.get(g) || []), c]);
     }
     for (const [g, group] of groups) {

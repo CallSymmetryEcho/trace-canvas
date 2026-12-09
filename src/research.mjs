@@ -202,7 +202,7 @@ export function returnRun(d, id, rid, { session = '', folder = '' }) {
 
 /** The command that reopens a run's own session in a terminal. */
 export function resumeCommand(r) {
-  if (!r.session || !/^[\w-]+$/.test(r.session) || /[\u0000-\u001f\u007f]/.test(String(r.dir))) return ''; // typed into a Terminal window, control characters act as keys
+  if (!r.session || !/^\w[\w-]*$/.test(r.session) || /[\u0000-\u001f\u007f]/.test(String(r.dir))) return ''; // typed into a Terminal window, control characters act as keys
   const q = s => `'${s.replace(/'/g, `'\\''`)}'`;
   return r.workbench === 'codex' ? `cd ${q(r.dir)} && codex resume ${r.session}` : r.workbench === 'claude' ? `cd ${q(r.dir)} && claude --resume ${r.session}` : '';
 }

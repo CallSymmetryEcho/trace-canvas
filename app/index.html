@@ -4444,7 +4444,7 @@ function fromView(c) {
 function lineSessions(tid) {
   const live = liveOn(tid), byId = new Map(live.map(s => [s.id, s]));
   const known = new Set(S.sessions.map(s => s.id));
-  const rows = [...S.sessions.filter(s => s.thread === tid || byId.has(s.id)), ...live.filter(l => !known.has(l.id)).map(l => ({ id: l.id, agent: l.agent, last: l.lastSeen }))]
+  const rows = [...S.sessions.filter(s => s.thread === tid || byId.has(s.id)), ...live.filter(l => !known.has(l.id) && plainId(l.id)).map(l => ({ id: l.id, agent: l.agent, last: l.lastSeen, ...(l.machine ? { machine: l.machine } : {}) }))] // another machine's resumes there, not here
     .sort((a, b) => byId.has(b.id) - byId.has(a.id) || (b.last || 0) - (a.last || 0))
     // A session whose conversation is gone has nothing left to open once the line has a later session (the new one
     // started in its place): it is left out of the list. Its records stay on the line.
@@ -5470,7 +5470,7 @@ function returnTodo(id) {
 // The command `trace-canvas hand` prints, built here too: start the assigned agent on the to-do's
 // line, in the line's folder (its repository path, else where a session on it works now).
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', grok: 'Grok Build' };
-const AGENT_LAUNCH = { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}` };
+const AGENT_LAUNCH = Object.assign(Object.create(null), { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}` }); // no prototype: an assignee from data that is "constructor" is none
 const shq = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
 // As on the server (src/agents.mjs): ids and stored commands come from other machines and imports, and a copied command
 // is run. An id that is no plain id is quoted; a stored resume command is used only as an agent's own with a plain id.

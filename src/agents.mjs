@@ -29,7 +29,9 @@ export const plainId = s => /^\w[\w.-]{0,127}$/.test(String(s));
 const sid = id => plainId(id) ? id : q(id);
 export const tmuxName = id => `tc-${String(id).replace(/[^\w-]/g, '').slice(0, 40)}`;
 
-export const AGENTS = {
+// No prototype: a key from data ("constructor", "toString") finds nothing, where it found Object's own and the lookup
+// went on to call .resume or .name on it (the session list threw for every page).
+export const AGENTS = Object.assign(Object.create(null), {
   // remote: Remote Control on, named after the line, so the session shows in the Claude app (▶ Start).
   // wake: resume the session with a first message (Dispatch).
   claude: { name: 'Claude Code', resume: id => `claude --resume ${sid(id)}`, wake: (id, p, name = '') => `claude --resume ${sid(id)} ${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: p => `claude ${q(p)}`, remote: (name, p) => `claude --remote-control=${q(name)} ${q(p)}` },
@@ -41,7 +43,7 @@ export const AGENTS = {
   // needs no setup of its own; a hook knows it by GROK_SESSION_ID, the tools by their parent process (grokCalls).
   grok: { name: 'Grok Build', resume: id => `grok -r ${sid(id)}`, wake: (id, p) => `grok -r ${sid(id)} ${q(p)}`, launch: p => `grok ${q(p)}` },
   agy: { name: 'Antigravity', resume: id => `agy --conversation ${sid(id)}`, wake: (id, p) => `agy --conversation ${sid(id)} -i ${q(p)}`, launch: p => `agy -i ${q(p)}` },
-};
+});
 export const agentOf = key => AGENTS[key] || AGENTS.claude;
 // AppleScript that runs cmd in a new Terminal window and brings it forward (macOS, "Open in Terminal").
 const asText = cmd => `"${String(cmd).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;

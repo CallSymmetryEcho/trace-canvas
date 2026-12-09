@@ -540,3 +540,15 @@ test('session ids, stored commands, folders and machines from synced or imported
   const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-inj-')) };
   assert.doesNotThrow(() => threadSessions(d, 'T1', env));
 });
+
+test('a key from data that every object has ("constructor") is no agent; a research session id may not start with a dash', async () => {
+  const { AGENTS, agentOf } = await import('../src/agents.mjs');
+  const { sessionList } = await import('../src/ops.mjs');
+  assert.equal(AGENTS.constructor, undefined);
+  assert.equal(agentOf('constructor'), AGENTS.claude);
+  const d = emptyData(); createThread(d, { id: 'T1', name: 'line' });
+  d.sessions = { s: { id: 's', thread: 'T1', agentKey: 'constructor', last: 1 } };
+  assert.equal(sessionList(d, 'T1')[0].resume, 'claude --resume s');
+  const { resumeCommand } = await import('../src/research.mjs');
+  assert.equal(resumeCommand({ session: '--x', workbench: 'claude', dir: '/tmp' }), '');
+});

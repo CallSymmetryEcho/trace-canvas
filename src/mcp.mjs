@@ -283,7 +283,7 @@ async function callTool(name, a = {}) {
       try { from = currentSessionId({ projectDir: projectDir() }); } catch {} // no session id (not called from an agent session): logged without one
       const to = a.to ? replyTo(String(a.to)) : '';
       const c = mutate(d => {
-        if (a.on && !isMachine(a.on)) throw new Error(`"${a.on}" is not a machine name`);
+        if (a.on && !isMachine(a.on) && a.on !== readConfig().machine) throw new Error(`"${a.on}" is not a machine name`);
         const q = a.quest ? d.commits[String(a.quest)] : null;
         if (a.quest && !(q && q.research)) throw new Error(`no Quest ${a.quest}`);
         const thread = q ? q.thread : a.thread ? ensureThread(d, a.thread) : INBOX, kind = a.kind || (a.assignee ? 'task' : 'agent');

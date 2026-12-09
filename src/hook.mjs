@@ -86,7 +86,7 @@ function noteFile(state, root, r) {
 }
 export const rel = (root, f) => { try { const r = path.relative(real(root), path.join(real(path.dirname(f)), path.basename(f))); return r && !r.startsWith('..') ? r : f; } catch { return f; } };
 const pushUnique = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
-export const resumeLink = sid => `claude --resume ${sid}`;
+export const resumeLink = sid => agentOf('claude').resume(sid);
 
 function threadKey(info, cfg, sid) {
   if (cfg.group === 'session') return `session:${sid}`;

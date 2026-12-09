@@ -23,19 +23,24 @@ import { dataFile, mutate, readConfig } from './store.mjs';
 import { listLive, terminalOf, tmuxBin } from './live.mjs';
 
 export const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`; // POSIX shell quoting
+// A session id as the agents make them (uuids, names of letters, digits, - _ .). An id from synced or imported data is
+// someone else's text: one that is not like this goes into a command quoted, and is never part of a tmux name.
+export const plainId = s => /^\w[\w.-]{0,127}$/.test(String(s));
+const sid = id => plainId(id) ? id : q(id);
+export const tmuxName = id => `tc-${String(id).replace(/[^\w-]/g, '').slice(0, 40)}`;
 
 export const AGENTS = {
   // remote: Remote Control on, named after the line, so the session shows in the Claude app (▶ Start).
   // wake: resume the session with a first message (Dispatch).
-  claude: { name: 'Claude Code', resume: id => `claude --resume ${id}`, wake: (id, p, name = '') => `claude --resume ${id} ${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: p => `claude ${q(p)}`, remote: (name, p) => `claude --remote-control=${q(name)} ${q(p)}` },
-  codex: { name: 'Codex', resume: id => `codex resume ${id}`, wake: (id, p) => `codex resume ${id} ${q(p)}`, launch: p => `codex ${q(p)}` },
+  claude: { name: 'Claude Code', resume: id => `claude --resume ${sid(id)}`, wake: (id, p, name = '') => `claude --resume ${sid(id)} ${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: p => `claude ${q(p)}`, remote: (name, p) => `claude --remote-control=${q(name)} ${q(p)}` },
+  codex: { name: 'Codex', resume: id => `codex resume ${sid(id)}`, wake: (id, p) => `codex resume ${sid(id)} ${q(p)}`, launch: p => `codex ${q(p)}` },
   // ponytail: Gemini's resume flag is unverified until a current gemini-cli is installed.
-  gemini: { name: 'Gemini CLI', resume: id => `gemini --resume ${id}`, wake: (id, p) => `gemini --resume ${id} -i ${q(p)}`, launch: p => `gemini -i ${q(p)}` },
+  gemini: { name: 'Gemini CLI', resume: id => `gemini --resume ${sid(id)}`, wake: (id, p) => `gemini --resume ${sid(id)} -i ${q(p)}`, launch: p => `gemini -i ${q(p)}` },
   // Antigravity CLI (agy, 1.5): its conversation id is the session id.
   // Grok Build (grok, 1.0): it runs Claude Code's own hooks and MCP config (its Claude compatibility, on by default), so it
   // needs no setup of its own; a hook knows it by GROK_SESSION_ID, the tools by their parent process (grokCalls).
-  grok: { name: 'Grok Build', resume: id => `grok -r ${id}`, wake: (id, p) => `grok -r ${id} ${q(p)}`, launch: p => `grok ${q(p)}` },
-  agy: { name: 'Antigravity', resume: id => `agy --conversation ${id}`, wake: (id, p) => `agy --conversation ${id} -i ${q(p)}`, launch: p => `agy -i ${q(p)}` },
+  grok: { name: 'Grok Build', resume: id => `grok -r ${sid(id)}`, wake: (id, p) => `grok -r ${sid(id)} ${q(p)}`, launch: p => `grok ${q(p)}` },
+  agy: { name: 'Antigravity', resume: id => `agy --conversation ${sid(id)}`, wake: (id, p) => `agy --conversation ${sid(id)} -i ${q(p)}`, launch: p => `agy -i ${q(p)}` },
 };
 export const agentOf = key => AGENTS[key] || AGENTS.claude;
 // AppleScript that runs cmd in a new Terminal window and brings it forward (macOS, "Open in Terminal").
@@ -174,7 +179,7 @@ const remoteCmd = (machine, cmd) => `ssh -t ${machine} ${q(`exec "$SHELL" -lc ${
 // window closes or the network drops. A tmux session of that name (a dispatch started it, or an earlier resume) is
 // attached to instead of running the session twice. No tmux there: the plain resume over ssh. tmux runs the command
 // with the PATH this login shell hands a new tmux server (or the one the person's own tmux already has).
-export const resumeThere = (machine, cmd, id) => remote(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8)} ${q(cmd)}; else ${cmd}; fi`);
+export const resumeThere = (machine, cmd, id) => remote(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s ${tmuxName(String(id).slice(0, 8))} ${q(cmd)}; else ${cmd}; fi`);
 // Opening another machine's session that runs in tmux: its pane (the hook notes it; for an older record, the pane with
 // its tty), shown and attached over ssh. '' when it is not in tmux.
 export function tmuxAttach(s) {

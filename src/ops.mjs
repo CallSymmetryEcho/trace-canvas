@@ -7,7 +7,7 @@ import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCo
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
-import { AGENTS, q, remote, resumeThere } from './agents.mjs';
+import { AGENTS, isMachine, plainId, q, remote, resumeThere, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
 import { remoteLiveSync } from './remote.mjs';
 import { tr } from './i18n.mjs';
@@ -366,7 +366,8 @@ const brief = (t, n = 40) => { const a = [...(oneLine(t == null ? '' : t).trim()
 const sessionThreadOf = (d, s, env) => sessionThread(d, s, env).threadId;
 // The folder a line works in: the repository path the hooks keep in its note.
 export const lineDir = th => { const n = String((th && th.note) || '').trim(); return /^\/\S*$/.test(n) && fs.existsSync(n) ? n : ''; };
-const RESUME = /^(claude --resume|codex resume|gemini --resume|agy --conversation) \S+$/;
+// Only an agent's own command with a plain id: a record's link or a session's stored command from another machine is run.
+const RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation) \w[\w.-]{0,127}$/;
 
 /**
  * Every session the canvas knows, newest first, each on the line it stays on: the session table,
@@ -385,11 +386,14 @@ export function sessionList(d, tid = null) {
     rec.set(c.session, r);
   }
   const table = d.sessions || {};
-  const all = [...new Set([...Object.keys(table), ...rec.keys()])].map(id => {
+  // A session id, cwd or machine from synced or imported data goes into a command: one that is no id is left out, a folder
+  // with control characters (typed into a Terminal window they act as keys) or a machine that is no host name is not used.
+  const all = [...new Set([...Object.keys(table), ...rec.keys()])].filter(plainId).map(id => {
     const r = rec.get(id) || {}, e = table[id] || {};
     const th = table[id] ? threadById(d, e.thread) : d.threads[r.thread] || null;
-    const cwd = e.cwd || lineDir(th), resume = e.resume || r.resume || resumeLink(id);
-    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: e.machine || r.machine || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
+    const cwd = [e.cwd, lineDir(th)].find(c => c && typeof c === 'string' && !/[\u0000-\u001f\u007f]/.test(c)) || '';
+    const resume = [e.resume, r.resume].find(x => RESUME.test(x || '')) || resumeLink(id);
+    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(isMachine) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
   }).sort((a, b) => b.last - a.last);
   // A session with no machine noted takes the machine whose sessions share its home folder (/Users/x, /home/x): its
   // folder says where it ran, and a resume command built as if it were here would not find it.
@@ -768,8 +772,8 @@ export { remote };
 // its session), started by launchRow; command stays the plain ssh -t, for a person to run by hand.
 // Here too an agent starts in a detached tmux session (tc-<id>), so it runs with nobody at this computer (asked from the
 // phone, over ssh) and keeps going when its window closes; a window attached to it opens where there is a desktop.
-const hereRun = (cmd, id) => ({ command: cmd, tmux: { machine: '', name: `tc-${id}`, cmd, attach: `tmux attach -t tc-${id}` } });
-const awayRun = (machine, cmd, id) => ({ command: remote(machine, cmd), tmux: { machine, name: `tc-${id}`, cmd, attach: remote(machine, `tmux attach -t tc-${id}`) } });
+const hereRun = (cmd, id) => ({ command: cmd, tmux: { machine: '', name: tmuxName(id), cmd, attach: `tmux attach -t ${tmuxName(id)}` } });
+const awayRun = (machine, cmd, id) => ({ command: remote(machine, cmd), tmux: { machine, name: tmuxName(id), cmd, attach: remote(machine, `tmux attach -t ${tmuxName(id)}`) } });
 // A line's sessions with their live status ('off' when not running).
 /**
  * True when a Claude Code session of this machine can no longer be resumed: its project's folder of conversations is
@@ -790,7 +794,7 @@ export function threadSessions(d, tid, env = process.env) {
     // Another machine's session resumes there, over ssh and in tmux (machine names are the ssh aliases).
     // Its conversation is gone: a new session in its folder, on its line, in place of a resume that cannot work.
     const gone = !l && conversationGone({ ...s, cwd }, env);
-    const bind = s.thread && s.thread !== INBOX ? `TRACE_CANVAS_THREAD=${s.thread} ` : '';
+    const bind = s.thread && s.thread !== INBOX && plainId(s.thread) ? `TRACE_CANVAS_THREAD=${s.thread} ` : '';
     if (gone) return { ...s, status: 'off', cwd, away: false, gone: true, command: `cd ${q(cwd)} && ${bind}claude` };
     return { ...s, status: l ? l.status : 'off', cwd, away: !!(s.machine && s.machine !== me), command: s.machine && s.machine !== me ? resumeThere(s.machine, here, s.id) : here };
   });

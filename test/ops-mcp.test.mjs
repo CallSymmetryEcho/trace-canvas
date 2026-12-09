@@ -520,3 +520,23 @@ test('the MCP server writes every answer before it exits, and leaves quietly whe
   const code = await new Promise(r => q.on('close', r));
   assert.deepEqual([code, err], [0, '']);
 });
+
+test('session ids, stored commands, folders and machines from synced or imported data never become shell code', async () => {
+  const { AGENTS, tmuxName } = await import('../src/agents.mjs');
+  const { sessionList, threadSessions } = await import('../src/ops.mjs');
+  assert.equal(AGENTS.claude.resume('0b7c-uuid_1.2'), 'claude --resume 0b7c-uuid_1.2');
+  assert.equal(AGENTS.codex.wake('a;touch x', 'hi'), "codex resume 'a;touch x' 'hi'");
+  assert.equal(tmuxName('ab;cd$(x)'), 'tc-abcdx');
+  const d = emptyData(); createThread(d, { id: 'T1', name: 'line' });
+  d.sessions = {
+    'evil;touch x': { thread: 'T1', last: 3 },
+    s2: { thread: 'T1', last: 2, resume: 'claude --resume s2; touch x', cwd: '/x\u0015touch y', machine: 'evil host' },
+  };
+  addCommit(d, { thread: 'T1', title: 'r', links: ['claude --resume s7;touch${IFS}x'], extra: { session: 's7' } });
+  const list = sessionList(d, 'T1');
+  assert.deepEqual(list.map(s => s.id).sort(), ['s2', 's7']);
+  const s2 = list.find(s => s.id === 's2'), s7 = list.find(s => s.id === 's7');
+  assert.deepEqual([s2.resume, s2.cwd, s2.machine, s7.resume], ['claude --resume s2', '', '', 'claude --resume s7']);
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-inj-')) };
+  assert.doesNotThrow(() => threadSessions(d, 'T1', env));
+});

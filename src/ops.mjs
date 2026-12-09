@@ -53,11 +53,13 @@ export function listTasks(d, { thread, includeDone = false, assignee, ids = null
   return tids.map(id => {
     const th = id === INBOX ? { name: 'Inbox', status: 'active' } : d.threads[id];
     const tasks = (by[id] || []).sort((a, b) => a.ts - b.ts);
+    // Two open to-dos with one title (a script that logged the same line twice) read as one thing done twice: sameAs names the first.
+    const first = new Map(); for (const c of tasks) if (!c.done && !first.has(norm(c.title))) first.set(norm(c.title), c.id);
     const open = tasks.filter(c => !c.done).sort((a, b) => !!b.returned - !!a.returned), review = tasks.filter(c => c.done && c.toReview).length; // a returned one first
     // autopilot: also a round lit on a line merged into this one (its to-dos are here, autopilotStop counts them here)
     return {
       id, name: th.name, ...(th.group ? { group: th.group } : {}), goal: goalOf(th), status: th.status || 'active', ...(id !== INBOX && Object.values(d.threads).some(t => t.autopilot && t.autopilot.session && leadsTo(d, t) === th) ? { autopilot: true } : {}), done: tasks.length - open.length, total: tasks.length, ...(review ? { toReview: review } : {}),
-      tasks: (includeDone || ids ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.on ? { on: c.on } : {}),
+      tasks: (includeDone || ids ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(!c.done && first.get(norm(c.title)) !== c.id ? { sameAs: first.get(norm(c.title)) } : {}), ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.on ? { on: c.on } : {}),
         ...(c.returned && !c.done ? { returned: c.returned.note || '(no reason given)', ...(c.returned.n > 1 ? { returns: c.returned.n } : {}) } : {}),
         ...(c.done ? { done: true, doneBy: c.doneBy || null, doneAt: c.doneAt ? new Date(c.doneAt).toISOString() : null, ...(c.toReview ? { toReview: true } : {}) } : {}) })),
     };

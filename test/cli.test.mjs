@@ -132,3 +132,16 @@ test('tokens refuses a --since it cannot read, instead of counting from the star
   assert.match(r.stderr, /--since "yesterday" is not a time/);
   assert.match(execFileSync(process.execPath, [cli, 'tokens', '--thread', 'Weather', '--since', '2026-12-08'], { encoding: 'utf8', env, timeout: 10000 }), /^Since 2026-12-08T/);
 });
+
+test('log writes a to-do whose title is already open on the line, and says so; tasks marks the second as the same', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { fileURLToPath } = await import('node:url');
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'trace-canvas.mjs');
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-twin-')), TRACE_CANVAS_PLATFORM: 'headless', TRACE_CANVAS_LANG: 'en' };
+  const run = (...a) => spawnSync(process.execPath, [cli, ...a], { encoding: 'utf8', env });
+  const one = run('log', 'The pushed branch did not move', '--thread', 'watch', '--kind', 'task').stdout.match(/Logged (\S+)/)[1];
+  const two = run('log', 'The pushed branch did not move', '--thread', 'watch', '--kind', 'task');
+  assert.match(two.stdout, new RegExp(`Logged \\S+ \\(the line already has this to-do open: ${one}\\)`));
+  const list = run('tasks', '--thread', 'watch').stdout;
+  assert.equal((list.match(/The pushed branch did not move/g) || []).length, 2);
+  assert.match(list, new RegExp(`same title as ${one}`));
+});

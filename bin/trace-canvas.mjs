@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addCommit, dataFile, ensureThread, home, importText, INBOX, mutate, readConfig, readData, writeConfig } from '../src/store.mjs';
+import { addCommit, dataFile, ensureThread, home, importText, INBOX, isTodo, mutate, nameKey, readConfig, readData, threadIdOf, writeConfig } from '../src/store.mjs';
 import { execFileSync } from 'node:child_process';
 import { handleHook, python3, readStdin } from '../src/hook.mjs';
 import { agentFiles, agyAllowSafeTools, allowSafeTools, codexHooks, installAgy, codexWritable, geminiHooks, hookCommand, install, installAgentMcp, installMcp, installSkill, linkCommand, onPath, settingsPath, uninstall } from '../src/install.mjs';
@@ -273,7 +273,9 @@ async function main() {
       const kinds = ['idea', 'task', 'agent', 'decision', 'note']; // a typo (--kind todo) was logged as an agent record, with no word
       if (!kinds.includes(str(kind))) { console.error(`${str(kind) ? `No kind "${str(kind)}"` : '--kind needs a value'}: one of ${kinds.join(', ')}`); process.exit(1); }
       const c = mutate(d => addCommit(d, { thread: thread && thread !== true ? ensureThread(d, thread) : INBOX, kind: str(kind) || 'agent', title, body: str(body), links, agent: str(agent), extra: { ...(assignee ? { assignee } : {}), ...(on ? { on } : {}) } }));
-      console.log(`Logged ${c.id}`);
+      // Written as asked; a to-do already open on the line under this title is named, so the two are not taken for two things.
+      const d1 = readData(), twin = c.kind === 'task' && Object.values(d1.commits).find(x => x.id !== c.id && isTodo(x) && !x.done && threadIdOf(d1, x) === threadIdOf(d1, c) && nameKey(x.title) === nameKey(c.title));
+      console.log(`Logged ${c.id}${twin ? ` (the line already has this to-do open: ${twin.id})` : ''}`);
       break;
     }
     case 'capture': {
@@ -350,7 +352,7 @@ async function main() {
       if (!rows.length) { console.log('No goals or to-dos yet.'); break; }
       for (const r of rows) {
         console.log(`${r.name}${r.group ? `  [${r.group}]` : ''}  (${r.done}/${r.total})${r.goal ? `\n  goal: ${r.goal}` : ''}`);
-        for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}`);
+        for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.sameAs ? `  (same title as ${t.sameAs})` : ''}${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}`);
       }
       break;
     }

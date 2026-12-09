@@ -619,3 +619,17 @@ test('a line put on a repository by hand, with no session yet, is handed over to
   const todo = addCommit(d, { thread: th.id, kind: 'task', title: 'Fix the lexer' });
   assert.match(handTo(d, { ref: todo.id, to: 'codex' }, env).command, new RegExp(`^cd '${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}' && `));
 });
+
+test('a commit\'s message is read from the commit itself, not from another -m or heredoc on the same command line', () => {
+  assert.equal(commitMessage('python -m pytest -q && git commit -q -m fix'), 'fix');
+  assert.equal(commitMessage('python -m pytest -q && git commit -q -am "Fix it"'), '');
+  assert.equal(commitMessage('python3 -m venv .venv && git commit -q -F msg.txt'), '');
+  assert.equal(commitMessage('git commit -m Fix\\ login'), '');
+  assert.equal(commitMessage('git commit -F - && python -m pytest'), '');
+  assert.equal(commitMessage("cat > notes.md <<'EOF'\nNotes\nEOF\ngit commit -m \"Add notes\""), 'Add notes');
+  // A quiet commit after a python -m in the same command still comes onto the canvas from HEAD.
+  const s = sandbox();
+  s.fire('UserPromptSubmit', { prompt: 'Run the tests and commit the fix please', prompt_id: 'p1' });
+  s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'pym', tool_input: { command: 'python -m pytest -q && git commit -q -am "init"' }, tool_response: { stdout: '3 passed', stderr: '' } });
+  assert.equal(s.commits().filter(c => c.gitCommit).length, 1);
+});

@@ -53,7 +53,10 @@ export function gitEvents(cmd, stdout = '', stderr = '', gitOperation = null) {
 
 // The commit subject from `-m "…"`, or from the heredoc in the usual `-m "$(cat <<'EOF' … EOF)"` form.
 export function commitMessage(cmd) {
-  const m = cmd.match(/<<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n[ \t]*\1/) || cmd.match(/\s-m\s+(["'])([\s\S]*?)\1/) || cmd.match(/\s-m\s+()([^\s"'`$;&|()]+)/); // -m fix: one word, unquoted (not a variable)
+  // Only what follows the commit: `python -m pytest && git commit …` gave "pytest", and a heredoc written to a file before it its text.
+  const hit = GIT_COMMIT.exec(cmd); if (hit) cmd = cmd.slice(hit.index + hit[0].length);
+  const m = cmd.match(/<<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n[ \t]*\1/) || cmd.match(/\s-m\s+(["'])([\s\S]*?)\1/)
+    || cmd.match(/^[^;&|]*?\s-m\s+()([^\s"'`$;&|()\\]+)(?=[\s;&|)]|$)/); // -m fix: one plain word in the commit's own command (not a variable, not Fix\ login)
   return m ? m[2].split('\n').map(s => s.trim()).find(Boolean) || '' : '';
 }
 

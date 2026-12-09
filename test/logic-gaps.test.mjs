@@ -589,3 +589,23 @@ test('a program whose name only ends in "git" is not git', () => {
   assert.equal(GIT_COMMIT.test('mygit commit -m x'), false);
   assert.equal(GIT_COMMIT.test('cd app && git commit -m x'), true);
 });
+
+test('a commit made with git called by its full path is read, and so is a one-word message without quotes', () => {
+  assert.equal(GIT_COMMIT.test('/usr/bin/git commit -m "x"'), true);
+  assert.deepEqual(gitEvents('/usr/bin/git commit -m "x"', '[main abc1234] x').commits.map(c => c.sha), ['abc1234']);
+  assert.equal(commitMessage('git commit -q -m fix'), 'fix');
+  assert.equal(commitMessage('git commit -m $MSG'), '');
+  assert.equal(commitMessage('git commit -m "two words"'), 'two words');
+});
+
+test('a dispatch that starts a new session leaves the assignee its first to-do already had', async () => {
+  const { startAutopilot, dispatch } = await import('../src/ops.mjs');
+  const { env } = dispatchEnv();
+  for (const [who, run] of [['codex', (d, t) => startAutopilot(d, { thread: t, awayLive: () => ({ sessions: [] }) }, env)], ['bob', (d, t, a) => dispatch(d, { refs: [a], awayLive: () => ({ sessions: [] }) }, env)]]) {
+    const d = emptyData(), t = createThread(d, { name: 'App' }).id;
+    const a = addCommit(d, { thread: t, kind: 'task', title: 'Port the script', extra: { assignee: who } }).id;
+    const [row] = run(d, t, a);
+    assert.equal(row.action, 'start', who);
+    assert.equal(d.commits[a].assignee, who);
+  }
+});

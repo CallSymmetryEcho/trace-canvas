@@ -272,13 +272,13 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}), ...(assigned.length ? { assigned } : {}) };
       if (!s) {
         // A new session; on another machine over ssh, from its home folder (the line's folder is this machine's).
-        const cmd = handTo(d, { ref: todos[0].id, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;
+        const cmd = handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;
         rows.push({ ...row, action: 'start', ...(away ? { machine: away, ...awayRun(away, cmd, todos[0].id) } : hereRun(cmd, todos[0].id)) });
         continue;
       }
       const session = { id: sid, title: s.title || (run && (run.title || run.prompt)) || '', status: run ? run.status : 'off', ...(away ? { machine: away } : {}), ...(run && run.desktopId ? { desktopId: run.desktopId } : {}), ...(run && run.name ? { name: run.name } : {}) };
       const action = sid === self ? 'self' : away ? (run ? 'busy' : 'resume') : run && key === 'claude' ? 'message' : run ? 'busy' : 'resume'; // a running session is never resumed in a second window: idle in tmux it is typed into (pane), else a note waits for its turn to end
-      const freshCmd = () => handTo(d, { ref: todos[0].id, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;
+      const freshCmd = () => handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;
       const fresh = () => (away ? remote(away, freshCmd()) : freshCmd());
       // On another machine the session's folder may be gone (its transcript sits under it): then a new session.
       const name = oneLine(th.name), wake = !s.cwd ? AGENTS[key].wake(sid, prompt, name) : away

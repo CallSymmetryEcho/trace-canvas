@@ -20,7 +20,7 @@ import { draftLessons, rememberLesson } from './lessons.mjs';
 import { otherMachines, remoteLive } from './remote.mjs';
 import { repoHead, staleAgainst } from './version.mjs';
 import { commitDiff, commitInfo, explainCommit, pullFile, readLinkedImage, readLinkedMd } from './git-view.mjs';
-import { autopilotSig, runSync, syncSoon, syncStatus } from './sync.mjs';
+import { autopilotSig, syncSoon, syncStatus } from './sync.mjs';
 import { doctor } from './doctor.mjs';
 import { createCard, refreshCard, resumeCommand, returnRun, startRun, workbenches } from './research.mjs';
 import { desktopSessions } from './desktop.mjs';
@@ -343,7 +343,14 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         return;
       }
       if (req.method === 'GET' && p === '/api/doctor') return send(res, 200, { checks: remote ? [] : doctor() });
-      if (req.method === 'POST' && p === '/api/sync') { const r = runSync(); broadcast('change'); return send(res, 200, r); }
+      // In a process of its own: its git calls wait (up to a minute when the remote does not answer), and run here they
+      // stopped the whole server meanwhile, every page and hook broadcast with it.
+      if (req.method === 'POST' && p === '/api/sync') {
+        const r = await new Promise(done => execFile(process.execPath, [CLI, 'sync', '--json'], { timeout: 300000, maxBuffer: 1 << 20 }, (e, out) => {
+          try { done(JSON.parse(String(out).trim().split('\n').pop())); } catch { done({ error: String(e && e.message || out || 'sync gave no answer').split('\n')[0] }); }
+        }));
+        broadcast('change'); return send(res, 200, r);
+      }
       if (req.method === 'POST' && p === '/api/bind') {
         const body = JSON.parse(await readBody(req));
         const t = mutate(d => bindLiveSession(d, { sessionId: String(body.session || ''), thread: body.thread ? String(body.thread) : null }));

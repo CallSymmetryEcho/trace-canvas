@@ -320,3 +320,27 @@ test('a pull that fails with the remote reached (a detached HEAD) is said as it 
   assert.equal(r.offline, false);
   assert.match(r.error, /^could not pull: /);
 });
+
+test('Sync now on the page runs apart: the server answers other requests while the remote does not', async () => {
+  const { a, root } = twoMachines();
+  const slow = path.join(root, 'slow-ssh'); fs.writeFileSync(slow, '#!/bin/sh\nsleep 3\nexit 255\n', { mode: 0o755 });
+  git(a.map, 'remote', 'set-url', 'origin', 'nowhere:agent-map.git');
+  const keep = { ...process.env };
+  Object.assign(process.env, a.env, { GIT_SSH_COMMAND: slow });
+  const { startServer } = await import('../src/server.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  try {
+    const t0 = Date.now();
+    const sync = fetch(url + 'api/sync', { method: 'POST', headers: { 'X-Trace-Canvas': '1' } }).then(r => r.json());
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal((await fetch(url + 'api/data')).status, 200);
+    assert.ok(Date.now() - t0 < 2500, 'answered while the sync waited');
+    const r = await sync;
+    assert.equal(r.offline, true);
+  } finally {
+    server.closeAllConnections && server.closeAllConnections(); server.close();
+    fs.unwatchFile(path.join(a.env.TRACE_CANVAS_HOME, 'data.json'));
+    for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
+    Object.assign(process.env, keep);
+  }
+});

@@ -797,6 +797,7 @@ async function main() {
         const { readData } = await import('../src/store.mjs');
         for (const m of otherMachines(readData())) spawn('ssh', [...ARGS, m, `exec "$SHELL" -lc 'trace-canvas sync --quiet'`], { detached: true, stdio: 'ignore' }).unref();
       }
+      if (flag('json', false)) { console.log(JSON.stringify(r)); break; } // the page server's Sync now (src/server.mjs)
       if (flag('quiet', false)) break;
       if (r.error) { console.error(`Sync failed: ${r.error}`); process.exit(1); }
       if (r.busy) { console.log('Another sync is running.'); break; }

@@ -171,3 +171,21 @@ test('trace_log refuses a to-do for a machine named like an ssh option', async (
     assert.equal(Object.values(readData().commits).some(c => c.on), false);
   } finally { if (keep === undefined) delete process.env.TRACE_CANVAS_HOME; else process.env.TRACE_CANVAS_HOME = keep; }
 });
+
+test('trace_log refuses a kind it does not know (a typo for task), and an empty kind keeps the default', async () => {
+  const { PassThrough } = await import('node:stream');
+  const keep = process.env.TRACE_CANVAS_HOME;
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-kind-'));
+  try {
+    const { runMcp } = await import('../src/mcp.mjs');
+    const input = new PassThrough(), output = new PassThrough(); let out = '';
+    output.on('data', c => { out += c; });
+    runMcp(input, output);
+    const ask = async (id, args) => { input.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'trace_log', arguments: args } }) + '\n'); for (let i = 0; i < 100 && !out.includes(`"id":${id}`); i++) await new Promise(r => setTimeout(r, 20)); };
+    await ask(1, { thread: 'Line', kind: 'todo', title: 'Ship it' });
+    assert.match(out, /No kind \\"todo\\": one of idea, task, agent, decision, note/);
+    await ask(2, { thread: 'Line', kind: '', title: 'Shipped' });
+    const { readData } = await import('../src/store.mjs');
+    assert.deepEqual(Object.values(readData().commits).map(c => [c.title, c.kind]), [['Shipped', 'agent']]);
+  } finally { if (keep === undefined) delete process.env.TRACE_CANVAS_HOME; else process.env.TRACE_CANVAS_HOME = keep; }
+});

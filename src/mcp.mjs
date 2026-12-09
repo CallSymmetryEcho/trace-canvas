@@ -275,6 +275,7 @@ async function callTool(name, a = {}) {
     }
     case 'trace_log': {
       if (!String(a.title || '').trim()) throw new Error('title is required');
+      if (a.kind && !KIND.enum.includes(a.kind)) throw new Error(`No kind "${String(a.kind).slice(0, 40)}": one of ${KIND.enum.join(', ')}`); // a typo (todo) was logged as an agent record
       // Agents are reminded of new to-dos on every message, so the same open to-do twice stays one.
       const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
       let dup = false, from = null;

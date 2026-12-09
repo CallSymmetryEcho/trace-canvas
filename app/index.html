@@ -1921,11 +1921,12 @@ function matches(c) {
 }
 function hasExamples() { return COLS.some(col => [...S[col].values()].some(d => d.example)); }
 function threadByName(name) {
-  const n = String(name).trim().toLowerCase();
+  // As the server's findThreadByName: full- and half-width forms (论文：x, 论文:x) and runs of spaces are one name.
+  const key = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(), n = key(name);
   if (!n) return null;
   if (n === 'inbox' || n === '收件箱') return INBOX;
   if (S.threads.has(name)) return name;
-  for (const th of S.threads.values()) if ((th.name || '').trim().toLowerCase() === n) return th.id;
+  for (const th of S.threads.values()) if (key(th.name) === n) return th.id;
   return null;
 }
 

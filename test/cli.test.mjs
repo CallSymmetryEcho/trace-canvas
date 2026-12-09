@@ -161,4 +161,7 @@ test('tokens --over N exits 3 once the line has used more than N, for a script t
   assert.equal(over.status, 3, over.stdout + over.stderr);
   assert.match(over.stderr, /Over the budget/);
   assert.equal(run('lots').status, 1);
+  // A budget left without its number, or without a line, is refused, not read as under it.
+  assert.equal(spawnSync(process.execPath, [cli, 'tokens', '--thread', line, '--over'], { encoding: 'utf8', env, timeout: 10000 }).status, 1);
+  assert.equal(spawnSync(process.execPath, [cli, 'tokens', '--over', '0'], { encoding: 'utf8', env, timeout: 10000 }).status, 1);
 });

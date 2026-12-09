@@ -371,8 +371,17 @@ test('ticking a to-do by an id this machine has not seen yet syncs once and find
   const tick = task => retryAfterSync(() => mutate(d => setTaskDone(d, { task, by: 'Claude Code' }), b.env), b.env);
   assert.equal(tick(id).title, 'Grade week 3');
   assert.equal(b.data().commits[id].done, true);
-  assert.throws(() => tick('cmzz0000000000'), /not synced here yet.*still not here/);
+  assert.throws(() => tick('cmzz0000000000'), /No to-do with id cmzz0000000000 on this machine, even after syncing just now/);
   assert.throws(() => tick('Grade week 9'), /^Error: No open task matches/); // a title: no sync, as before
+
+  assert.throws(() => tick('chapter-3-draft'), /^Error: No open task matches/); // a title that looks a little like an id
+});
+
+test('a machine that never synced does not sync to find a to-do by id: that first sync would publish its whole canvas', () => {
+  const { a, bare } = twoMachines();
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'ta' }).id, kind: 'task', title: 'x' }); }, a.env);
+  assert.throws(() => retryAfterSync(() => mutate(d => setTaskDone(d, { task: 'cmzz00000000a1' }), a.env), a.env), /^Error: No to-do with id cmzz00000000a1 on this machine$/);
+  assert.equal(execFileSync('git', ['-C', bare, 'ls-tree', '-r', '--name-only', 'HEAD'], { encoding: 'utf8' }).includes('mac.jsonl'), false);
 });
 
 test('a sync that brings in nothing says when each other machine last pushed', () => {

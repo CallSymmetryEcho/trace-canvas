@@ -191,9 +191,12 @@ const statusFile = env => path.join(home(env), '.sync-status.json');
 export function retryAfterSync(fn, env = process.env) {
   try { return fn(); } catch (e) {
     if (!e.notHere) throw e;
+    // Only where syncing was taken up (as syncSoon): a first sync would publish this whole canvas to the map's remote.
+    const cfg = readConfig(env);
+    if (!cfg.map || !fs.existsSync(path.join(cfg.map, 'canvas', `${cfg.machine}.jsonl`))) throw e;
     const r = runSync(env);
     if (r.error || r.busy) { e.message += r.busy ? ' (a sync is running; try again in a minute)' : ` (could not sync: ${r.error})`; throw e; }
-    try { return fn(); } catch (e2) { if (e2.notHere) e2.message += ' (synced just now and still not here: the machine that has it may not have pushed yet; trace-canvas sync there first)'; throw e2; }
+    try { return fn(); } catch (e2) { if (e2.notHere) e2.message += ', even after syncing just now: if it was added on another machine, that machine may not have pushed it yet (trace-canvas sync there first)'; throw e2; }
   }
 }
 export function syncStatus(env = process.env) { try { return JSON.parse(fs.readFileSync(statusFile(env), 'utf8')); } catch { return null; } }

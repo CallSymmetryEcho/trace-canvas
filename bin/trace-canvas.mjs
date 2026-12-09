@@ -536,6 +536,8 @@ async function main() {
       // trace-canvas tokens --thread T [--since TIME]: what each session on a line used since the Autopilot round began
       // (or TIME), its own and its subagents' (workers') apart, so a summary can say what the round cost.
       const line = str(flag('thread', ''));
+      // --over is a budget for one line: without --thread it would be read past, and a script would take that as under it.
+      if (!line && argv.includes('--over')) { console.error('--over needs --thread: the budget is for one line'); process.exit(1); }
       if (line) {
         const { findTranscript, sessionTokens } = await import('../src/transcript.mjs');
         const { threadSessions } = await import('../src/ops.mjs');
@@ -544,8 +546,8 @@ async function main() {
         if (!th) { console.error(`No line "${line}"`); process.exit(1); }
         const sinceArg = str(flag('since', '')), since = sinceArg ? (/^\d+$/.test(sinceArg) ? Number(sinceArg) : Date.parse(sinceArg)) : (th.autopilot && th.autopilot.on) || 0;
         // A time it cannot read was taken as no time, and the total silently ran from the start of the line.
-        const overArg = str(flag('over', '')), over = overArg ? Number(overArg) : null;
-        if (overArg && !(over >= 0)) { console.error(`--over "${overArg}" is not a number of tokens (300000000 or 3e8)`); process.exit(1); }
+        const overRaw = flag('over', null), overArg = overRaw === true ? '' : str(overRaw ?? ''), over = overRaw == null ? null : Number(overArg);
+        if (overRaw != null && !(overArg && over >= 0)) { console.error(`--over "${overArg}" is not a number of tokens (300000000 or 3e8)`); process.exit(1); }
         if (sinceArg && isNaN(since)) { console.error(`--since "${sinceArg}" is not a time: give a date (2026-12-08), a date and time, or milliseconds`); process.exit(1); }
         const k = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`, tot = r => r.fresh + r.cached + r.output, all = { fresh: 0, cached: 0, output: 0 };
         const add = r => { all.fresh += r.fresh; all.cached += r.cached; all.output += r.output; };

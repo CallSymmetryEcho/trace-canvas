@@ -64,6 +64,8 @@ export function commitMessage(cmd) {
   const hit = GIT_COMMIT.exec(cmd); if (!hit) return ''; cmd = cmd.slice(hit.index + hit[0].length);
   const m = cmd.match(/<<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n[ \t]*\1/) || cmd.match(/\s(?:-[a-zA-Z]*m\s*|--message(?:=|\s+))(["'])([\s\S]*?)\1/)
     || cmd.match(/^[^;&|]*?\s(?:-[a-zA-Z]*m\s+|--message(?:=|\s+))()([^\s"'`$;&|()\\]+)(?=[\s;&|)]|$)/); // -m fix: one plain word in the commit's own command (not a variable, not Fix\ login)
+  // In double quotes the shell expands $x, `…` and \: what git got is not the text here, so it is not known.
+  if (m && m[1] === '"' && /[$`\\]/.test(m[2])) return '';
   return m ? m[2].split('\n').map(s => s.trim()).find(Boolean) || '' : '';
 }
 

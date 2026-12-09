@@ -679,3 +679,23 @@ test('cherry-pick and revert commits are read after --skip and with git options 
   s.fire('PostToolUse', { cwd: elsewhere, tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: `cd ${s.repo} && git cherry-pick --continue` }, tool_response: { stdout: '[main ced9019] B1\n 1 file changed', stderr: '' } });
   assert.deepEqual(s.commits().filter(c => c.gitCommit).map(c => [c.gitCommit, c.repo]), [['ced9019', fs.realpathSync(s.repo)]]);
 });
+
+test('a quiet commit whose message the shell expands, or that runs over lines, is still read from HEAD', () => {
+  for (const cmd of ['V=1.2; echo a >> a.md && git commit -q -am "release $V"', 'echo b >> a.md && git commit -qam "say \\"hi\\" now"', 'echo c >> a.md && git commit -qam "line one\nline two"', 'echo d >> a.md && git commit -qam "use `printf foo` now"']) {
+    const s = sandbox();
+    s.fire('UserPromptSubmit', { prompt: 'Commit the change for the release please', prompt_id: 'p1' });
+    const genv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const stdout = execFileSync('/bin/bash', ['-c', cmd], { cwd: s.repo, env: genv, encoding: 'utf8' });
+    s.fire('PostToolUse', { tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: cmd }, tool_response: { stdout, stderr: '' } });
+    assert.ok(s.commits().some(c => c.gitCommit === s.git('rev-parse', 'HEAD').trim()), cmd);
+  }
+  assert.equal(commitMessage('git commit -m "release $V"'), '');
+  assert.equal(commitMessage("git commit -m 'release $V'"), 'release $V');
+});
+
+test('records imported with a blank, 0 or false line go to the default line, not a line named "0" or an error', async () => {
+  const { importText, INBOX } = await import('../src/store.mjs');
+  const d = emptyData();
+  assert.equal(importText(d, JSON.stringify([{ title: 'a', thread: '   ' }, { title: 'b', thread: 0 }, { title: 'c', thread: false }])), 3);
+  assert.deepEqual(Object.values(d.commits).map(c => c.thread), [INBOX, INBOX, INBOX]);
+});

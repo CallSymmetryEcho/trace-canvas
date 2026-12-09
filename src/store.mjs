@@ -377,7 +377,8 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
     const title = String(r.title || r.summary || r.text || '').trim();
     if (!title) continue;
     addCommit(d, {
-      thread: r.thread == null || r.thread === '' ? defaultThread : typeof r.thread === 'object' ? (() => { throw new Error(`"${title.slice(0, 60)}": its thread is not a name, so nothing was imported`); })() : ensureThread(d, String(r.thread)),
+      // Blank, 0 or false: the default line, as before (a blank name now throws in ensureThread).
+      thread: r.thread == null || (typeof r.thread !== 'object' && !String(r.thread || '').trim()) ? defaultThread : typeof r.thread === 'object' ? (() => { throw new Error(`"${title.slice(0, 60)}": its thread is not a name, so nothing was imported`); })() : ensureThread(d, String(r.thread)),
       kind: ['idea', 'task', 'agent', 'decision', 'note'].includes(r.kind) ? r.kind : 'agent',
       title,
       body: typeof r.body === 'string' ? r.body : (r.body ? JSON.stringify(r.body) : ''),

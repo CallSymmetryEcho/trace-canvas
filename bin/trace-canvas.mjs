@@ -592,7 +592,10 @@ async function main() {
           try { git('merge', '--ff-only', '-q', '@{u}'); } catch (e) {
             // git's last line is only "Aborting": name the files in the way instead.
             const files = String((e && e.stderr) || '').split('\n').filter(l => l.startsWith('\t')).map(l => l.trim());
-            console.error(files.length ? `Could not update: local changes in ${files.join(', ')} are in the way (commit or stash them, then update again)` : `Could not update: ${why(e)}`);
+            // Commits made in this clone (an agent committed here): git says only that it cannot fast-forward, in its own language.
+            let own = 0; try { own = Number(git('rev-list', '--count', '@{u}..HEAD')) || 0; } catch {} // not countable: git's own words below
+            console.error(files.length ? `Could not update: local changes in ${files.join(', ')} are in the way (commit or stash them, then update again)`
+              : own ? `Could not update: this copy has ${own} commit${own === 1 ? '' : 's'} of its own that the newest version does not (see git -C ${root} log @{u}..HEAD); merge or rebase them, then update again` : `Could not update: ${why(e)}`);
             process.exit(1);
           }
           console.log(`Updated ${before} → ${git('rev-parse', '--short', 'HEAD')}:\n${news}`);

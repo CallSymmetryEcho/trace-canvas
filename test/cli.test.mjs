@@ -36,6 +36,13 @@ test('update: says whether there is a newer version, fast-forwards to it, and re
   assert.match(run(), /Updated [0-9a-f]+ → [0-9a-f]+:\n[0-9a-f]+ Skill: a new line/);
   assert.match(fs.readFileSync(path.join(skill, 'SKILL.md'), 'utf8'), /A new line\./);
   assert.match(run(), /^Up to date/);
+  // A commit made in this copy, and a newer version: it cannot fast-forward, says why in words, and changes nothing.
+  fs.writeFileSync(path.join(local, 'mine.txt'), 'x'); git(local, 'add', 'mine.txt'); git(local, 'commit', '-qm', 'mine');
+  fs.appendFileSync(path.join(remote, 'skill', 'SKILL.md'), 'More.\n'); git(remote, 'commit', '-qam', 'More');
+  const head = git(local, 'rev-parse', 'HEAD'), r = spawnSync(process.execPath, [path.join(local, 'bin', 'trace-canvas.mjs'), 'update'], { encoding: 'utf8', env: { ...env, LANG: 'C', LC_ALL: 'zh_CN.UTF-8' } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /this copy has 1 commit of its own that the newest version does not .*merge or rebase them/);
+  assert.equal(git(local, 'rev-parse', 'HEAD'), head);
 });
 
 test('log takes every --link, and none of them ends up in the title', async () => {

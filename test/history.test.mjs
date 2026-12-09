@@ -159,5 +159,8 @@ test('a branch named like an option is no branch, a subject with record separato
   const { otherMachines } = await import('../src/remote.mjs');
   const { GIT_COMMIT } = await import('../src/git-events.mjs');
   assert.deepEqual(otherMachines({ sessions: { a: { machine: '-oProxyCommand=touch /tmp/x' }, b: { machine: 'lab-pc' } }, commits: {} }, s.env), ['lab-pc']);
-  const t = Date.now(); GIT_COMMIT.test('git ' + '--a=b '.repeat(30)); assert.ok(Date.now() - t < 200, 'no exponential backtracking');
+  for (const cmd of ['git ' + '--a=b '.repeat(30), 'git ' + "-c 'a' ".repeat(30) + '|', 'git ' + '-c "a" '.repeat(30) + 'x']) {
+    const t = Date.now(); GIT_COMMIT.test(cmd); assert.ok(Date.now() - t < 200, 'no exponential backtracking: ' + cmd.slice(0, 20));
+  }
+  assert.ok(GIT_COMMIT.test(`git -c 'user.name=A B' -c "core.x=y" -c k=v commit -m x`), 'quoted and plain values still read');
 });

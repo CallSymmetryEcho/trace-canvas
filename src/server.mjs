@@ -77,7 +77,11 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   const activeCards = d => Object.values(d.commits).filter(c => c.research && (c.research.runs || []).some(r => r.status === 'submitted' || r.status === 'running')).map(c => c.id);
   // The page's own requests report a data file that cannot be read (500); these background reads only skip it, so the
   // server stays up to say so instead of exiting.
-  const peek = () => { try { return readData(); } catch { return emptyData(); } };
+  // Read-only paths parse data.json once while it is unchanged: the page asks for /api/live on every live event (many a
+  // minute with sessions running), and each parse of a large canvas costs tens of ms. A write replaces the file (new key).
+  let parsed = null;
+  const readOnly = () => { const st = fs.statSync(dataFile(), { throwIfNoEntry: false }); if (!st) return readData(); const k = [st.ino, st.mtimeMs, st.size].join(':'); if (!parsed || parsed.k !== k) parsed = { k, d: readData() }; return parsed.d; };
+  const peek = () => { try { return readOnly(); } catch { return emptyData(); } };
   setInterval(() => {
     const ids = activeCards(peek());
     if (ids.length && mutate(d => ids.map(id => refreshCard(d, id)).some(Boolean) || false)) broadcast('change');
@@ -162,7 +166,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
       }
       if (req.method === 'GET' && p === '/api/live') {
         // Where several sessions run on one line, the page asks who its agent is; the answer is lineAgent's (src/ops.mjs), not the page's own.
-        const d = readData(), l = liveSessions(d), all = [...l.sessions, ...away.flatMap(m => m.sessions)], n = {};
+        const d = readOnly(), l = liveSessions(d), all = [...l.sessions, ...away.flatMap(m => m.sessions)], n = {};
         for (const s of all) if (s.threadId) n[s.threadId] = (n[s.threadId] || 0) + 1;
         const ctx = agentContext(d, process.env, m => ({ sessions: (away.find(x => x.machine === m) || { sessions: [] }).sessions }));
         const lineAgents = Object.fromEntries(Object.keys(n).filter(t => n[t] > 1).map(t => [t, lineAgent(d, t, {}, ctx)]).filter(x => x[1]));

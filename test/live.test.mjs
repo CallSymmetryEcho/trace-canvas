@@ -278,3 +278,18 @@ test('Go to the terminal in tmux: tmux shows the pane, the attached terminal tab
   assert.equal(await focusTmux({ socket: '/tmp/s', pane: '%3', tty: '/dev/ttys003' }, opts), true);
   assert.equal(await focusTmux({ socket: '/tmp/s', pane: '%3', tty: '/dev/ttys006' }, opts), false); // the pane is another program's
 });
+
+test('the page server parses data.json once while it is unchanged, for the live list it is asked for on every live event', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-live-once-'));
+  process.env.TRACE_CANVAS_DESKTOP_DIR = path.join(process.env.TRACE_CANVAS_HOME, 'no-desktop');
+  const { startServer } = await import('../src/server.mjs');
+  const { mutate, dataFile } = await import('../src/store.mjs');
+  mutate(d => { d.threads.t1 = { id: 't1', name: 'Notes', status: 'active' }; });
+  const { server, url } = await startServer({ port: 0 });
+  try {
+    assert.equal((await fetch(url + 'api/live')).status, 200);
+    fs.chmodSync(dataFile(), 0); // unreadable but unchanged: a second parse would fail
+    assert.equal((await fetch(url + 'api/live')).status, 200);
+    fs.chmodSync(dataFile(), 0o600);
+  } finally { server.close(); }
+});

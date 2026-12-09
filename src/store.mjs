@@ -262,11 +262,12 @@ export function lastCommit(d, tid) {
 }
 
 export function findThreadByName(d, name) {
-  const n = String(name || '').trim().toLowerCase();
+  // Full- and half-width forms (论文：x and 论文:x, Ａ and A) and runs of spaces are one name: either made a second line.
+  const key = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(), n = key(name);
   if (!n) return null;
   if (n === INBOX || n === '收件箱') return INBOX;
   if (Object.hasOwn(d.threads, name)) return name;
-  for (const t of Object.values(d.threads)) if ((t.name || '').trim().toLowerCase() === n) return t.id;
+  for (const t of Object.values(d.threads)) if (key(t.name) === n) return t.id;
   return null;
 }
 

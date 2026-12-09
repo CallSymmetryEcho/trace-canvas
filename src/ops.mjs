@@ -14,7 +14,7 @@ import { tr } from './i18n.mjs';
 import { findTranscript, projectsRoot } from './transcript.mjs';
 import { terms } from './precedents.mjs';
 
-const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const norm = s => String(s || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' '); // 论文：x is 论文:x (as findThreadByName)
 
 // A line by id or name, or else by a part of its name that matches exactly one line; several
 // matches is an error that names them. For looking lines up and binding to them; creating a

@@ -286,3 +286,15 @@ test('a canvas kept elsewhere through a link is written there, and the link stay
   assert.equal(fs.readFileSync(dot, 'utf8'), '{}');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a line is found by its name in full- or half-width form and with any run of spaces, not made a second time', async () => {
+  const { findThreadLoose } = await import('../src/ops.mjs');
+  const d = emptyData(), id = ensureThread(d, '论文：天气应用');
+  assert.equal(ensureThread(d, '论文:天气应用'), id);
+  assert.equal(ensureThread(d, ' 论文：天气应用 '), id);
+  const p = ensureThread(d, 'Parser work');
+  assert.equal(ensureThread(d, 'Parser  work'), p);
+  assert.equal(ensureThread(d, 'ＰＡＲＳＥＲ work'), p);
+  assert.equal(findThreadLoose(d, '论文:天气'), id);
+  assert.equal(Object.keys(d.threads).length, 2);
+});

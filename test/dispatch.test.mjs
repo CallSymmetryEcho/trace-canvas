@@ -554,3 +554,23 @@ test('dispatch --model/--effort: started and resumed agents run on them, a runni
   assert.throws(() => dispatch(build().d, { refs: ['Fresh'], model: "opus'; rm -rf ~" }, env), /is not a model name/);
   void fresh; void stopped; void busy; void agy;
 });
+
+test('regression: no new options and no folder kept for the line, a stopped session is resumed in its own folder exactly as before; a home folder is no line\'s folder', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-regress-'));
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
+  const d = emptyData(), now = Date.now();
+  const t = createThread(d, { name: 'Plain' }).id, c = createThread(d, { name: 'Codexy' }).id;
+  d.sessions.s1 = { id: 's1', thread: t, agent: 'Claude Code', cwd: tmp, last: now - 7e6 };
+  d.sessions.c1 = { id: 'c1', thread: c, agent: 'Codex', cwd: tmp, last: now - 7e6 };
+  addCommit(d, { thread: t, kind: 'task', title: 'Go on', ts: now - 6e5 });
+  addCommit(d, { thread: c, kind: 'task', title: 'Go on too', ts: now - 6e5 });
+  const by = Object.fromEntries(dispatch(d, {}, env).map(r => [r.thread.name, r]));
+  // The command as 0.5.0 wrote it, character for character.
+  assert.equal(by.Plain.command, `cd '${tmp}' && claude --resume s1 --remote-control='Plain' '${by.Plain.prompt}'`);
+  assert.equal(by.Codexy.command, `cd '${tmp}' && codex resume c1 '${by.Codexy.prompt}'`);
+  assert.equal(d.threads[t].dirs, undefined); // nothing is written to the line without --cwd
+  // A line whose note is a home folder (a line named after a machine), and a line forked from it: no folder.
+  const mach = createThread(d, { name: 'bsuperstation', note: os.homedir() }).id, kid = createThread(d, { name: 'Travel', parent: mach }).id;
+  addCommit(d, { thread: kid, kind: 'task', title: 'Fill the form', ts: now });
+  assert.equal(dispatch(d, { refs: ['Travel'] }, env)[0].action, 'nofolder');
+});

@@ -124,11 +124,10 @@ const HOMEISH = /^\/(?:(?:Users|home)\/[^/]+|root)?\/?$/;
 export function lineFolder(d, th, { on = '', cwd = '' } = {}, env = process.env) {
   if (cwd) return cwd;
   const me = readConfig(env).machine, m = on || me, here = m === me;
+  // A home folder is never one, wherever it is written down (a line named after a machine has that home as its note).
+  const ok = dir => !!dir && !HOMEISH.test(dir) && (!here || (fs.existsSync(dir) && !samePlace(dir, os.homedir())));
   for (let t = th, n = 0; t && n < 8; t = d.threads[t.parent], n++) {
-    const set = t.dirs && t.dirs[m];
-    if (set && (!here || fs.existsSync(set))) return set;
-    if (here && lineDir(t)) return lineDir(t);
-    if (here && t.repoDir && fs.existsSync(t.repoDir)) return t.repoDir;
+    for (const dir of [t.dirs && t.dirs[m], here && lineDir(t), here && t.repoDir]) if (ok(dir)) return dir;
   }
   return '';
 }
@@ -308,7 +307,7 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const f = runFlags(key, { model, effort }); // throws before this row assigns anything
       // A new session needs the line's folder on its machine: without one the row says so and nothing is assigned.
       const where = away || machine || me, onMachine = where !== me ? where : '';
-      if (!s && !lineFolder(d, th, { on: onMachine, cwd: once }, env)) { rows.push({ thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), action: 'nofolder', why: noFolder(th, where), ...(machine ? { on: machine } : {}) }); continue; }
+      if (!s && !lineFolder(d, th, { on: onMachine, cwd: once }, env)) { rows.push({ thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), action: 'nofolder', why: noFolder(th, where), ...(machine ? { on: machine } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(instead ? { instead } : {}) }); continue; }
       // Those this dispatch assigns: deliverRow takes the assignee back off them when the agent does not start.
       const assigned = todos.filter(c => !c.assignee).map(c => c.id);
       for (const c of todos) c.assignee ||= key; // an assignee someone set stays

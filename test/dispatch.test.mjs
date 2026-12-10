@@ -15,7 +15,6 @@ test('dispatch hands each line\'s new to-dos to the agent working on it, and say
   const running = (id, agent, agentKey, status) => fs.writeFileSync(path.join(live, `${id}.json`), JSON.stringify({ id, agent, agentKey, status, startedAt: now - 9e5, lastSeen: now, cwd: tmp }));
   const d = emptyData();
   const [thesis, promo, app, scripts, mine, videos, tools] = ['Thesis', 'Promo', 'App', 'Scripts', 'Mine', 'Videos', 'Tools'].map(name => createThread(d, { name }).id);
-  for (const t of [thesis, promo, app, scripts, mine, videos, tools]) d.threads[t].note = tmp; // a new session starts in the line's folder
   const session = (id, thread, agent, ago) => { d.sessions[id] = { id, thread, agent, cwd: tmp, last: now - ago }; };
   // A to-do the person logged (on the page or the phone), or one an agent logged (from a session, if known).
   const todo = (thread, title, agent = '', fromSession) => addCommit(d, { thread, kind: 'task', title, agent, ts: now - 6e5, extra: fromSession ? { fromSession } : {} });
@@ -91,7 +90,6 @@ test('dispatch hands each line\'s new to-dos to the agent working on it, and say
 
   // A line worked on from another machine: resumed there over ssh, in its login shell; running there, it is busy.
   const far = createThread(d, { name: 'Far' }).id;
-  d.threads[far].dirs = { bsuper: '/home/u/proj' }; // its folder there, for a new session when the resumed one's is gone
   d.sessions.r1 = { id: 'r1', thread: far, agent: 'Claude Code', cwd: '/home/u/proj', last: now, machine: 'bsuper' };
   todo(far, 'Rerun the benchmark');
   const off = dispatch(d, { refs: ['Far'], awayLive: () => ({ sessions: [] }) }, env)[0];
@@ -101,7 +99,7 @@ test('dispatch hands each line\'s new to-dos to the agent working on it, and say
   // It runs there in tmux, named by the session; the attach and the by-hand command are plain ssh -t.
   assert.deepEqual([off.tmux.machine, off.tmux.name, off.tmux.attach], ['bsuper', 'tc-r1', `ssh -t bsuper 'exec "$SHELL" -lc '\\''PATH="$HOME/.local/bin:$HOME/.gemini/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; tmux attach -t tc-r1'\\'''`]);
   // Its folder may be gone there: then a new session on the line instead of a resume that cannot find it.
-  assert.match(off.tmux.cmd, /^command -v claude .*; if cd .*\/home\/u\/proj.* 2>\/dev\/null; then claude --resume r1 .*; else echo .*is gone: a new session instead.*; command -v claude .*; cd '\/home\/u\/proj' && TRACE_CANVAS_THREAD=\S+ claude .*; fi$/);
+  assert.match(off.tmux.cmd, /^command -v claude .*; if cd .*\/home\/u\/proj.* 2>\/dev\/null; then claude --resume r1 .*; else echo .*is gone: a new session instead.*; command -v claude .*; cd .*\/home\/u\/proj.* 2>\/dev\/null; TRACE_CANVAS_THREAD=\S+ claude .*; fi$/);
   todo(far, 'Plot the results');
   assert.equal(dispatch(d, { refs: ['Far'], awayLive: () => ({ sessions: [{ id: 'r1', status: 'idle' }] }) }, env)[0].action, 'busy');
 
@@ -143,14 +141,10 @@ test('dispatch hands each line\'s new to-dos to the agent working on it, and say
   assert.deepEqual(rowsTwo.map(r => [r.on || '', r.session.id, r.todos.map(c => c.title)]).sort(), [['', 'm1', ['Fourth, anywhere']], ['bsuper', 'b1', ['Third, on bsuper']]]);
   assert.match(rowsTwo.find(r => r.on).command, /^ssh -t bsuper .*if cd .*\/home\/u\/two.* 2>\/dev\/null; then claude --resume b1 /);
   todo(two, 'Fifth');
-  // No folder for the line on lab: not started there in a home folder, nor in one another session used; nothing assigned.
-  const none = dispatch(d, { refs: ['Two'], on: 'lab', awayLive: idle }, env)[0];
-  assert.deepEqual([none.action, none.command, d.commits[none.todos[0].id].assignee], ['nofolder', undefined, undefined]);
-  assert.match(none.why, /No folder for "Two" on lab: give its project folder once with --cwd/);
-  // Given once with --cwd, it starts there and the line keeps it for lab; this machine's folder means nothing there.
-  const lab = dispatch(d, { refs: ['Two'], on: 'lab', cwd: '/srv/two', awayLive: idle }, env)[0];
-  assert.deepEqual([lab.action, lab.machine, lab.on, d.threads[two].dirs], ['start', 'lab', 'lab', { lab: '/srv/two' }]);
-  assert.match(lab.command, /^ssh -t lab 'exec "\$SHELL" -lc .*command -v claude .*cd .*\/srv\/two.* && TRACE_CANVAS_THREAD=/);
+  const lab = dispatch(d, { refs: ['Two'], on: 'lab', awayLive: idle }, env)[0];
+  assert.deepEqual([lab.action, lab.machine, lab.on], ['start', 'lab', 'lab']);
+  assert.match(lab.command, /^ssh -t lab 'exec "\$SHELL" -lc .*TRACE_CANVAS_THREAD=/);
+  assert.doesNotMatch(lab.command, /cd /); // this machine's folder means nothing there
   assert.equal(lab.tmux.name, `tc-${lab.todos[0].id}`); // a new one, by its first to-do
 });
 
@@ -182,7 +176,7 @@ test('Autopilot hands every open to-do on a line to its agent with the decision 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-autopilot-'));
   const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
   const d = emptyData(), now = Date.now();
-  const app = createThread(d, { name: 'App', note: tmp }).id, rules = createThread(d, { name: 'Rules', note: tmp }).id;
+  const app = createThread(d, { name: 'App' }).id, rules = createThread(d, { name: 'Rules' }).id;
   d.sessions.s1 = { id: 's1', thread: app, agent: 'Claude Code', cwd: tmp, last: now - 7e6 };
   addCommit(d, { thread: app, kind: 'agent', title: 'Worked here', agent: 'Claude Code', ts: now - 7e6, extra: { session: 's1' } });
   const a = addCommit(d, { thread: app, kind: 'task', title: 'Fix the login bug', ts: now - 6e5 });
@@ -374,32 +368,66 @@ test('a running session is woken, not pasted into: typed into its tmux pane when
   assert.equal(handedStop({ session_id: 'x1' }, env), '');
 });
 
-test('a new session starts in the line\'s folder on its machine, else the one of the line it was forked from; never where a session happened to work', () => {
+test('a new session on a line with no folder of its own starts where the line it was forked from worked, not in the home folder', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-forkdir-'));
   const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: 'here' };
   const d = emptyData(), now = Date.now();
   const parent = createThread(d, { name: 'Promo' }).id, child = createThread(d, { name: 'Video 40', parent }).id;
-  // Sessions that worked in ~/Documents or a home folder (on here and on lab) are no guide to where the line's work is.
   d.sessions.p1 = { id: 'p1', thread: parent, agent: 'Claude Code', cwd: tmp, last: now - 5e3, machine: 'here' };
-  d.sessions.f1 = { id: 'f1', thread: parent, agent: 'Claude Code', cwd: '/Users/u', last: now, machine: 'lab' };
+  d.sessions.p0 = { id: 'p0', thread: parent, agent: 'Claude Code', cwd: path.join(tmp, 'gone'), last: now, machine: 'here' }; // its folder is gone
+  d.sessions.f1 = { id: 'f1', thread: parent, agent: 'Claude Code', cwd: '/Users/u/promo', last: now, machine: 'lab' };
   addCommit(d, { thread: child, kind: 'task', title: 'Cut it', ts: now - 6e5 });
-  const [none] = dispatch(d, { refs: ['Video 40'] }, env);
-  assert.deepEqual([none.action, none.command], ['nofolder', undefined]);
-  // The forked-from line's folder, here and on lab.
-  d.threads[parent].note = tmp;
-  d.threads[parent].dirs = { lab: '/Users/u/promo' };
   const [row] = dispatch(d, { refs: ['Video 40'] }, env);
   assert.equal(row.action, 'start');
   assert.ok(row.command.startsWith(`cd '${tmp}' && TRACE_CANVAS_THREAD=${child} claude `));
+  // On another machine: that machine's folder, and still started when it is gone there.
   addCommit(d, { thread: child, kind: 'task', title: 'Post it', ts: now - 5e5 });
   const [far] = dispatch(d, { refs: ['Post it'], on: 'lab', awayLive: () => ({ sessions: [] }) }, env);
-  assert.match(far.tmux.cmd, new RegExp(`^command -v claude .*; cd '/Users/u/promo' && TRACE_CANVAS_THREAD=${child} claude `));
-  // A folder of the line's own on lab comes first; a home folder or a relative path is refused.
-  d.threads[child].dirs = { lab: '/Users/u/video40' };
-  addCommit(d, { thread: child, kind: 'task', title: 'Tag it', ts: now - 4e5 });
-  assert.match(dispatch(d, { refs: ['Tag it'], on: 'lab', awayLive: () => ({ sessions: [] }) }, env)[0].command, /cd .*\/Users\/u\/video40.* && /);
-  assert.throws(() => dispatch(d, { refs: ['Tag it'], on: 'lab', cwd: '/Users/u' }, env), /not a home folder/);
-  assert.throws(() => dispatch(d, { refs: ['Tag it'], cwd: 'promo' }, env), /a whole path/);
+  assert.match(far.tmux.cmd, new RegExp(`^command -v claude [^;]*; exit 127; }; cd '/Users/u/promo' 2>/dev/null; TRACE_CANVAS_THREAD=${child} claude `));
+});
+
+// Bin, 12/10: a new session always starts; in the line's folder where its agents worked, passing over the home folder.
+test('a new session always starts: where the line worked outside home, else as 0.5.0 with a note said once; the agent is told the folder', async () => {
+  const { handTo, folderAdvice } = await import('../src/ops.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-home-'));
+  const proj = path.join(tmp, 'proj'), older = path.join(tmp, 'older'); fs.mkdirSync(proj); fs.mkdirSync(older);
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: 'here' };
+  const d = emptyData(), now = Date.now(), home = os.homedir();
+  const a = createThread(d, { name: 'Thesis' }).id, b = createThread(d, { name: 'Travel' }).id;
+  // The latest session started in the home folder; an older one in the project, one before that elsewhere: the project.
+  d.sessions.h = { id: 'h', thread: a, agent: 'Claude Code', cwd: home, last: now, machine: 'here' };
+  d.sessions.p = { id: 'p', thread: a, agent: 'Claude Code', cwd: proj, last: now - 5e3, machine: 'here' };
+  d.sessions.o = { id: 'o', thread: a, agent: 'Claude Code', cwd: older, last: now - 9e3, machine: 'here' };
+  // (dispatch resumes h, a stopped session, in its own folder as before: this is any new session, all of them start in handTo.)
+  const row = handTo(d, { ref: a, to: 'claude' }, env);
+  assert.ok(row.command.startsWith(`cd '${proj}' && TRACE_CANVAS_THREAD=${a} `), row.command);
+  assert.equal(row.hint, undefined);
+  // The agent that lands on it elsewhere (in the home folder) is told where, the line's other folders too; in it, nothing.
+  assert.match(folderAdvice(d, d.threads[a], home, env), new RegExp(`not in the line's project folder ${proj} \\(where its sessions here last worked\\); its sessions here also worked in ${older}\\. Work in ${proj}: cd there`));
+  assert.equal(folderAdvice(d, d.threads[a], path.join(proj, 'sub'), env), '');
+  assert.equal(folderAdvice(d, d.threads[a], older, env), '');
+  // Its folder gone: the next one.
+  fs.rmSync(proj, { recursive: true });
+  assert.ok(handTo(d, { ref: a, to: 'claude' }, env).command.startsWith(`cd '${older}' && `));
+  // A line whose sessions worked only in the home folder: started there, as 0.5.0 did, never refused; said on the line once.
+  d.sessions.v = { id: 'v', thread: b, agent: 'Claude Code', cwd: home, last: now, machine: 'here' };
+  const h1 = handTo(d, { ref: b, to: 'claude' }, env), h2 = handTo(d, { ref: b, to: 'codex' }, env);
+  assert.ok(h1.command.startsWith(`cd '${home}' && TRACE_CANVAS_THREAD=${b} `));
+  assert.match(h1.hint, /^"Travel" has no project folder on here yet .*: started as before/);
+  assert.equal(Object.values(d.commits).filter(c => c.thread === b && c.noFolderHint).length, 1);
+  assert.ok(h2.command.startsWith(`cd '${home}' && `));
+  assert.match(folderAdvice(d, d.threads[b], home, env), /^"Travel" has no project folder on this machine yet .*Ask the person/);
+  assert.equal(folderAdvice(d, d.threads[b], older, env), ''); // started in a project folder: that one is the line's next
+  // --cwd for this once comes first; a home folder is not taken for it.
+  addCommit(d, { thread: b, kind: 'task', title: 'Form', ts: now - 6e5 });
+  assert.ok(handTo(d, { ref: b, to: 'claude', cwd: older }, env).command.startsWith(`cd '${older}' && `));
+  assert.throws(() => dispatch(d, { refs: ['Form'], cwd: home }, env), /not a home folder/);
+  // On another machine: its folders there newest first, each tried in turn, then the home folder with a word.
+  d.sessions.m1 = { id: 'm1', thread: a, agent: 'Claude Code', cwd: '/Users/u/new', last: now, machine: 'lab' };
+  d.sessions.m2 = { id: 'm2', thread: a, agent: 'Claude Code', cwd: '/Users/u', last: now + 1, machine: 'lab' };
+  d.sessions.m3 = { id: 'm3', thread: a, agent: 'Claude Code', cwd: '/Users/u/old', last: now - 1, machine: 'lab' };
+  const far = handTo(d, { ref: a, to: 'claude', here: false, on: 'lab' }, env);
+  assert.match(far.command, new RegExp(`exit 127; }; cd '/Users/u/new' 2>/dev/null \\|\\| cd '/Users/u/old' 2>/dev/null \\|\\| echo 'No folder of "Thesis" is left on lab: started in the home folder'; TRACE_CANVAS_THREAD=${a} claude `));
 });
 
 // One row per real incident: who a line's agent is, asked of the one function every caller uses.
@@ -448,7 +476,7 @@ test('a dispatch whose agent did not start leaves the to-do unassigned, so the n
   const { mutate, readData, createThread, addCommit } = await import('../src/store.mjs');
   const { dispatch } = await import('../src/ops.mjs');
   const { deliverRow } = await import('../src/agents.mjs');
-  const ids = mutate(d => { const t = createThread(d, { name: 'Trip', note: process.env.TRACE_CANVAS_HOME }); return [addCommit(d, { thread: t.id, kind: 'task', title: 'Book' }).id, addCommit(d, { thread: t.id, kind: 'task', title: 'Pack', extra: { assignee: 'codex' } }).id]; });
+  const ids = mutate(d => { const t = createThread(d, { name: 'Trip' }); return [addCommit(d, { thread: t.id, kind: 'task', title: 'Book' }).id, addCommit(d, { thread: t.id, kind: 'task', title: 'Pack', extra: { assignee: 'codex' } }).id]; });
   const rows = mutate(d => dispatch(d, { refs: [ids[0]] }));
   assert.equal(readData().commits[ids[0]].assignee, 'claude');
   const r = await deliverRow(rows[0], { open: async () => 'no display', detach: () => false });
@@ -462,7 +490,7 @@ test('a stopped session here whose folder is gone is not resumed (cd would fail)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-gonecwd-'));
   const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
   const d = emptyData(), now = Date.now();
-  const [kept, moved] = ['Kept', 'Moved'].map(name => createThread(d, { name, note: tmp }).id);
+  const [kept, moved] = ['Kept', 'Moved'].map(name => createThread(d, { name }).id);
   d.sessions.a = { id: 'a', thread: kept, agent: 'Claude Code', cwd: tmp, last: now - 7e6 };
   d.sessions.b = { id: 'b', thread: moved, agent: 'Claude Code', cwd: path.join(tmp, 'deleted'), last: now - 7e6 };
   for (const t of [kept, moved]) addCommit(d, { thread: t, kind: 'task', title: 'Go on', ts: now - 6e5 });
@@ -473,7 +501,7 @@ test('a stopped session here whose folder is gone is not resumed (cd would fail)
 test('handing over a merged line hands over the line it was merged into', async () => {
   const { handTo, mergeThreads } = await import('../src/ops.mjs');
   const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-handmerged-')) };
-  const d = emptyData(), [a, b] = ['Line A', 'Line B'].map(name => createThread(d, { name, note: env.TRACE_CANVAS_HOME }).id);
+  const d = emptyData(), [a, b] = ['Line A', 'Line B'].map(name => createThread(d, { name }).id);
   addCommit(d, { thread: b, kind: 'task', title: 'y' });
   mergeThreads(d, { sources: [b], target: a }, env);
   const r = handTo(d, { ref: 'Line B', to: 'claude' }, env);
@@ -523,7 +551,7 @@ test('dispatch --model/--effort: started and resumed agents run on them, a runni
   fs.mkdirSync(live, { recursive: true });
   const build = () => {
     const d = emptyData();
-    const [fresh, stopped, busy, codex, agy] = ['Fresh', 'Stopped', 'Busy', 'Codexline', 'Agyline'].map(name => createThread(d, { name, note: tmp }).id);
+    const [fresh, stopped, busy, codex, agy] = ['Fresh', 'Stopped', 'Busy', 'Codexline', 'Agyline'].map(name => createThread(d, { name }).id);
     const session = (id, thread, agent) => { d.sessions[id] = { id, thread, agent, cwd: tmp, last: now - 7e6 }; };
     const todo = (thread, title) => addCommit(d, { thread, kind: 'task', title, ts: now - 6e5 });
     todo(fresh, 'Start me');
@@ -553,24 +581,4 @@ test('dispatch --model/--effort: started and resumed agents run on them, a runni
   assert.equal(listTasks(g.d, { thread: g.codex })[0].tasks.filter(t => t.assignee).length, 0);
   assert.throws(() => dispatch(build().d, { refs: ['Fresh'], model: "opus'; rm -rf ~" }, env), /is not a model name/);
   void fresh; void stopped; void busy; void agy;
-});
-
-test('regression: no new options and no folder kept for the line, a stopped session is resumed in its own folder exactly as before; a home folder is no line\'s folder', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-regress-'));
-  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
-  const d = emptyData(), now = Date.now();
-  const t = createThread(d, { name: 'Plain' }).id, c = createThread(d, { name: 'Codexy' }).id;
-  d.sessions.s1 = { id: 's1', thread: t, agent: 'Claude Code', cwd: tmp, last: now - 7e6 };
-  d.sessions.c1 = { id: 'c1', thread: c, agent: 'Codex', cwd: tmp, last: now - 7e6 };
-  addCommit(d, { thread: t, kind: 'task', title: 'Go on', ts: now - 6e5 });
-  addCommit(d, { thread: c, kind: 'task', title: 'Go on too', ts: now - 6e5 });
-  const by = Object.fromEntries(dispatch(d, {}, env).map(r => [r.thread.name, r]));
-  // The command as 0.5.0 wrote it, character for character.
-  assert.equal(by.Plain.command, `cd '${tmp}' && claude --resume s1 --remote-control='Plain' '${by.Plain.prompt}'`);
-  assert.equal(by.Codexy.command, `cd '${tmp}' && codex resume c1 '${by.Codexy.prompt}'`);
-  assert.equal(d.threads[t].dirs, undefined); // nothing is written to the line without --cwd
-  // A line whose note is a home folder (a line named after a machine), and a line forked from it: no folder.
-  const mach = createThread(d, { name: 'bsuperstation', note: os.homedir() }).id, kid = createThread(d, { name: 'Travel', parent: mach }).id;
-  addCommit(d, { thread: kid, kind: 'task', title: 'Fill the form', ts: now });
-  assert.equal(dispatch(d, { refs: ['Travel'] }, env)[0].action, 'nofolder');
 });

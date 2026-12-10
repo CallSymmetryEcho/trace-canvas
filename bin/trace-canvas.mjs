@@ -104,10 +104,7 @@ Goals and to-dos
                                                    (resume or start in a new terminal window; --print only prints)
                                                    --model, --effort: the agents started or resumed run on them (a running
                                                    session keeps its own: a new one takes its to-dos); an agent with no such flag is an error
-                                                   --cwd: where new sessions start, this once; kept for the line on that machine when it has none
-  trace-canvas folder <line> [folder] [--on machine] [--clear]
-                                                   The line's project folder on a machine (this one, or --on), where its new sessions start;
-                                                   with no folder it shows them. A line with none on a machine is not started there.
+                                                   --cwd: where new sessions start, this once (a session started there is the line's folder after)
 
 Live sessions
   trace-canvas live [--json]                                Running sessions: status, activity, thread
@@ -170,6 +167,7 @@ async function runRows(rows, { run, json }) {
   for (const r of rows) {
     const who = AGENTS[r.agent].name, s = r.session, name = s && `"${s.title.slice(0, 50) || s.id.slice(0, 8)}"`;
     console.log(`\n${r.thread.name}: ${r.todos.length} to-do${r.todos.length === 1 ? '' : 's'} for ${who}${r.on ? ` on ${r.on}` : ''}${r.model || r.effort ? ` (${[r.model, r.effort && `effort ${r.effort}`].filter(Boolean).join(', ')})` : ''}`);
+    if (r.hint) console.log(`  Note: ${r.hint}`);
     if (r.instead) console.log(`  Session ${r.instead.slice(0, 8)} is running on a model of its own: a new session takes these instead.`);
     for (const c of r.todos) console.log(`  □ ${String(c.title).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')}  [${c.id}]`); // a title is data: its escape sequences are not for this terminal
     if (r.action === 'self') console.log(`  → Your own line: they are yours.${r.prompt ? ` Work them by this:\n    ${r.prompt}` : ''}`); // Autopilot's rules reach the caller too
@@ -177,7 +175,6 @@ async function runRows(rows, { run, json }) {
     else if (r.noted && s.status === 'working') console.log(`  → Session ${name} is working: a note is left, and it takes them up when its turn ends. Nothing to paste.${r.command ? `\n    Not to wait, start a new session for them:\n    ${r.command}` : ''}`);
     else if (r.action === 'message') console.log(`  → Running session ${name} (${s.status}${s.name ? `, messaged as ${s.name}` : ''}${s.desktopId ? `, ${s.desktopId}` : ''}): send it this message:\n    ${r.prompt}`);
     else if (r.action === 'busy') console.log(`  → ${who} session ${name} is ${s.status === 'working' ? 'busy' : `running (${s.status}) in its own window`}. Choose:\n    A) paste this into it when it stops:\n       ${r.prompt}\n    B) or start a new session for them:\n       ${r.command}`);
-    else if (r.action === 'nofolder') { console.log(`  → Not started, nothing assigned: ${r.why}`); process.exitCode = 1; }
     else if (r.failed) console.log(`  → Not started${r.tmux && r.tmux.machine ? ` on ${r.tmux.machine}` : ''}: ${r.failed}\n    Run it yourself:\n    ${r.command}`);
     else if (r.detached) console.log(`  → ${r.already ? `Already running${r.tmux.machine ? ` on ${r.tmux.machine}` : ''} in tmux session ${r.tmux.name}` : `${r.action === 'start' ? `A new ${who} session` : `Session ${name} resumed`}${r.tmux.machine ? ` on ${r.tmux.machine}` : ''}, in tmux session ${r.tmux.name}: it keeps running if the window closes or the network drops`}.${r.noWatch ? ` No window opened to watch it (${r.noWatch}).` : ''}\n    Watch it:  ${r.tmux.attach}\n    By hand, without tmux:  ${r.command}`);
     else console.log(`  → ${r.action === 'start' ? `A new ${who} session` : `Session ${name} resumed`}${run ? ' in a new terminal window' : '; run'}:\n    ${r.command}${r.noTmux && r.tmux.machine ? `\n    ${r.tmux.machine} has no tmux: install it there, and agents sent to it keep running when the window closes.` : ''}`);
@@ -364,16 +361,6 @@ async function main() {
         console.log(`${r.name}${r.group ? `  [${r.group}]` : ''}  (${r.done}/${r.total})${r.goal ? `\n  goal: ${r.goal}` : ''}`);
         for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.sameAs ? `  (same title as ${t.sameAs})` : ''}${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}`);
       }
-      break;
-    }
-    case 'folder': {
-      const { setLineFolder, resolveThreadRef } = await import('../src/ops.mjs');
-      const on = str(flag('on', '')) || readConfig().machine, clear = !!flag('clear', false), [ref, dir] = argv;
-      if (!ref) { console.error('Usage: trace-canvas folder <line> [folder] [--on machine] [--clear]'); process.exit(1); }
-      const d0 = readData(), th = dir || clear ? mutate(d => setLineFolder(d, ref, clear ? '' : dir, on)) : d0.threads[resolveThreadRef(d0, ref)];
-      if (!th) { console.error(`No line "${ref}"`); process.exit(1); }
-      const dirs = Object.entries(th.dirs || {});
-      console.log(`${th.name}: ${dirs.length ? dirs.map(([m, f]) => `${m} ${f}`).join('; ') : 'no folder set on any machine'}${th.note && th.note.startsWith('/') ? ` (its own folder here: ${th.note})` : ''}`);
       break;
     }
     case 'hand': {

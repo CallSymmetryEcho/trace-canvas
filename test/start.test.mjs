@@ -19,7 +19,7 @@ test('▶ Start opens the agent a to-do is handed to, and keeps it handed to tha
   fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'xterm'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\n`, { mode: 0o755 });
   Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, DISPLAY: ':0', TERMINAL: 'xterm', TRACE_CANVAS_PLATFORM: 'linux' }); // the Linux branch, on any machine
   const ts = Date.now();
-  fs.writeFileSync(path.join(home, 'data.json'), JSON.stringify({ version: 1, threads: { t1: { id: 't1', name: 'Line', note: home, ts } },
+  fs.writeFileSync(path.join(home, 'data.json'), JSON.stringify({ version: 1, threads: { t1: { id: 't1', name: 'Line', ts } },
     commits: { c1: { id: 'c1', thread: 't1', kind: 'task', title: 'do it', assignee: 'codex', ts } }, edges: {}, sessions: {} }));
   const { startServer } = await import('../src/server.mjs');
   const { server } = await startServer({ port: 0 });

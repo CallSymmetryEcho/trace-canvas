@@ -24,6 +24,7 @@ import { QA_MIN, appendQa } from './qa.mjs';
 const threadIdOfLocal = (d, c) => (c && c.thread && d.threads[c.thread] ? c.thread : 'inbox');
 import { dropLive, readLive, terminalOf, updateLive, listLive as listLiveLocal } from './live.mjs';
 import { agentOf } from './agents.mjs';
+import { folderAdvice } from './ops.mjs'; // a cycle (ops imports this file): used only inside functions
 
 export { headline, redirectTargets };
 
@@ -502,6 +503,8 @@ export function sessionStartContext(input, env = process.env) {
     out.push(`Trace Canvas: this session works on the line "${th.name}" (thread ${tid}).`);
     const goal = goalOf(th);
     if (goal) out.push(`Goal: ${goal}`);
+    const away = folderAdvice(d, th, cwd, env);
+    if (away) out.push(away);
     // Level 1: a line still young is handed the lessons of finished projects that fit it (Theatrum, src/lessons.mjs).
     if (Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === tid).length < 30 && env.TRACE_CANVAS_LESSONS !== '0') {
       const ls = lessonsFor([th.name, th.group, goal].filter(Boolean).join(' '));

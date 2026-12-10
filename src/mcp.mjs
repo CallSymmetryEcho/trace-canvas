@@ -314,7 +314,7 @@ async function callTool(name, a = {}) {
           try { dispatch(readData(), ask); } catch {} // other machines read over ssh outside the data lock (src/ops.mjs)
           const rows = mutate(d => dispatch(d, ask));
           for (const r of rows) Object.assign(r, await deliverRow(r));
-          sent = rows.map(r => ({ action: r.woken ? 'woken' : r.noted && r.session.status === 'working' ? 'noted' : r.action, ...(r.on ? { on: r.on } : {}), ...(r.session ? { session: r.session.id } : {}), ...(r.failed ? { failed: r.failed, command: r.command } : r.action === 'nofolder' ? { failed: r.why } : {}),
+          sent = rows.map(r => ({ action: r.woken ? 'woken' : r.noted && r.session.status === 'working' ? 'noted' : r.action, ...(r.on ? { on: r.on } : {}), ...(r.session ? { session: r.session.id } : {}), ...(r.failed ? { failed: r.failed, command: r.command } : {}), ...(r.hint ? { hint: r.hint } : {}),
             ...(r.tmux ? { attach: r.tmux.attach } : {}), ...(r.action === 'message' || r.action === 'busy' ? { prompt: r.prompt } : {}), ...(r.action === 'busy' ? { command: r.command } : {}) }));
         } catch (e) { sent = [{ action: 'error', failed: e.message }]; }
       }
@@ -346,10 +346,8 @@ async function callTool(name, a = {}) {
       if (a.start) {
         // Through the canvas's own launcher, so the agent opens where the person chose and is bound by TRACE_CANVAS_THREAD.
         const { handTo } = await import('./ops.mjs'), { openTerminal, q } = await import('./agents.mjs');
-        // dir (else the caller's project): the new line's folder here, kept on it when it has none (lineFolder).
-        const { setLineFolder, lineFolder } = await import('./ops.mjs'), dir = path.resolve(a.dir || projectDir());
-        const h = mutate(d => { const th = d.threads[r.thread.id]; if (!lineFolder(d, th)) setLineFolder(d, th.id, dir, readConfig().machine); return handTo(d, { ref: th.id, to: a.start, prompt: a.prompt || null, cwd: a.dir ? dir : '' }); });
-        const command = h.command;
+        const h = handTo(readData(), { ref: r.thread.id, to: a.start, prompt: a.prompt || null });
+        const command = a.dir || !h.command.startsWith('cd ') ? `cd ${q(path.resolve(a.dir || projectDir()))} && ${h.command.replace(/^cd '(?:[^']|'\\'')*' && /, '')}` : h.command;
         const failed = await openTerminal(command);
         started = { agent: a.start, command, ...(failed ? { failed } : {}) };
       }
@@ -398,7 +396,8 @@ async function callTool(name, a = {}) {
       if (!sessionId) throw new Error('No session to bind; pass session_id');
       if (!a.unbind && !String(a.thread || '').trim()) throw new Error('Pass thread, or unbind: true');
       const t = mutate(d => bindLiveSession(d, { sessionId, thread: a.unbind ? null : a.thread, agent: agentKey() }));
-      return { text: t ? `Session ${sessionId} is on "${t.name}" now.` : `Session ${sessionId} follows its repository/branch line again.`, data: { sessionId, thread: t ? { id: t.id, name: t.name } : null } };
+      const away = t ? (await import('./ops.mjs')).folderAdvice(readData(), t, projectDir()) : '';
+      return { text: t ? `Session ${sessionId} is on "${t.name}" now.${away ? `\n${away}` : ''}` : `Session ${sessionId} follows its repository/branch line again.`, data: { sessionId, thread: t ? { id: t.id, name: t.name } : null, ...(away ? { folder: away } : {}) } };
     }
     case 'trace_precedents': {
       const d = readData(), tid = a.thread ? (threadById(d, a.thread) || {}).id || findThreadByName(d, a.thread) || '-' : undefined;

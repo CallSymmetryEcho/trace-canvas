@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseTranscript, encodeProjectDir, findTranscript } from '../src/transcript.mjs';
 import { captureSession, mergeThreads, unmergeThread, mergeDataset, listThreads } from '../src/ops.mjs';
@@ -132,9 +132,8 @@ test('the MCP server speaks JSON-RPC over stdio and captures the current session
   fs.copyFileSync(FIX_A, path.join(projects, encodeProjectDir(project), 'sess-a.jsonl'));
   assert.equal(findTranscript({ projectDir: project }, { CLAUDE_PROJECTS_DIR: projects }), path.join(projects, encodeProjectDir(project), 'sess-a.jsonl'));
 
-  const childEnv = { ...process.env, CLAUDE_CODE_SESSION_ID: 'sess-a', TRACE_CANVAS_HOME: path.join(root, 'home'), CLAUDE_PROJECTS_DIR: projects, CLAUDE_PROJECT_DIR: project, TRACE_CANVAS_PORT: '4999', TRACE_CANVAS_LANG: 'en' };
   const child = spawn(process.execPath, [path.join(here, '..', 'bin', 'trace-canvas.mjs'), 'mcp'], {
-    env: childEnv,
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'sess-a', TRACE_CANVAS_HOME: path.join(root, 'home'), CLAUDE_PROJECTS_DIR: projects, CLAUDE_PROJECT_DIR: project, TRACE_CANVAS_PORT: '4999', TRACE_CANVAS_LANG: 'en' },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const call = rpc(child);
@@ -177,18 +176,11 @@ test('the MCP server speaks JSON-RPC over stdio and captures the current session
     assert.match(again.result.content[0].text, /^Already an open to-do on "Advisor meeting"/);
     // on: dispatched at once, not only stored; a machine that cannot be reached says so, and the to-do stays.
     const away = await call('tools/call', { name: 'trace_log', arguments: { title: 'Read the slides on the laptop', thread: 'Advisor meeting', kind: 'task', on: 'tc-test.invalid' } });
-    // The line has no folder on that machine: not started in a home folder there; it says how to give one.
     const [row] = away.result.structuredContent.dispatched;
-    assert.deepEqual([row.action, row.on], ['nofolder', 'tc-test.invalid']);
-    assert.match(away.result.content[0].text, /^Logged to "Advisor meeting"\. Not started on tc-test\.invalid: No folder for "Advisor meeting" on tc-test\.invalid: give its project folder once with --cwd/);
-    // With one there, it is started there, and a machine that cannot be reached says so; the to-do stays.
-    await call('tools/call', { name: 'trace_log', arguments: { title: 'Print the handout on the laptop', thread: 'Advisor meeting', kind: 'note' } });
-    execFileSync(process.execPath, [path.join(here, '..', 'bin', 'trace-canvas.mjs'), 'folder', 'Advisor meeting', '/srv/advisor', '--on', 'tc-test.invalid'], { env: childEnv });
-    const away2 = await call('tools/call', { name: 'trace_log', arguments: { title: 'Read the slides on the laptop, again', thread: 'Advisor meeting', kind: 'task', on: 'tc-test.invalid' } });
-    const [row2] = away2.result.structuredContent.dispatched;
-    assert.equal(row2.action, 'start');
-    assert.ok(row2.failed, 'an unreachable machine is reported');
-    assert.match(away2.result.content[0].text, /^Logged to "Advisor meeting"\. Not started on tc-test\.invalid: /);
+    assert.equal(row.action, 'start');
+    assert.equal(row.on, 'tc-test.invalid');
+    assert.ok(row.failed, 'an unreachable machine is reported');
+    assert.match(away.result.content[0].text, /^Logged to "Advisor meeting"\. Not started on tc-test\.invalid: /);
     // Without a thread, the session's own line; all: true for every line.
     const mine = await call('tools/call', { name: 'trace_tasks', arguments: {} });
     assert.deepEqual(mine.result.structuredContent.threads.map(r => r.name), ['Methods chapter draft']);
@@ -196,7 +188,10 @@ test('the MCP server speaks JSON-RPC over stdio and captures the current session
     const every = await call('tools/call', { name: 'trace_tasks', arguments: { all: true } });
     assert.deepEqual(every.result.structuredContent.threads.map(r => r.name), ['Methods chapter draft', 'Advisor meeting']);
     // A to-do keeps the session that logged it (and stays a to-do), so its conversation can be found again.
-    const { from } = (await call('tools/call', { name: 'trace_read_thread', arguments: { thread: 'Advisor meeting' } })).result.structuredContent.records.at(-1);
+    const recs = (await call('tools/call', { name: 'trace_read_thread', arguments: { thread: 'Advisor meeting' } })).result.structuredContent.records;
+    const { from } = recs.filter(r => r.kind === 'task').at(-1);
+    // Started on a machine where the line has no folder: said once on the line, and it started all the same.
+    assert.equal(recs.filter(r => /has no project folder on tc-test\.invalid yet .*: started as before/.test(r.title)).length, 1);
     assert.equal(from.session, 'sess-a');
     assert.match(from.resume, /claude --resume sess-a$/);
     const merged = await call('tools/call', { name: 'trace_merge', arguments: { sources: ['Advisor meeting'], target: 'Methods chapter draft', mode: 'merge' } });

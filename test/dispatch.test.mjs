@@ -499,3 +499,42 @@ test('a machine that is no host name: this machine keeps its own name, a to-do\'
     if (keep === undefined) delete process.env.TRACE_CANVAS_MACHINE; else process.env.TRACE_CANVAS_MACHINE = keep;
   }
 });
+
+test('dispatch --model/--effort: started and resumed agents run on them, a running one hands over to a new session, and an agent without the flag is an error', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-dispatch-model-'));
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
+  const now = Date.now(), live = path.join(tmp, 'home', 'live');
+  fs.mkdirSync(live, { recursive: true });
+  const build = () => {
+    const d = emptyData();
+    const [fresh, stopped, busy, codex, agy] = ['Fresh', 'Stopped', 'Busy', 'Codexline', 'Agyline'].map(name => createThread(d, { name }).id);
+    const session = (id, thread, agent) => { d.sessions[id] = { id, thread, agent, cwd: tmp, last: now - 7e6 }; };
+    const todo = (thread, title) => addCommit(d, { thread, kind: 'task', title, ts: now - 6e5 });
+    todo(fresh, 'Start me');
+    session('s1', stopped, 'Claude Code'); todo(stopped, 'Resume me');
+    session('s2', busy, 'Claude Code'); todo(busy, 'Not into the running one');
+    fs.writeFileSync(path.join(live, 's2.json'), JSON.stringify({ id: 's2', agent: 'Claude Code', agentKey: 'claude', status: 'idle', startedAt: now - 9e5, lastSeen: now, cwd: tmp }));
+    session('c1', codex, 'Codex'); todo(codex, 'Codex one');
+    session('a1', agy, 'Antigravity'); todo(agy, 'Agy one');
+    return { d, fresh, stopped, busy, codex, agy };
+  };
+  const { d, fresh, stopped, busy, codex, agy } = build();
+  const by = Object.fromEntries(dispatch(d, { model: 'opus', effort: 'high' }, env).map(r => [r.thread.name, r]));
+  assert.match(by.Fresh.command, /TRACE_CANVAS_THREAD=\w+ claude --model 'opus' --effort 'high' --remote-control='Fresh' '/);
+  assert.equal(by.Stopped.command, `cd '${tmp}' && claude --resume s1 --model 'opus' --effort 'high' --remote-control='Stopped' '${by.Stopped.prompt}'`);
+  assert.equal(by.Codexline.command, `cd '${tmp}' && codex resume -m 'opus' -c 'model_reasoning_effort=high' c1 '${by.Codexline.prompt}'`);
+  assert.equal(by.Agyline.command, `cd '${tmp}' && agy --conversation a1 --model 'opus' --effort 'high' -i '${by.Agyline.prompt}'`);
+  // The running session keeps its own model: not messaged, a new session on the one asked for, and the row says why.
+  assert.deepEqual([by.Busy.action, by.Busy.instead, by.Busy.model, by.Busy.effort], ['start', 's2', 'opus', 'high']);
+  assert.match(by.Busy.command, /claude --model 'opus' --effort 'high' /);
+  // Without the flags, as before: the running one is messaged and nothing gets a model.
+  const plain = Object.fromEntries(dispatch(build().d, {}, env).map(r => [r.thread.name, r]));
+  assert.equal(plain.Busy.action, 'message');
+  assert.equal(plain.Stopped.command, `cd '${tmp}' && claude --resume s1 --remote-control='Stopped' '${plain.Stopped.prompt}'`);
+  // Gemini CLI has no effort flag: an error, and nothing is assigned. A value that is no model name never reaches a shell.
+  const g = build(); g.d.sessions.c1.agent = 'Gemini CLI';
+  assert.throws(() => dispatch(g.d, { refs: ['Codexline'], effort: 'high' }, env), /Gemini CLI cannot be started with an effort of its own/);
+  assert.equal(listTasks(g.d, { thread: g.codex })[0].tasks.filter(t => t.assignee).length, 0);
+  assert.throws(() => dispatch(build().d, { refs: ['Fresh'], model: "opus'; rm -rf ~" }, env), /is not a model name/);
+  void fresh; void stopped; void busy; void agy;
+});

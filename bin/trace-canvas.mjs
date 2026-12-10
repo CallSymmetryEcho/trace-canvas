@@ -99,9 +99,11 @@ Goals and to-dos
                                                    Assign it and print the command that starts the agent on it
   trace-canvas autopilot <line> [--stop] [--print]   Autopilot (beta): until you stop it, the line's agent works every open
                                                    to-do by the decision profile and asks only what it must
-  trace-canvas dispatch [line|to-do...] [--on machine] [--all] [--print] [--json]
+  trace-canvas dispatch [line|to-do...] [--on machine] [--model m] [--effort e] [--all] [--print] [--json]
                                                    Hand each line's new to-dos (or the to-dos named) to the agent working on it and wake it
                                                    (resume or start in a new terminal window; --print only prints)
+                                                   --model, --effort: the agents started or resumed run on them (a running
+                                                   session keeps its own: a new one takes its to-dos); an agent with no such flag is an error
 
 Live sessions
   trace-canvas live [--json]                                Running sessions: status, activity, thread
@@ -163,7 +165,8 @@ async function runRows(rows, { run, json }) {
   if (!rows.length) { console.log('Nothing new to dispatch: every open to-do has an agent, or was logged by the agent working on its line (--all takes those too).'); return; }
   for (const r of rows) {
     const who = AGENTS[r.agent].name, s = r.session, name = s && `"${s.title.slice(0, 50) || s.id.slice(0, 8)}"`;
-    console.log(`\n${r.thread.name}: ${r.todos.length} to-do${r.todos.length === 1 ? '' : 's'} for ${who}${r.on ? ` on ${r.on}` : ''}`);
+    console.log(`\n${r.thread.name}: ${r.todos.length} to-do${r.todos.length === 1 ? '' : 's'} for ${who}${r.on ? ` on ${r.on}` : ''}${r.model || r.effort ? ` (${[r.model, r.effort && `effort ${r.effort}`].filter(Boolean).join(', ')})` : ''}`);
+    if (r.instead) console.log(`  Session ${r.instead.slice(0, 8)} is running on a model of its own: a new session takes these instead.`);
     for (const c of r.todos) console.log(`  □ ${String(c.title).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')}  [${c.id}]`); // a title is data: its escape sequences are not for this terminal
     if (r.action === 'self') console.log(`  → Your own line: they are yours.${r.prompt ? ` Work them by this:\n    ${r.prompt}` : ''}`); // Autopilot's rules reach the caller too
     else if (r.woken) console.log(`  → Running session ${name}${s.machine ? ` on ${s.machine}` : ''} was idle in tmux: the to-dos were typed into it, and it has started on them.`);
@@ -373,11 +376,11 @@ async function main() {
       // new session, each in a new terminal window (macOS, or a Linux desktop); a running Claude Code session is messaged by the agent
       // that called this (the skill), since only an agent can reach it.
       const { dispatch, awayCache } = await import('../src/ops.mjs');
-      const on = str(flag('on', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
+      const on = str(flag('on', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
       // --print only shows what would happen: nothing is assigned or saved.
       let rows = [];
       // Other machines are read over ssh in a dry run on a copy, never under the data lock (awayCache in src/ops.mjs).
-      const ask = { refs: argv.filter(Boolean), all, on, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
+      const ask = { refs: argv.filter(Boolean), all, on, model, effort, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
       try { dispatch(readData(), ask); } catch {} // a dry run that only reads other machines; the real one below reports any error
       mutate(d => { rows = dispatch(d, ask); return print ? false : rows; });
       await runRows(rows, { run, json });

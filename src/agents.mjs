@@ -33,17 +33,36 @@ export const tmuxName = id => `tc-${String(id).replace(/[^\w-]/g, '').slice(0, 4
 // went on to call .resume or .name on it (the session list threw for every page).
 export const AGENTS = Object.assign(Object.create(null), {
   // remote: Remote Control on, named after the line, so the session shows in the Claude app (▶ Start).
-  // wake: resume the session with a first message (Dispatch).
-  claude: { name: 'Claude Code', resume: id => `claude --resume ${sid(id)}`, wake: (id, p, name = '') => `claude --resume ${sid(id)} ${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: p => `claude ${q(p)}`, remote: (name, p) => `claude --remote-control=${q(name)} ${q(p)}` },
-  codex: { name: 'Codex', resume: id => `codex resume ${sid(id)}`, wake: (id, p) => `codex resume ${sid(id)} ${q(p)}`, launch: p => `codex ${q(p)}` },
-  // ponytail: Gemini's resume flag is unverified until a current gemini-cli is installed.
-  gemini: { name: 'Gemini CLI', resume: id => `gemini --resume ${sid(id)}`, wake: (id, p) => `gemini --resume ${sid(id)} -i ${q(p)}`, launch: p => `gemini -i ${q(p)}` },
+  // wake: resume the session with a first message (Dispatch). f: the model and effort flags (runFlags), '' for the agent's own.
+  claude: { name: 'Claude Code', resume: id => `claude --resume ${sid(id)}`, wake: (id, p, name = '', f = '') => `claude --resume ${sid(id)} ${f}${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: (p, f = '') => `claude ${f}${q(p)}`, remote: (name, p, f = '') => `claude ${f}--remote-control=${q(name)} ${q(p)}`,
+    flags: { model: m => `--model ${q(m)}`, effort: e => `--effort ${q(e)}` } },
+  codex: { name: 'Codex', resume: id => `codex resume ${sid(id)}`, wake: (id, p, name = '', f = '') => `codex resume ${f}${sid(id)} ${q(p)}`, launch: (p, f = '') => `codex ${f}${q(p)}`,
+    flags: { model: m => `-m ${q(m)}`, effort: e => `-c ${q(`model_reasoning_effort=${e}`)}` } },
+  // ponytail: Gemini's resume flag is unverified until a current gemini-cli is installed. It has no effort setting.
+  gemini: { name: 'Gemini CLI', resume: id => `gemini --resume ${sid(id)}`, wake: (id, p, name = '', f = '') => `gemini --resume ${sid(id)} ${f}-i ${q(p)}`, launch: (p, f = '') => `gemini ${f}-i ${q(p)}`,
+    flags: { model: m => `-m ${q(m)}` } },
   // Antigravity CLI (agy, 1.5): its conversation id is the session id.
   // Grok Build (grok, 1.0): it runs Claude Code's own hooks and MCP config (its Claude compatibility, on by default), so it
   // needs no setup of its own; a hook knows it by GROK_SESSION_ID, the tools by their parent process (grokCalls).
-  grok: { name: 'Grok Build', resume: id => `grok -r ${sid(id)}`, wake: (id, p) => `grok -r ${sid(id)} ${q(p)}`, launch: p => `grok ${q(p)}` },
-  agy: { name: 'Antigravity', resume: id => `agy --conversation ${sid(id)}`, wake: (id, p) => `agy --conversation ${sid(id)} -i ${q(p)}`, launch: p => `agy -i ${q(p)}` },
+  grok: { name: 'Grok Build', resume: id => `grok -r ${sid(id)}`, wake: (id, p, name = '', f = '') => `grok -r ${sid(id)} ${f}${q(p)}`, launch: (p, f = '') => `grok ${f}${q(p)}`,
+    flags: { model: m => `-m ${q(m)}`, effort: e => `--reasoning-effort ${q(e)}` } },
+  agy: { name: 'Antigravity', resume: id => `agy --conversation ${sid(id)}`, wake: (id, p, name = '', f = '') => `agy --conversation ${sid(id)} ${f}-i ${q(p)}`, launch: (p, f = '') => `agy ${f}-i ${q(p)}`,
+    flags: { model: m => `--model ${q(m)}`, effort: e => `--effort ${q(e)}` } },
 });
+/**
+ * The flags that start or resume an agent on a model and effort ('' for neither, each followed by a space). One the
+ * agent's program has no flag for throws, so a dispatch asked for it never runs on the agent's default unnoticed.
+ */
+export function runFlags(key, { model = '', effort = '' } = {}) {
+  const ag = agentOf(key), out = [];
+  for (const [what, v] of [['model', model], ['effort', effort]]) {
+    if (!v) continue;
+    if (!/^[\w.:/\[\]-]{1,80}$/.test(v)) throw new Error(`"${String(v).slice(0, 40)}" is not a ${what} name`);
+    if (!ag.flags[what]) throw new Error(`${ag.name} cannot be started with ${what === 'effort' ? 'an' : 'a'} ${what} of its own: leave out --${what} for it`);
+    out.push(`${ag.flags[what](v)} `);
+  }
+  return out.join('');
+}
 export const agentOf = key => AGENTS[key] || AGENTS.claude;
 // AppleScript that runs cmd in a new Terminal window and brings it forward (macOS, "Open in Terminal").
 const asText = cmd => `"${String(cmd).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;

@@ -77,3 +77,23 @@ test('detach makes a forked line a line of its own, optionally taking the reques
   for (const c of Object.values(d.commits)) for (const p of c.parents || []) assert.equal(d.commits[p].thread === thread.id, c.thread === thread.id, c.title);
   assert.throws(() => detachThread(d, { thread: 'Tweezers' }), /line of its own already/);
 });
+
+test('trace_bind takes a session off the line made for its folder: a line holding only its own records goes, any other stays', () => {
+  const d = emptyData(), env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-bind-')) };
+  const target = createThread(d, { name: 'Thesis' }).id;
+  // Started by hand in ~/dawn, not by dispatch: its first prompt made the folder's line, then it bound itself.
+  const folder = createThread(d, { name: 'dawn', key: 'dawn', note: '/home/me/dawn' }).id;
+  d.sessions.s1 = { id: 's1', thread: folder };
+  const first = addCommit(d, { thread: folder, kind: 'task', title: 'Review the draft', extra: { session: 's1' } });
+  bindLiveSession(d, { sessionId: 's1', thread: target }, env);
+  assert.equal(d.threads[folder], undefined);
+  assert.equal(d.commits[first.id].thread, target);
+  // A line another session is on, or with a record that is not the session's, stays as it is.
+  const shared = createThread(d, { name: 'Shared', key: 'shared' }).id, own = createThread(d, { name: 'Own', key: 'own' }).id;
+  d.sessions.s2 = { id: 's2', thread: shared }; d.sessions.s3 = { id: 's3', thread: shared };
+  d.sessions.s4 = { id: 's4', thread: own };
+  addCommit(d, { thread: own, kind: 'idea', title: 'From the person' });
+  bindLiveSession(d, { sessionId: 's2', thread: target }, env);
+  bindLiveSession(d, { sessionId: 's4', thread: target }, env);
+  assert.ok(d.threads[shared] && d.threads[own]);
+});

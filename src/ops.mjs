@@ -7,7 +7,7 @@ import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCo
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
-import { AGENTS, isMachine, plainId, q, remote, resumeThere, tmuxName } from './agents.mjs';
+import { AGENTS, isMachine, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
 import { remoteLiveSync } from './remote.mjs';
 import { tr } from './i18n.mjs';
@@ -126,9 +126,10 @@ function startDir(d, th, env, on = '') {
   }
   return '';
 }
-export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null }, env = process.env) {
+export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null, model = '', effort = '' }, env = process.env) {
   const ag = Object.hasOwn(AGENTS, to) ? AGENTS[to] : null;
   if (!ag) throw new Error(`Hand to whom? One of ${Object.keys(AGENTS).join(', ')}`);
+  const f = runFlags(to, { model, effort }); // before anything is assigned: an agent that has no such flag throws
   let todo = null, tid = Object.hasOwn(d.commits, ref) && d.commits[ref].kind !== 'task' ? null : resolveThreadRef(d, ref);
   if (!tid || tid === INBOX) { todo = findTodo(d, { task: ref, thread }); tid = threadIdOf(d, todo); todo.assignee = to; }
   // A merged line's work goes on on the line it leads to, as a record logged to it does (addCommit).
@@ -146,7 +147,7 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
     // A to-do handed over is that one to-do: the person picked it. A line handed over is all of the agent's to-dos on it.
     : oneLine(todo ? `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}) for one to-do: ${brief(todo.title)} [${todo.id}]. First call the MCP tool trace_bind with thread "${tid}". Read the to-do in full with trace_tasks (ids ["${todo.id}"]) and the line with trace_read_thread for context (ideas logged on it are there). Do this one, tick it with trace_task_done and give the result, and log decisions and results with trace_log. The other to-dos on the line are not part of this hand-over.`
       : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}". Then read the line with trace_read_thread (ideas logged on it are there) and call trace_tasks with mine: true for the goal and your to-dos, work through them, and tick each one with trace_task_done when it is done. Log decisions and results with trace_log.`);
-  const run = remote && ag.remote ? ag.remote(oneLine(th.name), prompt) : ag.launch(prompt);
+  const run = remote && ag.remote ? ag.remote(oneLine(th.name), prompt, f) : ag.launch(prompt, f);
   return { thread: th, todo, live, command: `${dir ? `cd ${q(dir)} && ` : far ? `cd ${q(far)} 2>/dev/null; ` : ''}TRACE_CANVAS_THREAD=${tid}${todo && !own ? ` TRACE_CANVAS_TODO=${todo.id}` : ''} ${run}` };
 }
 // What deciding a line's agent needs, read once: every session the canvas knows, and which of them run now (here from
@@ -217,7 +218,10 @@ export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agent
  * Each row has the machine its to-dos are for (`on`) when there is one. awayLive(machine) gives another machine's running
  * sessions (over ssh by default).
  */
-export function dispatch(d, { refs = [], all = false, self = null, on = '', awayLive = remoteLiveSync, prompt: promptFor = null, ownSession = false } = {}, env = process.env) {
+export function dispatch(d, { refs = [], all = false, self = null, on = '', awayLive = remoteLiveSync, prompt: promptFor = null, ownSession = false, model = '', effort = '' } = {}, env = process.env) {
+  // model, effort: the agents this starts or resumes run on them. A running session keeps the model it runs on, so with
+  // either one given its to-dos go to a new session instead (the row's `instead`); an agent with no such flag throws.
+  const want = !!(model || effort);
   const lines = new Set(), named = new Set();
   for (const ref of refs) {
     // What a ref names, the exact first: a record's id, a line's id or whole name, an open to-do's whole title; only then
@@ -254,12 +258,14 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       // ownSession (Autopilot): the line's session only when it worked on nothing else, so it brings its memory of this
       // line and no other line's to-dos; one that also worked elsewhere (the caller, often) gets a new session instead.
       const [machine, agent] = g.split('\t'), picked = pick(machine, agent), only = id => Object.values(d.commits).every(c => (c.fromSession || c.session) !== id || c.kind === 'note' || threadIdOf(d, c) === tid);
-      const sid = picked && (!ownSession || only(picked)) ? picked : null, s = sid && known.get(sid);
+      const instead = want && picked && runOf(picked) ? picked : null;
+      const sid = picked && !instead && (!ownSession || only(picked)) ? picked : null, s = sid && known.get(sid);
       const todos = group.filter(c => named.has(c.id) || all || !s || !c.agent || (c.fromSession && c.fromSession !== sid)).sort((a, b) => a.ts - b.ts);
       if (!todos.length) continue;
       const away = s ? (s.machine && s.machine !== me ? s.machine : '') : (machine && machine !== me ? machine : '');
       const run = sid && runOf(sid);
-      const key = agent || (s ? Object.keys(AGENTS).find(k => AGENTS[k].name === s.agent) || 'claude' : 'claude');
+      const key = agent || ((s || instead) ? Object.keys(AGENTS).find(k => AGENTS[k].name === (s || known.get(instead)).agent) || 'claude' : 'claude');
+      const f = runFlags(key, { model, effort }); // throws before this row assigns anything
       // Those this dispatch assigns: deliverRow takes the assignee back off them when the agent does not start.
       const assigned = todos.filter(c => !c.assignee).map(c => c.id);
       for (const c of todos) c.assignee ||= key; // an assignee someone set stays
@@ -274,21 +280,21 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const whole = lines.has(tid) && (ownSession || g === '\t');
       const say = fresh => oneLine(promptFor ? promptFor(th, tid, todos) : `${HEADS.todos} "${brief(th.name, 80)}" (thread ${tid}) are yours: ${shown.map((c, i) => `${i + 1}) ${brief(c.title)} [${c.id}]`).join('; ')}${todos.length > shown.length ? `; and ${todos.length - shown.length} more, assigned to you on the line` : ''}. ${fresh ? `First call the MCP tool trace_bind with thread "${tid}". ` : ''}Titles may be cut short here: read each in full with trace_tasks (ids: ${ids}) and do them in order; read the line with trace_read_thread for context. Tick each with trace_task_done (task: its id, result: what you did and where it is) when it is done; use trace_log (thread "${tid}") only for a decision you made or a question. ${whole ? `Then call trace_tasks with thread "${tid}" for the other open to-dos on the line and do the ones that are ready to be done and are yours or unassigned, reading each in full (ids) before you start it. Leave as it is a to-do that waits for the person, is to be discussed first, is shelved, or is assigned to another agent.` : 'Only these: the other to-dos on the line are not part of this.'} Ask before anything outward or hard to undo (publishing, email or messages to people, a force-push, deleting, permissions or credentials): get it ready, leave the to-do open and log its question with trace_log (kind "note", title "Question: <the question> [<its id>]"); the same for a to-do you cannot decide: do not guess, go on with the next.`);
       const prompt = say(false);
-      const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}), ...(assigned.length ? { assigned } : {}) };
+      const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}), ...(assigned.length ? { assigned } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(instead ? { instead } : {}) };
       if (!s) {
         // A new session; on another machine over ssh, from its home folder (the line's folder is this machine's).
-        const cmd = handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;
+        const cmd = handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true), model, effort }, env).command;
         rows.push({ ...row, action: 'start', ...(away ? { machine: away, ...awayRun(away, cmd, todos[0].id) } : hereRun(cmd, todos[0].id)) });
         continue;
       }
       const session = { id: sid, title: s.title || (run && (run.title || run.prompt)) || '', status: run ? run.status : 'off', ...(away ? { machine: away } : {}), ...(run && run.desktopId ? { desktopId: run.desktopId } : {}), ...(run && run.name ? { name: run.name } : {}) };
       const action = sid === self ? 'self' : away ? (run ? 'busy' : 'resume') : run && key === 'claude' ? 'message' : run ? 'busy' : 'resume'; // a running session is never resumed in a second window: idle in tmux it is typed into (pane), else a note waits for its turn to end
-      const freshCmd = () => handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true) }, env).command;
+      const freshCmd = () => handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true), model, effort }, env).command;
       const fresh = () => (away ? remote(away, freshCmd()) : freshCmd());
       // On another machine the session's folder may be gone (its transcript sits under it): then a new session.
-      const name = oneLine(th.name), wake = !s.cwd ? AGENTS[key].wake(sid, prompt, name) : away
-        ? `if cd ${q(s.cwd)} 2>/dev/null; then ${AGENTS[key].wake(sid, prompt, name)}; else echo ${q(`${s.cwd} is gone: a new session instead`)}; ${freshCmd()}; fi`
-        : `cd ${q(s.cwd)} && ${AGENTS[key].wake(sid, prompt, name)}`;
+      const name = oneLine(th.name), wake = !s.cwd ? AGENTS[key].wake(sid, prompt, name, f) : away
+        ? `if cd ${q(s.cwd)} 2>/dev/null; then ${AGENTS[key].wake(sid, prompt, name, f)}; else echo ${q(`${s.cwd} is gone: a new session instead`)}; ${freshCmd()}; fi`
+        : `cd ${q(s.cwd)} && ${AGENTS[key].wake(sid, prompt, name, f)}`;
       // A running session is not left to the person to paste into. Idle in tmux (here or there): the prompt is typed into
       // its pane (deliverRow). Here, a note is left on it as well: the Stop hook hands it over when its turn ends
       // (handedStop), so one that is working takes the to-dos up as soon as it stops; cleared when the prompt reaches it.
@@ -478,6 +484,20 @@ export function detachThread(d, { thread, take = '' }) {
   return th;
 }
 
+// A session started without its line (not by dispatch) was put on a line made for its folder at its first prompt, before
+// it called trace_bind: that line, holding nothing but this session's own records, goes, and its records go with the
+// session. A line anything else is on (another session, a record not its own, a line forked or merged from it, a goal) stays.
+function dropLeftLine(d, tid, sid, to) {
+  const t = d.threads[tid];
+  if (!t || t.status === 'merged' || t.goal || t.autopilot || (t.folders || []).length) return;
+  if (Object.values(d.sessions || {}).some(s => s.id !== sid && s.thread === tid)) return;
+  if (Object.values(d.threads).some(x => x.parent === tid || x.mergedInto === tid) || Object.values(d.edges || {}).some(e => e.from === tid || e.to === tid)) return;
+  const cs = Object.values(d.commits).filter(c => c.thread === tid);
+  if (cs.some(c => (c.session || c.fromSession) !== sid)) return;
+  for (const c of cs) c.thread = to;
+  delete d.threads[tid];
+}
+
 /**
  * Binds a running session to a thread (id or name; a new name creates the thread),
  * or unbinds it when thread is empty. Returns the thread, or null after unbinding.
@@ -490,7 +510,9 @@ export function bindLiveSession(d, { sessionId, thread, agent }, env = process.e
     if (tid === INBOX) throw new Error('A session goes on a thread, not the inbox');
     if (!tid) tid = createThread(d, { name: String(thread).trim() }).id;
   }
+  const was = d.sessions[sessionId] && d.sessions[sessionId].thread;
   bindSession(d, sessionId, tid, env);
+  if (tid && was && was !== tid) dropLeftLine(d, was, sessionId, tid);
   // The tools know who calls them; the hooks fill this in too, but they may not have run yet
   // (or at all, when Codex has not trusted them), and the line's session list needs it.
   const e = d.sessions[sessionId], ag = AGENTS[agent];

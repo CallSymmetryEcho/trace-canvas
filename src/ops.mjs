@@ -1,13 +1,14 @@
 import { HEADS, isHandoff } from './prompts.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 // Operations shared by the MCP server and the command line:
 // putting a session on the canvas, merging threads, and merging data sets.
-import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, nameKey, goalOf, hashId, lastCommit, parseTs, readConfig, threadById, threadIdOf } from './store.mjs';
+import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, nameKey, goalOf, hashId, lastCommit, parseTs, readConfig, samePlace, threadById, threadIdOf } from './store.mjs';
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
-import { AGENTS, isMachine, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
+import { AGENTS, agentOf, isMachine, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
 import { remoteLiveSync } from './remote.mjs';
 import { tr } from './i18n.mjs';
@@ -114,19 +115,47 @@ export function setTaskDone(d, { task, thread, done = true, by = 'human', result
  * that starts that agent on the thread. TRACE_CANVAS_THREAD binds the new session through the
  * SessionStart hook; the prompt also asks for trace_bind in case the hook cannot see it.
  */
-// The folder a new session on a line starts in when the line has none of its own and no session running: where its
-// sessions last worked, else the same of the line it was forked from. Without one it started in the home folder and
-// stopped at the agent's "trust this folder?" prompt, with nobody there to answer. on: another machine's sessions.
-function startDir(d, th, env, on = '') {
-  const me = readConfig(env).machine;
+// The folder a new session on a line starts in, on this machine or another (on): the one kept for the line on that
+// machine (trace-canvas folder, or the first dispatch --cwd), else here the line's own folder (its note) or repository;
+// then the same of the line it was forked from. Never where its sessions happened to work: a session started in a home
+// folder or ~/Documents put the next one there, stopped at the agent's "trust this folder?" prompt for the whole folder.
+// '' when there is none: the caller asks for one (noFolder). cwd: a folder for this once (dispatch --cwd).
+const HOMEISH = /^\/(?:(?:Users|home)\/[^/]+|root)?\/?$/;
+export function lineFolder(d, th, { on = '', cwd = '' } = {}, env = process.env) {
+  if (cwd) return cwd;
+  const me = readConfig(env).machine, m = on || me, here = m === me;
   for (let t = th, n = 0; t && n < 8; t = d.threads[t.parent], n++) {
-    if (!on && lineDir(t)) return lineDir(t);
-    const s = Object.values(d.sessions || {}).filter(s => s.thread === t.id && s.cwd && (on ? s.machine === on : (!s.machine || s.machine === me) && fs.existsSync(s.cwd))).sort((a, b) => (b.last || 0) - (a.last || 0))[0];
-    if (s) return s.cwd;
+    const set = t.dirs && t.dirs[m];
+    if (set && (!here || fs.existsSync(set))) return set;
+    if (here && lineDir(t)) return lineDir(t);
+    if (here && t.repoDir && fs.existsSync(t.repoDir)) return t.repoDir;
   }
   return '';
 }
-export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null, model = '', effort = '' }, env = process.env) {
+/** Checks a folder given for a line on a machine; returns it resolved. */
+export function checkFolder(dir, machine, env = process.env) {
+  const here = machine === readConfig(env).machine;
+  if (!path.isAbsolute(String(dir)) || /[\u0000-\u001f\u007f]/.test(dir)) throw new Error(`A line's folder is a whole path (from /): "${String(dir).slice(0, 80)}"`);
+  if (HOMEISH.test(dir) || (here && samePlace(dir, os.homedir()))) throw new Error(`${dir}: not a home folder or /; agents start in the line's project folder`);
+  if (here && !fs.existsSync(dir)) throw new Error(`${dir} is not a folder on this machine`);
+  return path.resolve(dir);
+}
+/** Keeps the folder a line's new sessions start in on a machine ('' forgets it). Call inside mutate(). */
+export function setLineFolder(d, ref, dir, machine, env = process.env) {
+  const tid = resolveThreadRef(d, ref);
+  if (!tid || tid === INBOX || !d.threads[tid]) throw new Error(`No line "${ref}"`);
+  if (!isMachine(machine)) throw new Error(`"${String(machine).slice(0, 40)}" is not a machine name`);
+  const th = leadsTo(d, d.threads[tid]), dirs = { ...(th.dirs || {}) };
+  if (dir) dirs[machine] = checkFolder(dir, machine, env); else delete dirs[machine];
+  if (Object.keys(dirs).length) th.dirs = dirs; else delete th.dirs;
+  return th;
+}
+// On another machine: the agent's program is looked for first, so a missing one is said in so many words (the pane's
+// last line, startDetached) instead of a shell's "command not found" deep in a tmux error.
+const needThere = (key, m) => { const bin = agentOf(key).resume('x').split(' ')[0]; return `command -v ${bin} >/dev/null || { echo ${q(`${bin} was not found on ${m} (looked in the PATH, ~/.local/bin, ~/.gemini/bin, /opt/homebrew/bin, /usr/local/bin): install it there or put it on the PATH`)}; exit 127; }; `; };
+const noFolder = (th, m) => `No folder for "${th.name}" on ${m}: give its project folder once with --cwd <folder> (kept for the line on ${m}), or set it with trace-canvas folder "${th.name}" <folder>${m ? ` --on ${m}` : ''}`;
+export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null, model = '', effort = '', cwd = '' }, env = process.env) {
+  // on: the machine the command runs on (here: false); its folder there is lineFolder's for that machine.
   const ag = Object.hasOwn(AGENTS, to) ? AGENTS[to] : null;
   if (!ag) throw new Error(`Hand to whom? One of ${Object.keys(AGENTS).join(', ')}`);
   const f = runFlags(to, { model, effort }); // before anything is assigned: an agent that has no such flag throws
@@ -139,8 +168,8 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
   // Ids go into shell commands as they are (TRACE_CANVAS_THREAD=…, a tmux session's name), and imported data may carry any id.
   for (const id of [tid, todo && todo.id]) if (id && !/^[\w-]+$/.test(id)) throw new Error(`"${String(id).slice(0, 40)}" is not an id this can start a session with`);
   const live = listLive(env).filter(s => sessionThreadOf(d, s, env) === tid).sort((a, b) => b.lastSeen - a.lastSeen);
-  const dir = here ? lineDir(th) || (live[0] ? live[0].cwd : '') || startDir(d, th, env) || (th.repoDir && fs.existsSync(th.repoDir) ? th.repoDir : '') : ''; // here: false for a command run on another machine; a line put on a repository by hand (history --repo) and no session yet: that repository
-  const far = !here && on ? startDir(d, th, env, on) : ''; // there: where that machine's sessions on the line worked, if the folder is still there
+  const dir = lineFolder(d, th, { on: here ? '' : on, cwd }, env);
+  if (!dir) throw new Error(noFolder(th, here ? readConfig(env).machine : on || 'that machine'));
   // A prompt of the caller's own (trace_fork's) still opens as a hand-over: the hooks know it by that (it is never a
   // to-do) and put the new session on the line from it, where TRACE_CANVAS_THREAD does not reach (Codex's shared daemon).
   const prompt = own ? oneLine(isHandoff(own) ? own : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}". ${own}`)
@@ -148,7 +177,7 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
     : oneLine(todo ? `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}) for one to-do: ${brief(todo.title)} [${todo.id}]. First call the MCP tool trace_bind with thread "${tid}". Read the to-do in full with trace_tasks (ids ["${todo.id}"]) and the line with trace_read_thread for context (ideas logged on it are there). Do this one, tick it with trace_task_done and give the result, and log decisions and results with trace_log. The other to-dos on the line are not part of this hand-over.`
       : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}". Then read the line with trace_read_thread (ideas logged on it are there) and call trace_tasks with mine: true for the goal and your to-dos, work through them, and tick each one with trace_task_done when it is done. Log decisions and results with trace_log.`);
   const run = remote && ag.remote ? ag.remote(oneLine(th.name), prompt, f) : ag.launch(prompt, f);
-  return { thread: th, todo, live, command: `${dir ? `cd ${q(dir)} && ` : far ? `cd ${q(far)} 2>/dev/null; ` : ''}TRACE_CANVAS_THREAD=${tid}${todo && !own ? ` TRACE_CANVAS_TODO=${todo.id}` : ''} ${run}` };
+  return { thread: th, todo, live, command: `${here ? '' : needThere(to, on || 'that machine')}cd ${q(dir)} && TRACE_CANVAS_THREAD=${tid}${todo && !own ? ` TRACE_CANVAS_TODO=${todo.id}` : ''} ${run}` };
 }
 // What deciding a line's agent needs, read once: every session the canvas knows, and which of them run now (here from
 // the live files; on another machine from its own, read once per machine, over ssh by default).
@@ -218,10 +247,11 @@ export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agent
  * Each row has the machine its to-dos are for (`on`) when there is one. awayLive(machine) gives another machine's running
  * sessions (over ssh by default).
  */
-export function dispatch(d, { refs = [], all = false, self = null, on = '', awayLive = remoteLiveSync, prompt: promptFor = null, ownSession = false, model = '', effort = '' } = {}, env = process.env) {
+export function dispatch(d, { refs = [], all = false, self = null, on = '', awayLive = remoteLiveSync, prompt: promptFor = null, ownSession = false, model = '', effort = '', cwd = '' } = {}, env = process.env) {
   // model, effort: the agents this starts or resumes run on them. A running session keeps the model it runs on, so with
   // either one given its to-dos go to a new session instead (the row's `instead`); an agent with no such flag throws.
   const want = !!(model || effort);
+  if (on && !isMachine(on)) throw new Error(`"${String(on).slice(0, 60)}" is not a machine name`); // before a row: it goes into ssh commands
   const lines = new Set(), named = new Set();
   for (const ref of refs) {
     // What a ref names, the exact first: a record's id, a line's id or whole name, an open to-do's whole title; only then
@@ -240,6 +270,16 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
   if (!refs.length) for (const t of Object.values(d.threads)) if (!['done', 'merged'].includes(t.status) && !t.archived) lines.add(t.id);
   const tids = [...lines, ...[...named].map(id => threadIdOf(d, d.commits[id]))].filter((t, i, a) => a.indexOf(t) === i);
   const ctx = agentContext(d, env, awayLive), { known, me, runOf } = ctx;
+  // cwd: the folder the line's new sessions start in on the machine they are for, kept on the line (lineFolder). One line.
+  // Kept on the line when it has none for that machine yet; one it has stays (trace-canvas folder changes it).
+  let once = '';
+  if (cwd) {
+    const n = tids.length;
+    if (n > 1 || !n) throw new Error(`--cwd is one line's folder: name that one line (or its to-dos), not ${n || 'no'} lines`);
+    const th = leadsTo(d, d.threads[tids[0]]), m = on || me;
+    once = checkFolder(cwd, m, env);
+    if (!(th.dirs && th.dirs[m])) setLineFolder(d, th.id, once, m, env);
+  }
   const rows = [], byLine = new Map(); // each line's records, read once: per line it read every record (7 s for 300 lines, 50k records)
   for (const c of Object.values(d.commits)) { const t = threadIdOf(d, c); if (!byLine.has(t)) byLine.set(t, []); byLine.get(t).push(c); }
   for (const tid of tids) {
@@ -266,6 +306,9 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const run = sid && runOf(sid);
       const key = agent || ((s || instead) ? Object.keys(AGENTS).find(k => AGENTS[k].name === (s || known.get(instead)).agent) || 'claude' : 'claude');
       const f = runFlags(key, { model, effort }); // throws before this row assigns anything
+      // A new session needs the line's folder on its machine: without one the row says so and nothing is assigned.
+      const where = away || machine || me, onMachine = where !== me ? where : '';
+      if (!s && !lineFolder(d, th, { on: onMachine, cwd: once }, env)) { rows.push({ thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), action: 'nofolder', why: noFolder(th, where), ...(machine ? { on: machine } : {}) }); continue; }
       // Those this dispatch assigns: deliverRow takes the assignee back off them when the agent does not start.
       const assigned = todos.filter(c => !c.assignee).map(c => c.id);
       for (const c of todos) c.assignee ||= key; // an assignee someone set stays
@@ -283,17 +326,17 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}), ...(assigned.length ? { assigned } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(instead ? { instead } : {}) };
       if (!s) {
         // A new session; on another machine over ssh, from its home folder (the line's folder is this machine's).
-        const cmd = handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true), model, effort }, env).command;
+        const cmd = handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true), model, effort, cwd: once }, env).command;
         rows.push({ ...row, action: 'start', ...(away ? { machine: away, ...awayRun(away, cmd, todos[0].id) } : hereRun(cmd, todos[0].id)) });
         continue;
       }
       const session = { id: sid, title: s.title || (run && (run.title || run.prompt)) || '', status: run ? run.status : 'off', ...(away ? { machine: away } : {}), ...(run && run.desktopId ? { desktopId: run.desktopId } : {}), ...(run && run.name ? { name: run.name } : {}) };
       const action = sid === self ? 'self' : away ? (run ? 'busy' : 'resume') : run && key === 'claude' ? 'message' : run ? 'busy' : 'resume'; // a running session is never resumed in a second window: idle in tmux it is typed into (pane), else a note waits for its turn to end
-      const freshCmd = () => handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true), model, effort }, env).command;
+      const freshCmd = () => handTo(d, { ref: tid, to: key, remote: key === 'claude', here: !away, on: away, prompt: say(true), model, effort, cwd: once }, env).command;
       const fresh = () => (away ? remote(away, freshCmd()) : freshCmd());
       // On another machine the session's folder may be gone (its transcript sits under it): then a new session.
       const name = oneLine(th.name), wake = !s.cwd ? AGENTS[key].wake(sid, prompt, name, f) : away
-        ? `if cd ${q(s.cwd)} 2>/dev/null; then ${AGENTS[key].wake(sid, prompt, name, f)}; else echo ${q(`${s.cwd} is gone: a new session instead`)}; ${freshCmd()}; fi`
+        ? `${needThere(key, away)}if cd ${q(s.cwd)} 2>/dev/null; then ${AGENTS[key].wake(sid, prompt, name, f)}; else echo ${q(`${s.cwd} is gone: a new session instead`)}; ${(() => { try { return freshCmd(); } catch (e) { return `echo ${q(e.message)}; exit 1`; } })()}; fi`
         : `cd ${q(s.cwd)} && ${AGENTS[key].wake(sid, prompt, name, f)}`;
       // A running session is not left to the person to paste into. Idle in tmux (here or there): the prompt is typed into
       // its pane (deliverRow). Here, a note is left on it as well: the Stop hook hands it over when its turn ends
@@ -305,7 +348,7 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       // A note already waiting (an earlier dispatch, or another of the session's lines in this one) is added to, not replaced.
       const was = noted && d.sessions[sid].handed;
       if (noted) d.sessions[sid].handed = { prompt: was && !was.prompt.includes(prompt) ? `${was.prompt}\n${prompt}` : prompt, ids: [...new Set([tid, ...todos.map(c => c.id), ...((was && was.ids) || [])])], at: Date.now() };
-      rows.push({ ...row, action, session, prompt, ...pane, ...(noted ? { noted: true } : {}), ...(action === 'resume' ? (away ? awayRun(away, wake, sid.slice(0, 8)) : hereRun(wake, sid.slice(0, 8))) : action === 'busy' ? { command: fresh() } : {}) });
+      rows.push({ ...row, action, session, prompt, ...pane, ...(noted ? { noted: true } : {}), ...(action === 'resume' ? (away ? awayRun(away, wake, sid.slice(0, 8)) : hereRun(wake, sid.slice(0, 8))) : action === 'busy' ? (() => { try { return { command: fresh() }; } catch (e) { return { why: e.message }; } })() : {}) });
     }
   }
   return rows;

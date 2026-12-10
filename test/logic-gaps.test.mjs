@@ -406,29 +406,31 @@ test('the caller may start a new Autopilot round over its own, and a new round f
   assert.equal(d.threads[t].apStopped, undefined);
 });
 
-test('a line handed over starts where its running session works, and never in a folder another machine\'s session used', async () => {
-  const { handTo } = await import('../src/ops.mjs');
+test('a line handed over starts in its own folder, never where a session of it happens to work, and asks for one when it has none', async () => {
+  const { handTo, setLineFolder } = await import('../src/ops.mjs');
   const { tmp, env } = dispatchEnv();
-  const now = Date.now();
-  const d = emptyData();
-  const [t, u] = ['App', 'Lab'].map(name => createThread(d, { name }).id);
-  fs.writeFileSync(path.join(tmp, 'home', 'live', 'r1.json'), JSON.stringify({ id: 'r1', agent: 'Claude Code', agentKey: 'claude', status: 'working', startedAt: now - 9e5, lastSeen: now, cwd: tmp, pid: process.pid }));
-  d.sessions.r1 = { id: 'r1', thread: t, agent: 'Claude Code', cwd: path.join(tmp, 'moved-away'), last: now, machine: 'here' };
-  assert.ok(handTo(d, { ref: t, to: 'claude' }, env).command.startsWith(`cd '${tmp}' && TRACE_CANVAS_THREAD=${t} `));
-  d.sessions.f1 = { id: 'f1', thread: u, agent: 'Claude Code', cwd: tmp, last: now, machine: 'lab' }; // the same path exists here too
-  assert.ok(handTo(d, { ref: u, to: 'claude' }, env).command.startsWith(`TRACE_CANVAS_THREAD=${u} `));
-});
-
-test('a new session on a line starts in the folder its latest session worked in', async () => {
-  const { handTo } = await import('../src/ops.mjs');
-  const { tmp, env } = dispatchEnv();
-  const now = Date.now(), older = path.join(tmp, 'older'), newer = path.join(tmp, 'newer');
-  for (const p of [older, newer]) fs.mkdirSync(p);
+  const now = Date.now(), older = path.join(tmp, 'older'), proj = path.join(tmp, 'proj');
+  for (const p of [older, proj]) fs.mkdirSync(p);
   const d = emptyData();
   const t = createThread(d, { name: 'App' }).id;
+  // A running session here and an older one elsewhere: neither says where the line's work is (12/10: one in ~/Documents).
+  fs.writeFileSync(path.join(tmp, 'home', 'live', 'r1.json'), JSON.stringify({ id: 'r1', agent: 'Claude Code', agentKey: 'claude', status: 'working', startedAt: now - 9e5, lastSeen: now, cwd: tmp, pid: process.pid }));
+  d.sessions.r1 = { id: 'r1', thread: t, agent: 'Claude Code', cwd: tmp, last: now, machine: 'here' };
   d.sessions.a = { id: 'a', thread: t, agent: 'Claude Code', cwd: older, last: now - 9e5, machine: 'here' };
-  d.sessions.b = { id: 'b', thread: t, agent: 'Claude Code', cwd: newer, last: now - 1e3, machine: 'here' };
-  assert.ok(handTo(d, { ref: t, to: 'claude' }, env).command.startsWith(`cd '${newer}' && `));
+  assert.throws(() => handTo(d, { ref: t, to: 'claude' }, env), /No folder for "App" on here: give its project folder once with --cwd <folder>.*trace-canvas folder "App" <folder>/);
+  assert.equal(d.commits && Object.values(d.commits).filter(c => c.assignee).length, 0);
+  // Set for this machine, it is used; another machine's folder is not.
+  setLineFolder(d, 'App', '/srv/app', 'lab', env);
+  assert.throws(() => handTo(d, { ref: t, to: 'claude' }, env), /No folder for "App" on here/);
+  setLineFolder(d, 'App', proj, 'here', env);
+  assert.ok(handTo(d, { ref: t, to: 'claude' }, env).command.startsWith(`cd '${proj}' && TRACE_CANVAS_THREAD=${t} `));
+  assert.deepEqual(d.threads[t].dirs, { lab: '/srv/app', here: proj });
+  // A folder for this once wins over the kept one; a home folder is never one.
+  assert.ok(handTo(d, { ref: t, to: 'claude', cwd: older }, env).command.startsWith(`cd '${older}' && `));
+  assert.throws(() => setLineFolder(d, 'App', os.homedir(), 'here', env), /not a home folder/);
+  assert.throws(() => setLineFolder(d, 'App', path.join(tmp, 'nope'), 'here', env), /is not a folder on this machine/);
+  setLineFolder(d, 'App', '', 'lab', env);
+  assert.deepEqual(d.threads[t].dirs, { here: proj });
 });
 
 test('the session list titles a session by its first to-do, and a machine guessed from a shared home folder never replaces one noted', async () => {
@@ -600,9 +602,9 @@ test('a commit made with git called by its full path is read, and so is a one-wo
 
 test('a dispatch that starts a new session leaves the assignee its first to-do already had', async () => {
   const { startAutopilot, dispatch } = await import('../src/ops.mjs');
-  const { env } = dispatchEnv();
+  const { tmp, env } = dispatchEnv();
   for (const [who, run] of [['codex', (d, t) => startAutopilot(d, { thread: t, awayLive: () => ({ sessions: [] }) }, env)], ['bob', (d, t, a) => dispatch(d, { refs: [a], awayLive: () => ({ sessions: [] }) }, env)]]) {
-    const d = emptyData(), t = createThread(d, { name: 'App' }).id;
+    const d = emptyData(), t = createThread(d, { name: 'App', note: tmp }).id;
     const a = addCommit(d, { thread: t, kind: 'task', title: 'Port the script', extra: { assignee: who } }).id;
     const [row] = run(d, t, a);
     assert.equal(row.action, 'start', who);

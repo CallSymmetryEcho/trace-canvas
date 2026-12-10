@@ -86,7 +86,7 @@ test('a session bound through the tools says which agent and machine it is, befo
   const cmd = threadSessions(d, tid, { ...s.env, TRACE_CANVAS_MACHINE: 'mac' })[0].command;
   assert.match(cmd, /^ssh -t bsuperstation '/);
   // What the remote end gets, once this shell has taken the quotes off: the login shell runs the command.
-  assert.equal(execFileSync('sh', ['-c', `printf %s ${cmd.slice('ssh -t bsuperstation '.length)}`], { encoding: 'utf8' }), `exec "$SHELL" -lc 'PATH="$HOME/.local/bin:$PATH"; if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-cx9 '\\''codex resume cx9'\\''; else codex resume cx9; fi'`);
+  assert.equal(execFileSync('sh', ['-c', `printf %s ${cmd.slice('ssh -t bsuperstation '.length)}`], { encoding: 'utf8' }), `exec "$SHELL" -lc 'PATH="$HOME/.local/bin:$HOME/.gemini/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-cx9 '\\''codex resume cx9'\\''; else codex resume cx9; fi'`);
 });
 
 test('a session resumes from the folder it started in, not one it cd-ed into later, here and from another machine', () => {

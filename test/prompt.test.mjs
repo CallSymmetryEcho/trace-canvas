@@ -67,7 +67,7 @@ test('a prompt Trace Canvas wrote itself is never logged as a new to-do: either 
   delete env.TRACE_CANVAS_DISABLE; delete env.TRACE_CANVAS_THREAD;
   // What the server writes.
   const made = mutate(d => {
-    const t = createThread(d, { name: 'Trip' }), c = addCommit(d, { thread: t.id, kind: 'task', title: 'Split the bill' });
+    const t = createThread(d, { name: 'Trip', note: root }), c = addCommit(d, { thread: t.id, kind: 'task', title: 'Split the bill' });
     d.sessions.old = { id: 'old', thread: t.id, agent: 'Claude Code', cwd: root, last: 1 };
     const todos = dispatch(d, { refs: [c.id] }, env)[0].prompt;
     return { todos, hand: handTo(d, { ref: c.id, to: 'codex' }, env).command, autopilot: autopilotPrompt(d, t, t.id) };
@@ -102,7 +102,7 @@ test('a session started with the caller\'s own prompt lands on the handed line, 
   const repo = path.join(root, 'warden-codex');
   fs.mkdirSync(repo);
   execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'warden-codex']);
-  const { tid, command } = mutate(d => { const t = createThread(d, { name: 'Independent review' }); return { tid: t.id, command: handTo(d, { ref: t.id, to: 'codex', prompt: 'You are a second, independent warden. Review the diff and say what you would block.' }, env).command }; }, env);
+  const { tid, command } = mutate(d => { const t = createThread(d, { name: 'Independent review', note: repo }); return { tid: t.id, command: handTo(d, { ref: t.id, to: 'codex', prompt: 'You are a second, independent warden. Review the diff and say what you would block.' }, env).command }; }, env);
   const prompt = /codex '(.*)'$/.exec(command)[1];
   for (const [agent, sid] of [['codex', 'cx1'], [undefined, 'cc1']]) {
     handleHook({ session_id: sid, cwd: repo, hook_event_name: 'UserPromptSubmit', prompt, _agent: agent }, env);

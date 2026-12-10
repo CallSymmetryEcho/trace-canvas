@@ -192,10 +192,13 @@ export function startProbe(file, args, opts = {}, { wait = 1000, stay = false } 
 // and .bashrc, where ~/.local/bin (claude's and codex's own installers) is usually put on PATH, so it is put first here.
 // A machine as ssh takes it: a host or user@host. Names reach here from synced data (a session's machine) and from callers
 // (a to-do's `on`, trace_log's `on`), and go into ssh commands: anything else (`x; rm …`, `-oProxyCommand=…`) is refused.
+// Where agents' own installers put them, which a login shell that is not interactive may not have on its PATH: claude's
+// and codex's (~/.local/bin), agy's (~/.gemini/bin), Homebrew's on a Mac. Put first for commands run over ssh.
+const AGENT_PATH = 'PATH="$HOME/.local/bin:$HOME/.gemini/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; ';
 export const isMachine = m => /^[A-Za-z0-9_][\w.@-]*$/.test(String(m || ''));
 const badMachine = m => `"${String(m).slice(0, 60)}" is not a machine name`;
 export const remote = (machine, cmd) => { if (!isMachine(machine)) throw new Error(badMachine(machine)); return remoteCmd(machine, cmd); };
-const remoteCmd = (machine, cmd) => `ssh -t ${machine} ${q(`exec "$SHELL" -lc ${q(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)}`;
+const remoteCmd = (machine, cmd) => `ssh -t ${machine} ${q(`exec "$SHELL" -lc ${q(`${AGENT_PATH}${cmd}`)}`)}`;
 // Resuming another machine's session from here: over ssh, in tmux session tc-<id> there, so it keeps going when this
 // window closes or the network drops. A tmux session of that name (a dispatch started it, or an earlier resume) is
 // attached to instead of running the session twice. No tmux there: the plain resume over ssh. tmux runs the command
@@ -225,7 +228,7 @@ export function startDetached({ machine, name, cmd }, run = execFile, wait = 3) 
   if (machine && !isMachine(machine)) return Promise.resolve(badMachine(machine));
   const n = q(name);
   const script = `command -v tmux >/dev/null || exit 3; tmux has-session -t ${n} 2>/dev/null && exit 4; `
-    + `tmux new-session -d -s ${n} ${q(`exec "$SHELL" -lc ${q(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)} \\; set-option -t ${n} remain-on-exit on 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; sleep ${wait}; `
+    + `tmux new-session -d -s ${n} ${q(`exec "$SHELL" -lc ${q(`${AGENT_PATH}${cmd}`)}`)} \\; set-option -t ${n} remain-on-exit on 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; sleep ${wait}; `
     + `if [ "$(tmux display-message -p -t ${n} '#{pane_dead}')" = 1 ]; then tmux capture-pane -p -S -200 -t ${n} | grep -v -e '^[[:space:]]*$' -e '^Pane is dead' | tail -5; tmux kill-session -t ${n}; exit 5; fi; tmux set-option -t ${n} remain-on-exit off`;
   // No machine: this one, from a login shell (the page server's own PATH often lacks tmux), without the caller's own session variables.
   const [file, args, opts] = machine ? ['ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', machine, `exec "$SHELL" -lc ${q(script)}`], {}] : [process.env.SHELL || '/bin/sh', ['-lc', script], { env: agentEnv(process.env) }];

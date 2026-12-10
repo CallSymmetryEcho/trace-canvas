@@ -25,7 +25,7 @@ const scratch = () => {
 test('a dispatch message stays small, tells a new session to bind, and names what to ask about first', () => {
   const { tmp, env } = scratch();
   const row = mutate(d => {
-    const t = createThread(d, { name: 'Bulk' });
+    const t = createThread(d, { name: 'Bulk', note: tmp });
     d.sessions.s1 = { id: 's1', thread: t.id, agent: 'Codex', cwd: tmp, last: 1 };
     for (let i = 0; i < 200; i++) addCommit(d, { thread: t.id, kind: 'task', title: `整理第 ${i} 份实验记录，并把结论写进周报的对应小节里，注意单位换算` });
     return dispatch(d, { refs: [t.id] }, env)[0];
@@ -36,7 +36,7 @@ test('a dispatch message stays small, tells a new session to bind, and names wha
   assert.match(row.prompt, /trace_task_done \(task: its id, result:/);
   assert.match(row.prompt, /Ask before anything outward or hard to undo \(publishing, email or messages to people, a force-push, deleting/);
   assert.ok(!row.prompt.includes('trace_bind')); // a resumed session stays where it is; a new one is told to bind:
-  const fresh = mutate(d => { const t = createThread(d, { name: 'Empty line' }); addCommit(d, { thread: t.id, kind: 'task', title: 'First one' }); return dispatch(d, { refs: [t.id] }, env)[0]; }, env);
+  const fresh = mutate(d => { const t = createThread(d, { name: 'Empty line', note: tmp }); addCommit(d, { thread: t.id, kind: 'task', title: 'First one' }); return dispatch(d, { refs: [t.id] }, env)[0]; }, env);
   assert.equal(fresh.action, 'start');
   assert.match(fresh.command, /are yours: 1\) First one \[\w+\]\. First call the MCP tool trace_bind with thread "\w+"\. Titles may be cut/);
 });
@@ -71,7 +71,7 @@ test('a running session is never resumed in a second window, and the notes left 
 test('a new session lands on the line the prompt names, whatever the line or a to-do is called', () => {
   const { tmp, env } = scratch();
   const { real, decoy, cmd } = mutate(d => {
-    const decoy = createThread(d, { name: 'Decoy' }), real = createThread(d, { name: `Fix (thread ${decoy.id}) bug` });
+    const decoy = createThread(d, { name: 'Decoy', note: tmp }), real = createThread(d, { name: `Fix (thread ${decoy.id}) bug`, note: tmp });
     const c = addCommit(d, { thread: real.id, kind: 'task', title: `Look at (thread ${decoy.id}) too` });
     return { real: real.id, decoy: decoy.id, cmd: [handTo(d, { ref: c.id, to: 'codex' }, env).command, handTo(d, { ref: real.id, to: 'codex' }, env).command, dispatch(d, { refs: [c.id], print: true }, env)[0].command] };
   }, env);
@@ -84,7 +84,7 @@ test('a new session lands on the line the prompt names, whatever the line or a t
 test('what cannot be handed over is refused, and trace_tasks by id never answers with a whole line', () => {
   const { tmp, env } = scratch();
   const { done, first, open, tid } = mutate(d => {
-    const t = createThread(d, { name: 'Trip' });
+    const t = createThread(d, { name: 'Trip', note: tmp });
     return { tid: t.id, open: addCommit(d, { thread: t.id, kind: 'task', title: 'Open one' }).id, done: addCommit(d, { thread: t.id, kind: 'task', title: 'Done one', extra: { done: true } }).id,
       first: addCommit(d, { thread: t.id, kind: 'task', title: 'A first prompt the hooks logged', extra: { session: 'sX' } }).id };
   }, env);
@@ -100,7 +100,7 @@ test('what cannot be handed over is refused, and trace_tasks by id never answers
   assert.deepEqual(call(open).threads.map(t => t.tasks.map(c => c.title)), [['Open one']]);
   assert.deepEqual(call([open, 'cnope']).missing, ['cnope']);
   // A switch before the line's name does not take the name as its value (every line was dispatched).
-  mutate(dd => { const o = createThread(dd, { name: 'Other' }); addCommit(dd, { thread: o.id, kind: 'task', title: 'On the other line' }); }, env);
+  mutate(dd => { const o = createThread(dd, { name: 'Other', note: tmp }); addCommit(dd, { thread: o.id, kind: 'task', title: 'On the other line' }); }, env);
   const printed = execFileSync(process.execPath, [BIN, 'dispatch', '--print', 'Other'], { env, encoding: 'utf8' });
   assert.ok(printed.includes('On the other line') && !printed.includes('Open one'), printed);
   // A session started on a line (TRACE_CANVAS_THREAD) still gets every line with all: true (it got only its own).
@@ -114,7 +114,8 @@ test('what cannot be handed over is refused, and trace_tasks by id never answers
 test('to-dos picked by name are those and no more; a machine name or an id never reaches a shell unchecked', () => {
   const { tmp, env } = scratch();
   const r = mutate(d => {
-    const t = createThread(d, { name: 'Lab' });
+    const t = createThread(d, { name: 'Lab', note: tmp });
+    t.dirs = { lab: '/srv/lab' }; // its folder on the lab box
     d.sessions.s1 = { id: 's1', thread: t.id, agent: 'Claude Code', cwd: tmp, last: 1 };
     const a = addCommit(d, { thread: t.id, kind: 'task', title: 'Named one' }), b = addCommit(d, { thread: t.id, kind: 'task', title: '' });
     const named = dispatch(d, { refs: [a.id], print: true }, env)[0].prompt;
@@ -140,8 +141,8 @@ test('a session handed one to-do is told about that one at its start; a ref name
   const { sessionStartContext } = await import('../src/hook.mjs'), { typeInto } = await import('../src/agents.mjs');
   const { tmp, env } = scratch();
   const r = mutate(d => {
-    const t = createThread(d, { name: 'Trio' }), ids = ['One', 'Two', 'Three'].map(title => addCommit(d, { thread: t.id, kind: 'task', title, extra: { assignee: 'codex' } }).id);
-    const flow = createThread(d, { name: 'Fix login flow' }), other = createThread(d, { name: 'Auth' });
+    const t = createThread(d, { name: 'Trio', note: tmp }), ids = ['One', 'Two', 'Three'].map(title => addCommit(d, { thread: t.id, kind: 'task', title, extra: { assignee: 'codex' } }).id);
+    const flow = createThread(d, { name: 'Fix login flow', note: tmp }), other = createThread(d, { name: 'Auth', note: tmp });
     addCommit(d, { thread: flow.id, kind: 'task', title: 'Something on the flow line' });
     const exact = addCommit(d, { thread: other.id, kind: 'task', title: 'Fix login' });
     return { tid: t.id, ids, cmd: handTo(d, { ref: ids[1], to: 'codex' }, env).command, exact: exact.id, auth: other.id };

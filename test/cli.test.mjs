@@ -79,6 +79,9 @@ test('dispatch on a machine with no terminal starts the agent in tmux, as MCP an
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\necho "$1" >> '${said}'\n[ "$1" = has-session ] && exit 1\nexit 0\n`, { mode: 0o755 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TRACE_CANVAS_HOME: path.join(root, 'home'), TRACE_CANVAS_PLATFORM: 'freebsd', TRACE_CANVAS_DISABLE: '1', TRACE_CANVAS_MAP: '' };
   execFileSync(process.execPath, [cli, 'log', 'Fix it', '--thread', 'Line A', '--kind', 'task'], { env, timeout: 10000 });
+  // No folder for the line yet: nothing is started, and it says how to give one.
+  assert.throws(() => execFileSync(process.execPath, [cli, 'dispatch'], { encoding: 'utf8', env, timeout: 20000 }), e => /Not started, nothing assigned: No folder for "Line A"/.test(e.stdout));
+  assert.match(execFileSync(process.execPath, [cli, 'folder', 'Line A', root], { encoding: 'utf8', env, timeout: 10000 }), new RegExp(`^Line A: \\S+ ${root}`));
   const out = execFileSync(process.execPath, [cli, 'dispatch'], { encoding: 'utf8', env, timeout: 20000 });
   assert.match(out, /in tmux session tc-/);
   assert.match(fs.readFileSync(said, 'utf8'), /new-session/);

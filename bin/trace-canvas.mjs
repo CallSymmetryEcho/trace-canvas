@@ -95,15 +95,19 @@ Goals and to-dos
                                                    its closest records
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title (--undo reopens it)
-  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e]
+  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e] [--cwd folder]
                                                    Assign it and print the command that starts the agent on it
   trace-canvas autopilot <line> [--stop] [--print]   Autopilot (beta): until you stop it, the line's agent works every open
                                                    to-do by the decision profile and asks only what it must
-  trace-canvas dispatch [line|to-do...] [--on machine] [--model m] [--effort e] [--all] [--print] [--json]
+  trace-canvas dispatch [line|to-do...] [--on machine] [--model m] [--effort e] [--cwd folder] [--all] [--print] [--json]
                                                    Hand each line's new to-dos (or the to-dos named) to the agent working on it and wake it
                                                    (resume or start in a new terminal window; --print only prints)
                                                    --model, --effort: the agents started or resumed run on them (a running
                                                    session keeps its own: a new one takes its to-dos); an agent with no such flag is an error
+                                                   --cwd: where new sessions start, this once; kept for the line on that machine when it has none
+  trace-canvas folder <line> [folder] [--on machine] [--clear]
+                                                   The line's project folder on a machine (this one, or --on), where its new sessions start;
+                                                   with no folder it shows them. A line with none on a machine is not started there.
 
 Live sessions
   trace-canvas live [--json]                                Running sessions: status, activity, thread
@@ -173,6 +177,7 @@ async function runRows(rows, { run, json }) {
     else if (r.noted && s.status === 'working') console.log(`  → Session ${name} is working: a note is left, and it takes them up when its turn ends. Nothing to paste.${r.command ? `\n    Not to wait, start a new session for them:\n    ${r.command}` : ''}`);
     else if (r.action === 'message') console.log(`  → Running session ${name} (${s.status}${s.name ? `, messaged as ${s.name}` : ''}${s.desktopId ? `, ${s.desktopId}` : ''}): send it this message:\n    ${r.prompt}`);
     else if (r.action === 'busy') console.log(`  → ${who} session ${name} is ${s.status === 'working' ? 'busy' : `running (${s.status}) in its own window`}. Choose:\n    A) paste this into it when it stops:\n       ${r.prompt}\n    B) or start a new session for them:\n       ${r.command}`);
+    else if (r.action === 'nofolder') { console.log(`  → Not started, nothing assigned: ${r.why}`); process.exitCode = 1; }
     else if (r.failed) console.log(`  → Not started${r.tmux && r.tmux.machine ? ` on ${r.tmux.machine}` : ''}: ${r.failed}\n    Run it yourself:\n    ${r.command}`);
     else if (r.detached) console.log(`  → ${r.already ? `Already running${r.tmux.machine ? ` on ${r.tmux.machine}` : ''} in tmux session ${r.tmux.name}` : `${r.action === 'start' ? `A new ${who} session` : `Session ${name} resumed`}${r.tmux.machine ? ` on ${r.tmux.machine}` : ''}, in tmux session ${r.tmux.name}: it keeps running if the window closes or the network drops`}.${r.noWatch ? ` No window opened to watch it (${r.noWatch}).` : ''}\n    Watch it:  ${r.tmux.attach}\n    By hand, without tmux:  ${r.command}`);
     else console.log(`  → ${r.action === 'start' ? `A new ${who} session` : `Session ${name} resumed`}${run ? ' in a new terminal window' : '; run'}:\n    ${r.command}${r.noTmux && r.tmux.machine ? `\n    ${r.tmux.machine} has no tmux: install it there, and agents sent to it keep running when the window closes.` : ''}`);
@@ -361,12 +366,22 @@ async function main() {
       }
       break;
     }
+    case 'folder': {
+      const { setLineFolder, resolveThreadRef } = await import('../src/ops.mjs');
+      const on = str(flag('on', '')) || readConfig().machine, clear = !!flag('clear', false), [ref, dir] = argv;
+      if (!ref) { console.error('Usage: trace-canvas folder <line> [folder] [--on machine] [--clear]'); process.exit(1); }
+      const d0 = readData(), th = dir || clear ? mutate(d => setLineFolder(d, ref, clear ? '' : dir, on)) : d0.threads[resolveThreadRef(d0, ref)];
+      if (!th) { console.error(`No line "${ref}"`); process.exit(1); }
+      const dirs = Object.entries(th.dirs || {});
+      console.log(`${th.name}: ${dirs.length ? dirs.map(([m, f]) => `${m} ${f}`).join('; ') : 'no folder set on any machine'}${th.note && th.note.startsWith('/') ? ` (its own folder here: ${th.note})` : ''}`);
+      break;
+    }
     case 'hand': {
       const { handTo } = await import('../src/ops.mjs');
-      const to = str(flag('to', '')), thread = str(flag('thread', '')), model = str(flag('model', '')), effort = str(flag('effort', ''));
+      const to = str(flag('to', '')), thread = str(flag('thread', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', ''));
       const ref = argv.join(' ').trim();
-      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T] [--model m] [--effort e]'); process.exit(1); }
-      const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined, model, effort }));
+      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T] [--model m] [--effort e] [--cwd folder]'); process.exit(1); }
+      const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined, model, effort, cwd }));
       console.error(r.todo ? `"${r.todo.title}" is assigned to ${to}. Run this to start it:` : `Run this to start ${to} on "${r.thread.name}":`);
       console.log(r.command);
       break;
@@ -376,11 +391,11 @@ async function main() {
       // new session, each in a new terminal window (macOS, or a Linux desktop); a running Claude Code session is messaged by the agent
       // that called this (the skill), since only an agent can reach it.
       const { dispatch, awayCache } = await import('../src/ops.mjs');
-      const on = str(flag('on', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
+      const on = str(flag('on', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
       // --print only shows what would happen: nothing is assigned or saved.
       let rows = [];
       // Other machines are read over ssh in a dry run on a copy, never under the data lock (awayCache in src/ops.mjs).
-      const ask = { refs: argv.filter(Boolean), all, on, model, effort, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
+      const ask = { refs: argv.filter(Boolean), all, on, model, effort, cwd, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
       try { dispatch(readData(), ask); } catch {} // a dry run that only reads other machines; the real one below reports any error
       mutate(d => { rows = dispatch(d, ask); return print ? false : rows; });
       await runRows(rows, { run, json });

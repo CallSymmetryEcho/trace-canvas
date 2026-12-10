@@ -225,3 +225,35 @@ test('a PDF a record links goes the images\' way: handed over as it is, only whe
   assert.deepEqual(readLinkedImage(d, f), { type: 'application/pdf', data: Buffer.from('%PDF-1.4') });
   assert.equal(readLinkedImage(d, path.join(dir, 'other.pdf')).error, 'unlinked');
 });
+
+test('a pull asks the other machine for the path as placed (from the record root), and a copy it cannot write is an error, not the end of the process', async () => {
+  const { pullFile } = await import('../src/git-view.mjs');
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-pull-')), TRACE_CANVAS_MACHINE: 'here' };
+  const there = '/nonexistent-tc/there';
+  const d = { sessions: { s1: { id: 's1', cwd: there, machine: 'mac' } }, commits: { k: { id: 'k', session: 's1', machine: 'mac', links: [], files: ['talk/OUT.md'], root: there + '/proj' } } };
+  const calls = [];
+  await pullFile(d, 'talk/OUT.md', 'k', env, (bin, args, opts, cb) => { calls.push(args.at(-1)); cb(Object.assign(new Error('x'), { code: 3 })); });
+  assert.match(calls[0], new RegExp(`f='${there}/proj/talk/OUT.md'`));
+  // the copy's folder is a file: the write fails inside the ssh callback
+  const d2 = { sessions: { s1: { id: 's1', cwd: there, machine: 'mac' } }, commits: { a: { id: 'a', session: 's1', machine: 'mac', links: [there + '/a.md', there + '/a.md/b.md'] } } };
+  const ok = (bin, args, opts, cb) => cb(null, Buffer.from('# hi'));
+  assert.deepEqual(await pullFile(d2, there + '/a.md', 'a', env, ok), { ok: true });
+  assert.equal((await pullFile(d2, there + '/a.md/b.md', 'a', env, ok)).error, 'pull');
+});
+
+test('a long hostile line renders in linear time: brackets, a heading padded with spaces, a padded table rule', () => {
+  for (const s of ['['.repeat(100000), '!['.repeat(50000), '# a' + ' '.repeat(100000) + 'x', '# ' + '#'.repeat(100000) + 'x', 'a | b\n-' + ' '.repeat(100000) + 'x']) {
+    const t = Date.now(); mdHTML(s); assert.ok(Date.now() - t < 500, `quadratic on ${JSON.stringify(s.slice(0, 12))}`);
+  }
+  assert.equal(mdHTML('## Title ##'), '<h2>Title</h2>');
+  for (const deep of ['>'.repeat(100000) + ' x', Array.from({ length: 3000 }, (_, i) => ' '.repeat(i * 2) + '- x').join('\n')]) assert.match(mdHTML(deep), /x/, 'deep nesting is cut off, not a stack overflow');
+  assert.equal(mdHTML('> > q'), '<blockquote><blockquote><p>q</p></blockquote></blockquote>');
+});
+
+test('a Markdown link is a link only to a web address: javascript:, data: and others stay text', () => {
+  for (const href of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x']) {
+    const html = mdHTML(`see [here](${href}) now`);
+    assert.doesNotMatch(html, /<a /, href);
+  }
+  assert.match(mdHTML('see [here](https://x.org/a) now'), /<a href="https:\/\/x\.org\/a"/);
+});

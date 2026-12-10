@@ -19,24 +19,31 @@ import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { dataFile, readConfig } from './store.mjs';
+import { dataFile, mutate, readConfig } from './store.mjs';
 import { listLive, terminalOf, tmuxBin } from './live.mjs';
 
 export const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`; // POSIX shell quoting
+// A session id as the agents make them (uuids, names of letters, digits, - _ .). An id from synced or imported data is
+// someone else's text: one that is not like this goes into a command quoted, and is never part of a tmux name.
+export const plainId = s => /^\w[\w.-]{0,127}$/.test(String(s));
+const sid = id => plainId(id) ? id : q(id);
+export const tmuxName = id => `tc-${String(id).replace(/[^\w-]/g, '').slice(0, 40)}`;
 
-export const AGENTS = {
+// No prototype: a key from data ("constructor", "toString") finds nothing, where it found Object's own and the lookup
+// went on to call .resume or .name on it (the session list threw for every page).
+export const AGENTS = Object.assign(Object.create(null), {
   // remote: Remote Control on, named after the line, so the session shows in the Claude app (▶ Start).
   // wake: resume the session with a first message (Dispatch).
-  claude: { name: 'Claude Code', resume: id => `claude --resume ${id}`, wake: (id, p, name = '') => `claude --resume ${id} ${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: p => `claude ${q(p)}`, remote: (name, p) => `claude --remote-control=${q(name)} ${q(p)}` },
-  codex: { name: 'Codex', resume: id => `codex resume ${id}`, wake: (id, p) => `codex resume ${id} ${q(p)}`, launch: p => `codex ${q(p)}` },
+  claude: { name: 'Claude Code', resume: id => `claude --resume ${sid(id)}`, wake: (id, p, name = '') => `claude --resume ${sid(id)} ${name ? `--remote-control=${q(name)} ` : ''}${q(p)}`, launch: p => `claude ${q(p)}`, remote: (name, p) => `claude --remote-control=${q(name)} ${q(p)}` },
+  codex: { name: 'Codex', resume: id => `codex resume ${sid(id)}`, wake: (id, p) => `codex resume ${sid(id)} ${q(p)}`, launch: p => `codex ${q(p)}` },
   // ponytail: Gemini's resume flag is unverified until a current gemini-cli is installed.
-  gemini: { name: 'Gemini CLI', resume: id => `gemini --resume ${id}`, wake: (id, p) => `gemini --resume ${id} -i ${q(p)}`, launch: p => `gemini -i ${q(p)}` },
+  gemini: { name: 'Gemini CLI', resume: id => `gemini --resume ${sid(id)}`, wake: (id, p) => `gemini --resume ${sid(id)} -i ${q(p)}`, launch: p => `gemini -i ${q(p)}` },
   // Antigravity CLI (agy, 1.5): its conversation id is the session id.
   // Grok Build (grok, 1.0): it runs Claude Code's own hooks and MCP config (its Claude compatibility, on by default), so it
   // needs no setup of its own; a hook knows it by GROK_SESSION_ID, the tools by their parent process (grokCalls).
-  grok: { name: 'Grok Build', resume: id => `grok -r ${id}`, wake: (id, p) => `grok -r ${id} ${q(p)}`, launch: p => `grok ${q(p)}` },
-  agy: { name: 'Antigravity', resume: id => `agy --conversation ${id}`, wake: (id, p) => `agy --conversation ${id} -i ${q(p)}`, launch: p => `agy -i ${q(p)}` },
-};
+  grok: { name: 'Grok Build', resume: id => `grok -r ${sid(id)}`, wake: (id, p) => `grok -r ${sid(id)} ${q(p)}`, launch: p => `grok ${q(p)}` },
+  agy: { name: 'Antigravity', resume: id => `agy --conversation ${sid(id)}`, wake: (id, p) => `agy --conversation ${sid(id)} -i ${q(p)}`, launch: p => `agy -i ${q(p)}` },
+});
 export const agentOf = key => AGENTS[key] || AGENTS.claude;
 // AppleScript that runs cmd in a new Terminal window and brings it forward (macOS, "Open in Terminal").
 const asText = cmd => `"${String(cmd).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -174,11 +181,12 @@ const remoteCmd = (machine, cmd) => `ssh -t ${machine} ${q(`exec "$SHELL" -lc ${
 // window closes or the network drops. A tmux session of that name (a dispatch started it, or an earlier resume) is
 // attached to instead of running the session twice. No tmux there: the plain resume over ssh. tmux runs the command
 // with the PATH this login shell hands a new tmux server (or the one the person's own tmux already has).
-export const resumeThere = (machine, cmd, id) => remote(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8)} ${q(cmd)}; else ${cmd}; fi`);
+export const resumeThere = (machine, cmd, id) => remote(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s ${tmuxName(String(id).slice(0, 8))} ${q(cmd)}; else ${cmd}; fi`);
 // Opening another machine's session that runs in tmux: its pane (the hook notes it; for an older record, the pane with
 // its tty), shown and attached over ssh. '' when it is not in tmux.
 export function tmuxAttach(s) {
   if (!s.machine || !(s.pane || (s.term === 'tmux' && /^\/dev\/(pts\/|ttys?)\d+$/.test(s.tty || '')))) return '';
+  if ((s.pane && !/^%\d+$/.test(s.pane)) || /[\u0000-\u001f\u007f]/.test(s.tmux || '')) return ''; // another machine's live output: a pane id, a socket path
   const t = s.tmux ? `tmux -S ${q(s.tmux)}` : 'tmux';
   const tty = /^\/dev\/(pts\/|ttys?)\d+$/.test(s.tty || '') ? s.tty : '';
   const find = s.pane ? q(s.pane) : `"$(${t} list-panes -a -F '#{pane_tty} #{pane_id}' | awk '$1=="${s.tty}"{print $2}')"`;
@@ -205,7 +213,8 @@ export function startDetached({ machine, name, cmd }, run = execFile, wait = 3) 
   return new Promise(done => run(file, args, { timeout: 30e3, ...opts }, (err, out, errOut) => {
     if (!err) return done('');
     done(err.code === 3 ? 'no-tmux' : err.code === 4 ? 'exists' : err.code === 5 ? `the agent stopped at once${machine ? ` on ${machine}` : ''}: ${String(out).trim().split('\n').join(' / ')}`
-      : String(errOut || err.message).trim() || `${machine ? 'ssh' : 'tmux'} exited ${err.code}`);
+      // Not err.message: it is the whole command, kilobytes of it.
+      : String(errOut || '').trim() || (err.killed ? `no answer in 30 s${machine ? ` from ${machine}` : ''}` : machine && err.code === 255 ? `${machine} could not be reached over ssh` : `${machine ? 'ssh' : 'tmux'} exited ${err.code}`));
   }));
 }
 /** Opens what a dispatch or Autopilot row needs. With row.tmux (another machine): starts it there in tmux, then opens
@@ -236,7 +245,14 @@ export function typeInto({ machine = '', socket = '', pane = '', tty = '' }, tex
   return new Promise(done => exec(file, args, { timeout: 20e3 }, err => done(!err)));
 }
 /** What a dispatch or Autopilot row needs done: typed into the idle session's tmux pane (row.pane), else its window opened. */
-export async function deliverRow(r, { type = typeInto, ...deps } = {}) {
+export async function deliverRow(r, opts = {}) {
+  const res = await deliver(r, opts);
+  // A hand-over counts once the agent runs (H2). One that did not start leaves its to-dos as they were, so the next
+  // dispatch offers them again instead of taking them for the agent's.
+  if (res.failed && r.assigned) mutate(d => { for (const id of r.assigned) if (d.commits[id] && d.commits[id].assignee === r.agent) delete d.commits[id].assignee; });
+  return res;
+}
+async function deliver(r, { type = typeInto, ...deps } = {}) {
   // A command the system refuses to run at all (E2BIG: an argument past 128 KB) is this row's failure, not the end of the run:
   // the rows after it are still delivered.
   try {
@@ -368,7 +384,7 @@ function agyParent(id, transcript, env) {
   const kept = names.find(n => n.endsWith(`.agent-${id}.json`));
   if (kept) return kept.slice(0, kept.indexOf('.agent-'));
   if (names.includes(`${id}.json`)) return '';
-  const me = terminalOf(env).pid;
+  const me = terminalOf({ ...env, CLAUDE_PID: '' }).pid; // agy's own process, not a Claude Code's it was started from
   const par = listLive(env).filter(s => s.agentKey === 'agy' && s.id !== id && (!me || !s.pid || s.pid === me)).sort((x, y) => (y.lastSeen || 0) - (x.lastSeen || 0))[0];
   if (!par) return '';
   let first = '';

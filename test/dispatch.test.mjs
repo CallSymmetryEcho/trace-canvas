@@ -426,3 +426,76 @@ test('who a line\'s agent is: one answer, a row for each time it went wrong', as
   handleHook({ session_id: 'second', cwd: tmp, hook_event_name: 'UserPromptSubmit', prompt }, env);
   assert.equal(readData(env).threads[tid].autopilot.session, 'first');
 });
+
+test('a dispatch whose agent did not start leaves the to-do unassigned, so the next dispatch offers it again', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-undo-'));
+  const { mutate, readData, createThread, addCommit } = await import('../src/store.mjs');
+  const { dispatch } = await import('../src/ops.mjs');
+  const { deliverRow } = await import('../src/agents.mjs');
+  const ids = mutate(d => { const t = createThread(d, { name: 'Trip' }); return [addCommit(d, { thread: t.id, kind: 'task', title: 'Book' }).id, addCommit(d, { thread: t.id, kind: 'task', title: 'Pack', extra: { assignee: 'codex' } }).id]; });
+  const rows = mutate(d => dispatch(d, { refs: [ids[0]] }));
+  assert.equal(readData().commits[ids[0]].assignee, 'claude');
+  const r = await deliverRow(rows[0], { open: async () => 'no display', detach: () => false });
+  assert.equal(r.failed, 'no display');
+  assert.equal(readData().commits[ids[0]].assignee, undefined); // taken back
+  assert.equal(readData().commits[ids[1]].assignee, 'codex'); // one set before stays
+  assert.equal(mutate(d => dispatch(d, { refs: ['Trip'] })).length, 1); // offered again
+});
+
+test('a stopped session here whose folder is gone is not resumed (cd would fail): its line gets a new session', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-gonecwd-'));
+  const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() };
+  const d = emptyData(), now = Date.now();
+  const [kept, moved] = ['Kept', 'Moved'].map(name => createThread(d, { name }).id);
+  d.sessions.a = { id: 'a', thread: kept, agent: 'Claude Code', cwd: tmp, last: now - 7e6 };
+  d.sessions.b = { id: 'b', thread: moved, agent: 'Claude Code', cwd: path.join(tmp, 'deleted'), last: now - 7e6 };
+  for (const t of [kept, moved]) addCommit(d, { thread: t, kind: 'task', title: 'Go on', ts: now - 6e5 });
+  const by = Object.fromEntries(dispatch(d, { refs: ['Kept', 'Moved'] }, env).map(r => [r.thread.name, [r.action, r.session && r.session.id]]));
+  assert.deepEqual(by, { Kept: ['resume', 'a'], Moved: ['start', undefined] });
+});
+
+test('handing over a merged line hands over the line it was merged into', async () => {
+  const { handTo, mergeThreads } = await import('../src/ops.mjs');
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-handmerged-')) };
+  const d = emptyData(), [a, b] = ['Line A', 'Line B'].map(name => createThread(d, { name }).id);
+  addCommit(d, { thread: b, kind: 'task', title: 'y' });
+  mergeThreads(d, { sources: [b], target: a }, env);
+  const r = handTo(d, { ref: 'Line B', to: 'claude' }, env);
+  assert.equal(r.thread.id, a);
+  assert.match(r.command, new RegExp(`TRACE_CANVAS_THREAD=${a} `));
+});
+
+test('a failed tmux start says why in a line, not with the whole command', async () => {
+  const { startDetached } = await import('../src/agents.mjs');
+  const fail = (code, extra = {}) => (cmd, args, o, cb) => cb(Object.assign(new Error('Command failed: ssh ' + 'x'.repeat(4000)), { code, ...extra }), '', '');
+  assert.equal(await startDetached({ machine: 'lab', name: 'n', cmd: 'x' }, fail(255)), 'lab could not be reached over ssh');
+  assert.equal(await startDetached({ machine: 'lab', name: 'n', cmd: 'x' }, fail(null, { killed: true })), 'no answer in 30 s from lab');
+  assert.equal(await startDetached({ machine: '', name: 'n', cmd: 'x' }, fail(1)), 'tmux exited 1');
+});
+
+test('a machine that is no host name: this machine keeps its own name, a to-do\'s `on` does not stop the dispatch', async () => {
+  const { sessionList } = await import('../src/ops.mjs');
+  const { tmuxAttach } = await import('../src/agents.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-badmachine-'));
+  const keep = process.env.TRACE_CANVAS_MACHINE;
+  process.env.TRACE_CANVAS_MACHINE = "Bob's Mac";
+  try {
+    const env = { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_LANG: 'en' };
+    const d = emptyData(), t = createThread(d, { name: 'Line' }).id;
+    d.sessions.mine = { id: 'mine', thread: t, agent: 'Codex', agentKey: 'codex', cwd: tmp, machine: "Bob's Mac", last: Date.now() };
+    const s = sessionList(d, t).find(x => x.id === 'mine');
+    assert.deepEqual([s.machine, s.resume], ["Bob's Mac", 'codex resume mine']);
+    // Another machine whose name is no host name: its session is not given to a lab machine sharing its home folder,
+    // has no command (it cannot be reached from here), and the list does not throw.
+    d.sessions.far = { id: 'far', thread: t, cwd: '/Users/bob/proj', machine: "Ann's PC", last: 1 };
+    d.sessions.lab1 = { id: 'lab1', thread: t, cwd: '/Users/bob/other', machine: 'lab', last: 1 };
+    const { threadSessions } = await import('../src/ops.mjs');
+    const far = threadSessions(d, t, env).find(x => x.id === 'far');
+    assert.deepEqual([far.machine, far.away, far.command], ["Ann's PC", true, '']);
+    const todo = addCommit(d, { thread: t, kind: 'task', title: 'Somewhere', extra: { on: 'bad host' } });
+    assert.doesNotThrow(() => dispatch(d, { refs: [todo.id], awayLive: () => ({ sessions: [] }) }, env));
+    assert.equal(tmuxAttach({ machine: 'lab', pane: '%1\u0015touch x' }), '');
+  } finally {
+    if (keep === undefined) delete process.env.TRACE_CANVAS_MACHINE; else process.env.TRACE_CANVAS_MACHINE = keep;
+  }
+});

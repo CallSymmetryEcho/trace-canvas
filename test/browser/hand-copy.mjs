@@ -70,6 +70,15 @@ const lit = q => ev(`(async () => { const b = document.querySelector('#q'); b.va
   return [...document.querySelectorAll('.g-row[data-cid]:not(.is-dim)')].some(r => r.textContent.includes('Book the train')); })()`);
 assert.deepEqual([await lit('train book'), await lit('train trip'), await lit('train zebra'), await lit('Book the train')], [true, true, false, true]);
 await lit('');
+// The server cannot read its data file (500): the page says why and keeps the lines it shows, not an empty canvas.
+// A real change on the server makes the page fetch the data again; that fetch gets the 500.
+const kept = await ev(`(async () => { const f = window.fetch, rows = () => [...document.querySelectorAll('.g-row[data-cid]')].filter(r => r.textContent.includes('Book the train')).length;
+  const before = rows();
+  window.fetch = (u, o) => (String(u).startsWith('/api/data') ? Promise.resolve(new Response(JSON.stringify({ error: 'data.json could not be read' }), { status: 500, headers: { 'content-type': 'application/json' } })) : f(u, o));
+  await f('/api/docs/commits/cBrowser', { method: 'PUT', headers: { 'X-Trace-Canvas': '1' }, body: JSON.stringify({ thread: 'inbox', kind: 'idea', title: 'poke', ts: Date.now(), parents: [] }) });
+  await new Promise(r => setTimeout(r, 1500)); window.fetch = f;
+  return { before, after: rows(), toast: document.querySelector('#toast').textContent }; })()`);
+assert.ok(kept.before > 0 && kept.after === kept.before, 'the lines shown stay ' + JSON.stringify(kept)); assert.match(kept.toast, /could not be read/);
 console.log(JSON.stringify({ ok, bad, down, dl, live, peek }, null, 1));
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

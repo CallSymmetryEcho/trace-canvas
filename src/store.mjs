@@ -18,6 +18,21 @@ const ownHome = env => !!env.TRACE_CANVAS_HOME && path.resolve(env.TRACE_CANVAS_
 const lockDir = env => path.join(home(env), '.lock');
 const configFile = env => path.join(home(env), 'config.json');
 
+// One line of a JSON-lines file as an entry: null for a cut line and for JSON that is not an object (null, a number),
+// which every reader skips; read as an entry, such a line threw and ended the whole read.
+// The fields every reader of a record or line takes as they are (a list, text, a time): one of the wrong type, from the
+// page, the phone or an imported file, made every file reader answer 500 (links "abc") or left the page empty (group 7).
+const FIELD = { links: Array.isArray, files: Array.isArray, parents: Array.isArray, aliases: Array.isArray,
+  ts: v => typeof v === 'number' && isFinite(v), title: v => typeof v === 'string', body: v => typeof v === 'string', name: v => typeof v === 'string',
+  thread: v => typeof v === 'string', group: v => typeof v === 'string', parent: v => typeof v === 'string' };
+export const badField = doc => Object.keys(FIELD).find(k => doc[k] != null && !FIELD[k](doc[k]));
+// A time given as text ("2026-12-08", in an exported file or a record saved before the check) and a title given as a number
+// are read into shape, for every collection, before the check: refused, they made a page import half fail and such a record
+// impossible to edit. Numbers stay as they are (parseTs would take a small one for seconds).
+export const shapeDoc = doc => ({ ...doc, ...(typeof doc.ts === 'string' ? { ts: parseTs(doc.ts) } : {}), ...(typeof doc.title === 'number' ? { title: String(doc.title) } : {}) });
+const badImport = (col, doc) => { const bad = doc && typeof doc === 'object' && badField(shapeDoc(doc)); if (bad) throw new Error(`${col} ${doc.id}: ${bad} has the wrong type, so nothing was imported`); };
+export const checkImport = data => { for (const col of COLS) { const v = data && data[col]; for (const doc of Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []) badImport(col, doc); } };
+export const jsonLine = l => { try { const j = JSON.parse(l); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
 export const uid = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 // Stable ids: the same session captured twice, or the same repository's line on two machines, gets one id.
 export function hashId(prefix, s) {
@@ -32,33 +47,51 @@ function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 
 // hooks and the bind tools write it.
 export function emptyData() { return { version: 1, threads: {}, commits: {}, edges: {}, sessions: {} }; }
 
+// Only a missing file is an empty canvas. A file that cannot be read (cut short, not JSON) throws: read as empty, the
+// next write (any hook, the page, a sync) would replace the whole canvas with nothing.
 export function readData(env) {
-  try {
-    const d = JSON.parse(fs.readFileSync(dataFile(env), 'utf8'));
-    for (const c of [...COLS, 'sessions']) if (!d[c] || typeof d[c] !== 'object' || Array.isArray(d[c])) d[c] = {};
-    return d;
-  } catch {
-    return emptyData();
+  let text;
+  try { text = fs.readFileSync(dataFile(env), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return emptyData(); throw e; }
+  let d;
+  try { d = JSON.parse(text); } catch (e) { d = e; }
+  if (!d || typeof d !== 'object' || Array.isArray(d) || d instanceof Error) {
+    throw new Error(`${dataFile(env)} could not be read (${d instanceof Error ? d.message : 'not a canvas'}), so nothing was written. Repair the file or put a backup in its place.`);
   }
+  for (const c of [...COLS, 'sessions']) if (!d[c] || typeof d[c] !== 'object' || Array.isArray(d[c])) d[c] = {};
+  return d;
 }
 
-function writeData(d, env) {
-  const file = dataFile(env);
+// Written whole or not at all: a process killed half way leaves the old file, never half of the new one.
+// A write that fails (a full disk) leaves no .tmp beside the file.
+function writeWhole(file, text) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(d));
-  fs.renameSync(tmp, file);
+  try { fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+}
+// A canvas that is a link (kept in a synced folder) is written where it points: renamed over, the link became a file of
+// its own here and the canvas there got nothing more. A link to nothing (that folder not mounted) is not written over.
+// config.json is not followed: a link into a dotfiles repository would get the phone's token and this folder's homeId.
+function writeData(d, env) {
+  let file = dataFile(env);
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    try { file = fs.realpathSync(file); } catch { throw new Error(`${dataFile(env)} is a link to ${fs.readlinkSync(dataFile(env))}, which is not there (a folder not mounted?), so nothing was written.`); }
+  }
+  writeWhole(file, JSON.stringify(d));
 }
 
 export function withLock(fn, env) {
   fs.mkdirSync(home(env), { recursive: true });
   const dir = lockDir(env);
-  const start = Date.now();
   for (;;) {
     try { fs.mkdirSync(dir); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
+      // Only a lock this old is one a killed process left behind. A waiter never takes a younger one however long it has
+      // waited: the holder is still writing, and its write would replace the waiter's.
+      // ponytail: age, not the holder's pid; a write that takes 15 s (a canvas many times today's) would need the pid.
       let stale = false;
-      try { stale = Date.now() - fs.statSync(dir).mtimeMs > 5000; } catch {} // the lock went away meanwhile: the loop tries again
-      if (stale || Date.now() - start > 4000) { try { fs.rmdirSync(dir); } catch {} continue; } // another process removed it first
+      try { stale = Date.now() - fs.statSync(dir).mtimeMs > 15000; } catch {} // the lock went away meanwhile: the loop tries again
+      // A stale lock may be a file or hold files (not one this code made): removed all the same. One that cannot be removed
+      // is an error, not a loop that spins forever.
+      if (stale) { try { fs.rmSync(dir, { recursive: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; } continue; } // ENOENT: another process removed it first
       sleepSync(10);
     }
   }
@@ -120,11 +153,17 @@ export function machineName(env = process.env) {
 const realPlace = p => { try { return fs.realpathSync(String(p)); } catch { return path.resolve(String(p)); } };
 export const samePlace = (a, b) => !!a && !!b && realPlace(a) === realPlace(b);
 export const insidePlace = (p, dir) => { if (!p || !dir) return false; const a = realPlace(p), b = realPlace(dir); return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
+// A config file that cannot be read is not replaced by the patch alone: that lost the phone token, the map and the
+// data folder's sync id (homeId), after which the sync refused to write. Reading it (readConfig) still falls back to the defaults.
 export function writeConfig(patch, env) {
   fs.mkdirSync(home(env), { recursive: true });
-  let file = {};
-  try { file = JSON.parse(fs.readFileSync(configFile(env), 'utf8')); } catch {} // no config file yet: the defaults
-  fs.writeFileSync(configFile(env), JSON.stringify({ ...file, ...patch }, null, 2));
+  let file = {}, text = null;
+  try { text = fs.readFileSync(configFile(env), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; } // no config file yet: the defaults
+  if (text !== null) {
+    try { file = JSON.parse(text); } catch (e) { file = e; }
+    if (!file || typeof file !== 'object' || Array.isArray(file) || file instanceof Error) throw new Error(`${configFile(env)} could not be read, so the setting was not saved. Repair the file (or remove it to start from the defaults).`);
+  }
+  writeWhole(configFile(env), JSON.stringify({ ...file, ...patch }, null, 2));
 }
 
 export function toArrays(d) {
@@ -136,7 +175,8 @@ export function threadIdOf(d, c) { return c && c.thread && d.threads[c.thread] ?
 // A line by id or by key. A combine leaves the folded lines' ids and keys on the line that kept
 // their records (aliases), so bindings and folders that pointed at them still find it.
 const aliased = (d, ref) => Object.values(d.threads).find(t => (t.aliases || []).includes(ref)) || null;
-export const threadById = (d, id) => (id && (d.threads[id] || aliased(d, id))) || null;
+// Own lines only: a name such as "constructor" is a line's name, not something every object has.
+export const threadById = (d, id) => (id && ((Object.hasOwn(d.threads, id) && d.threads[id]) || aliased(d, id))) || null;
 export const threadByKey = (d, key) => (key && (Object.values(d.threads).find(t => t.key === key) || aliased(d, key))) || null;
 // The line that keeps a combine's records takes the first key if it had none; the folded lines'
 // ids and other keys become its aliases. app/index.html does the same in mergeMany.
@@ -221,12 +261,16 @@ export function lastCommit(d, tid) {
   return best;
 }
 
+// A name as typed either way: full-width ASCII and the ideographic space (论文：x, Ａ) as half-width, runs of spaces as one,
+// any case. Only that: NFKC also made ① 1, Ⅱ II and ₂ 2, so 实验① and 实验1 became one line.
+export const nameKey = s => String(s || '').replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
 export function findThreadByName(d, name) {
-  const n = String(name || '').trim().toLowerCase();
+  // Full- and half-width forms (论文：x and 论文:x) and runs of spaces are one name: either made a second line.
+  const key = nameKey, n = key(name);
   if (!n) return null;
   if (n === INBOX || n === '收件箱') return INBOX;
-  if (d.threads[name]) return name;
-  for (const t of Object.values(d.threads)) if ((t.name || '').trim().toLowerCase() === n) return t.id;
+  if (Object.hasOwn(d.threads, name)) return name;
+  for (const t of Object.values(d.threads)) if (key(t.name) === n) return t.id;
   return null;
 }
 
@@ -257,7 +301,9 @@ export function createThread(d, { id, name, key = null, parent = null, forkOf = 
 
 export function ensureThread(d, name) {
   const t = threadById(d, name); // an id, also one a line had before it got a stable one
-  return t ? t.id : findThreadByName(d, name) || createThread(d, { name: String(name).trim() }).id;
+  const nm = String(name).trim().slice(0, 120); // as a line keeps it: found by the full name, a longer one made a new line every time
+  if (!t && !nm) throw new Error('A line needs a name: this one is blank'); // it made a line called "Thread"
+  return t ? t.id : findThreadByName(d, nm) || createThread(d, { name: nm }).id;
 }
 
 // A to-do is a task meant to be ticked. The first instruction of a session, which hooks and
@@ -273,7 +319,7 @@ export const AUTOPILOT_WORKER = /^(Worker|并行)\s*[:：]/i;
 // The record an Autopilot agent writes when it has done what is open, before it waits for more (src/ops.mjs).
 export const AUTOPILOT_END = /^Autopilot (summary|小结)/i;
 // Self-iteration (evolve): each round ends in one decision titled "Evolve round N: kept|reverted · …" (src/ops.mjs evolveRules).
-export const EVOLVE_ROUND = /^(Evolve round|自迭代\s*第?)\s*\d+/i;
+export const EVOLVE_ROUND = /^(Evolve round|自迭代(?:\s*第)?)\s*\d+/i;
 /** A line's self-iteration settings as given (the page or the API): the measure is required, the budget is capped. */
 export function evolveConfig(e) {
   if (!e || typeof e !== 'object') return null;
@@ -281,17 +327,21 @@ export function evolveConfig(e) {
   if (!metric) throw new Error('Self-iteration needs a measure: how a round is judged better or worse');
   return { metric, rounds: num(e.rounds, 1, 20, 5), hours: num(e.hours, 1, 168, 24), limits: String(e.limits || '').trim().slice(0, 600) };
 }
-export function addCommit(d, { thread, kind = 'idea', title, body = '', links = [], agent = '', ts = Date.now(), parents, extra = {} }) {
+// `last`: a Map of each line's last record, kept across many calls (an import): finding it by a scan of every record each
+// time made importing 5000 records into a 40000-record canvas take 34 s, past the 15 s after which others take the lock.
+export function addCommit(d, { thread, kind = 'idea', title, body = '', links = [], agent = '', ts = Date.now(), parents, extra = {} }, last = null) {
   // A record for a merged line goes to the line it was merged into (the merge record itself stays where it is put).
   const at = thread === INBOX ? null : threadById(d, thread), tid = at ? (kind === 'merge' ? at : leadsTo(d, at)).id : INBOX;
-  const prev = extra.quest ? null : lastCommit(d, tid);
+  // Given parents (git history, a merge, a fork) need no scan for the line's last record: it went unused.
+  const prev = extra.quest || parents ? null : last && last.has(tid) ? last.get(tid) : lastCommit(d, tid);
   const c = {
     id: uid('c'), thread: tid, kind: KINDS.includes(kind) ? kind : 'agent',
     title: String(title || '').slice(0, 500), body: String(body || '').slice(0, 8000),
-    links: (links || []).map(String).slice(0, 20), agent: String(agent || ''), ts,
+    links: (Array.isArray(links) ? links : []).filter(l => typeof l === 'string' || typeof l === 'number').map(String).slice(0, 20), agent: String(agent || ''), ts, // a link that is an object was kept as "[object Object]"
     parents: parents || (prev ? [prev.id] : []), done: false, machine: machineName(current), ...extra,
   };
   d.commits[c.id] = c;
+  if (last && !extra.quest) { if (parents) last.delete(tid); else last.set(tid, prev && !(c.ts > prev.ts) ? prev : c); } // as lastCommit would find it: the latest, the first of equals
   const t = d.threads[tid];
   if (t && t.status === 'parked' && kind !== 'merge') t.status = 'active';
   return c;
@@ -307,12 +357,13 @@ export function parseTs(v) {
 // (one JSON object, an array of them, or JSON lines).
 export function importText(d, text, { defaultThread = INBOX } = {}) {
   text = String(text || '').trim();
-  let data = null;
-  try { data = JSON.parse(text); } catch {} // not JSON: read below as text, or refused there
+  let data = null, bad = '';
+  try { data = JSON.parse(text); } catch (e) { bad = e.message; } // not JSON: read below as text, or refused there
   const validId = id => typeof id === 'string' && /^[\w\-.~:@+]{1,180}$/.test(id);
   if (data && !Array.isArray(data) && typeof data === 'object' && (Array.isArray(data.threads) || Array.isArray(data.commits))) {
     let n = 0;
-    for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = { ...doc }; n++; }
+    checkImport(data);
+    for (const col of COLS) for (const doc of data[col] || []) if (doc && validId(doc.id)) { d[col][doc.id] = col === 'commits' ? { ...doc, ts: parseTs(doc.ts), title: String(doc.title ?? '') } : shapeDoc(doc); n++; }
     return n;
   }
   let recs;
@@ -320,20 +371,24 @@ export function importText(d, text, { defaultThread = INBOX } = {}) {
   else if (data && typeof data === 'object') recs = [data];
   else recs = text.split('\n').map(l => { const s = l.trim().replace(/,$/, ''); if (!s.startsWith('{')) return null; try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
   let n = 0;
+  const last = new Map(); // each line's last record, for the next one to hang from
   for (const r of recs) {
     if (!r || typeof r !== 'object') continue;
     const title = String(r.title || r.summary || r.text || '').trim();
     if (!title) continue;
     addCommit(d, {
-      thread: r.thread ? ensureThread(d, String(r.thread)) : defaultThread,
+      // Blank, 0 or false: the default line, as before (a blank name now throws in ensureThread).
+      thread: r.thread == null || (typeof r.thread !== 'object' && !String(r.thread || '').trim()) ? defaultThread : typeof r.thread === 'object' ? (() => { throw new Error(`"${title.slice(0, 60)}": its thread is not a name, so nothing was imported`); })() : ensureThread(d, String(r.thread)),
       kind: ['idea', 'task', 'agent', 'decision', 'note'].includes(r.kind) ? r.kind : 'agent',
       title,
       body: typeof r.body === 'string' ? r.body : (r.body ? JSON.stringify(r.body) : ''),
       links: Array.isArray(r.links) ? r.links : (r.link ? [r.link] : []),
       agent: r.agent || '', ts: parseTs(r.ts),
-    });
+    }, last);
     n++;
   }
+  // A truncated backup or the wrong file read as nothing, and the import said it took 0 items as if done. Empty input or [] stays a quiet 0; a package.json, a transcript or [{"id":1}] read as nothing is refused.
+  if (!n && text && !(Array.isArray(data) && !data.length)) throw new Error(`Nothing there reads as records${/^[[{]/.test(text) && bad ? ` (not whole JSON: ${bad})` : ''}; nothing was imported`);
   return n;
 }
 

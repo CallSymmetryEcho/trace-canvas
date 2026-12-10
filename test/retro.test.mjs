@@ -156,3 +156,47 @@ test('a retro reads from where the last one ended up to now by default, or the r
   // Everything again: since 0.
   assert.equal((await runRetro(d, th.id, { env, ask, lang: 'en', since: 0 })).prompts, all.length);
 });
+
+test('an agent that exits without reading a long prompt is an error, not the end of the server; odd answers and repeats do no harm', async () => {
+  const { askAgent, rankRetro } = await import('../src/retro.mjs');
+  const { precedents } = await import('../src/precedents.mjs');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-ask-'));
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await assert.rejects(askAgent('x'.repeat(400000), { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } }), /exited with 1/);
+  // the model's answer with text where a list goes
+  assert.doesNotThrow(() => rankRetro([{ i: 1, ts: 1 }], [{ title: 'a', messages: '1,2' }, 'x', null]));
+  assert.deepEqual(rankRetro([], { items: 1 }), []);
+  // a rule applied to the line twice is one decision
+  const d = emptyData(), th = createThread(d, { name: 'L' });
+  const c = addCommit(d, { thread: th.id, kind: 'note', title: 'Retro', extra: { retro: { items: [{ rule: 'Ask first', layer: 'line' }] } } });
+  applyRetro(d, { record: c.id, n: 1, layer: 'line' }); applyRetro(d, { record: c.id, n: 1, layer: 'line' });
+  assert.equal(Object.values(d.commits).filter(x => x.kind === 'decision' && x.title === 'Ask first').length, 1);
+  // a negative limit is not "all but one"
+  for (let i = 0; i < 5; i++) addCommit(d, { thread: th.id, kind: 'decision', title: `Ask first ${i}` });
+  assert.ok(precedents(d, 'ask', { limit: -1 }).length <= 1);
+});
+
+test('a retro rule for a line whose folder is the home folder is not written into the home folder\'s AGENTS.md and CLAUDE.md', () => {
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-retro-home-')), HOME = process.env.HOME;
+  fs.writeFileSync(path.join(fake, 'AGENTS.md'), '# every project\n');
+  process.env.HOME = fake; // never the real one, even if this fails
+  try {
+    const d = { threads: { t1: { id: 't1', name: 'errands', note: fake } }, commits: {}, edges: {}, sessions: { s1: { id: 's1', thread: 't1', cwd: fake } } };
+    d.commits.r = { id: 'r', thread: 't1', kind: 'note', title: 'Retro', ts: 1, retro: { items: [{ title: 'x', rule: 'Ask first', layer: 'project' }] } };
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, { ...process.env, HOME: fake }), /no project folder on this machine: apply the rule to the line, or to long-term memory/);
+    assert.equal(fs.readFileSync(path.join(fake, 'AGENTS.md'), 'utf8'), '# every project\n');
+    assert.ok(!fs.existsSync(path.join(fake, 'CLAUDE.md')));
+    // A link to the home folder, and HOME with a trailing slash, are the home folder too.
+    const link = path.join(path.dirname(fake), path.basename(fake) + '-link'); fs.symlinkSync(fake, link);
+    d.threads.t1.note = link; d.sessions.s1.cwd = link;
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, process.env), /no project folder/);
+    process.env.HOME = fake + '/'; d.threads.t1.note = fake;
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, process.env), /no project folder/);
+    // The line's own folder is the home folder: not another project one of its sessions once ran in.
+    const other = path.join(fake, 'other'); fs.mkdirSync(other); d.sessions.s2 = { id: 's2', thread: 't1', cwd: other };
+    assert.throws(() => applyRetro(d, { record: 'r', n: 1 }, process.env), /no project folder/);
+    assert.deepEqual(fs.readdirSync(other), []);
+    assert.equal(fs.readFileSync(path.join(fake, 'AGENTS.md'), 'utf8'), '# every project\n');
+    assert.ok(!fs.existsSync(path.join(fake, 'CLAUDE.md')));
+  } finally { process.env.HOME = HOME; }
+});

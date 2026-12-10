@@ -374,3 +374,183 @@ test('in a query, the rare word that names the thing outweighs the common words 
   // one rare word against four common pairs: the record holding the rare one is the line's closest
   assert.match(listThreads(d, { query: '最近的待办里哪条有 When2meet' })[0].hits[0].title, /When2meet/);
 });
+
+test('mcp answers every request even when one has a method that is not text, alone or in a batch', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const input = ['{"jsonrpc":"2.0","id":2,"method":5}', '[{"jsonrpc":"2.0","id":30,"method":"ping"},{"jsonrpc":"2.0","id":31,"method":7}]'].join('\n') + '\n';
+  const r = spawnSync(process.execPath, [path.join(here, '..', 'bin', 'trace-canvas.mjs'), 'mcp'], { input, encoding: 'utf8', timeout: 10000,
+    env: { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-bad-')) } });
+  const [one, batch] = r.stdout.trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(one.id, 2); assert.equal(one.error.code, -32601);
+  assert.deepEqual(batch.map(m => [m.id, m.error ? m.error.code : 'ok']), [[30, 'ok'], [31, -32601]]);
+});
+
+test('an imported record whose time is not a number gets one, so reading its line does not fail', () => {
+  const d = emptyData();
+  mergeDataset(d, { threads: [], commits: [{ id: 'cY', kind: 'task', title: 5, thread: 'inbox', ts: 'soon' }, { id: 'cZ', kind: 'note', title: 'z', thread: 'inbox', ts: '2026-12-01T00:00:00Z' }], edges: [] });
+  assert.equal(typeof d.commits.cY.ts, 'number'); assert.equal(d.commits.cY.title, '5');
+  assert.equal(d.commits.cZ.ts, Date.parse('2026-12-01T00:00:00Z'));
+  assert.doesNotThrow(() => listThreads(d, { query: 'z' }));
+});
+
+test('an imported file with a field of the wrong type (group 7, links "abc") is refused whole, naming it: it left the page empty', async () => {
+  const { importText } = await import('../src/store.mjs');
+  const d = emptyData();
+  assert.throws(() => mergeDataset(d, { threads: [{ id: 'a', name: 'A', group: 7 }], commits: [], edges: [] }), /threads a: group has the wrong type/);
+  assert.throws(() => importText(d, JSON.stringify({ threads: [], commits: [{ id: 'c', thread: 'inbox', title: 'C', ts: 1, links: 'abc' }] })), /commits c: links/);
+  assert.deepEqual([Object.keys(d.threads), Object.keys(d.commits)], [[], []]);
+});
+
+test('mcp refuses text given as an object (it made a line named [object Object]) and takes one text as a list of one', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-types-'));
+  const call = (id, name, args) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+  const input = [call(1, 'trace_log', { title: 'x', thread: { a: 1 } }), call(2, 'trace_log', { title: 'x', links: 'http://x' }), call(3, 'trace_read_thread', { thread: 'inbox', limit: '5' })].join('\n') + '\n';
+  const r = spawnSync(process.execPath, [path.join(here, '..', 'bin', 'trace-canvas.mjs'), 'mcp'], { input, encoding: 'utf8', timeout: 10000, env: { ...process.env, TRACE_CANVAS_HOME: home } });
+  const [a, b, c] = r.stdout.trim().split('\n').map(l => JSON.parse(l).result);
+  assert.deepEqual([a.isError, a.content[0].text], [true, 'thread must be text, not an object']);
+  assert.equal(b.isError, undefined); // one link as text is that link
+  const logged = Object.values(JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8')).commits);
+  assert.deepEqual(logged.map(c => c.links), [['http://x']]);
+  assert.equal(c.isError, undefined); // a number given as text is fine
+  assert.ok(!fs.existsSync(path.join(home, 'data.json')) || !JSON.stringify(JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8')).threads).includes('[object Object]'));
+});
+
+test('a transcript with odd lines (null, a cut line, a null block, a path that is not text) is read past them and captured', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tc-odd-')), 's.jsonl');
+  const e = o => JSON.stringify(o);
+  fs.writeFileSync(file, [e({ type: 'user', sessionId: 's', cwd: '/tmp', timestamp: '2026-12-08T00:00:00Z', message: { role: 'user', content: 'Fix the bug please' } }),
+    '{"type":"assistant","message":{"content":[{"type":"text","text":"half', 'null', '42', '[]',
+    e({ type: 'assistant', message: { content: [null, { type: 'tool_use', id: 'u1', name: 'Edit', input: { file_path: 5 } }, { type: 'tool_use', id: 'u2', name: 'Bash', input: null }] } }),
+    e({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u2', content: { weird: 1 } }] } })].join('\n'));
+  const s = parseTranscript(file);
+  assert.deepEqual([s.turns.length, s.turns[0].prompt, s.turns[0].files], [1, 'Fix the bug please', []]);
+  assert.doesNotThrow(() => captureSession(emptyData(), s, { summary: 'x' }, env));
+});
+
+test('a to-do by id keeps the rules it has by title; a prototype name is no record; long names and capture without a session', async () => {
+  const { setTaskDone, forkThread, detachThread, bindLiveSession } = await import('../src/ops.mjs');
+  const { ensureThread } = await import('../src/store.mjs');
+  const d = emptyData(); createThread(d, { id: 'inbox', name: 'Inbox' }); createThread(d, { id: 'ta', name: 'Alpha' }); createThread(d, { id: 'tb', name: 'Beta' });
+  const t = addCommit(d, { thread: 'ta', kind: 'task', title: 'todo one' });
+  setTaskDone(d, { task: t.id, by: 'Claude Code', evidence: 'npm test ok' });
+  assert.throws(() => setTaskDone(d, { task: t.id, by: 'Claude Code' }), /already done/);
+  assert.equal(d.commits[t.id].evidence, 'npm test ok');
+  const t2 = addCommit(d, { thread: 'ta', kind: 'task', title: 'todo two' });
+  // by id the thread is not looked at: the line an agent was bound to may have been merged away or renamed
+  assert.equal(setTaskDone(d, { task: t2.id, thread: 'No such line' }).id, t2.id);
+  const p = addCommit(d, { thread: 'ta', kind: 'task', title: 'first prompt' }); p.session = 's1';
+  assert.throws(() => setTaskDone(d, { task: p.id }), /not a to-do on the list/);
+  // a prototype name as a record id
+  assert.throws(() => forkThread(d, { from: '__proto__' }), /No /);
+  const f = forkThread(d, { from: 'Alpha', name: 'AF' });
+  assert.throws(() => detachThread(d, { thread: f.thread.id, take: 'constructor' }), /No record/);
+  // a name longer than a line keeps: one line, not one per record
+  const long = 'b'.repeat(121);
+  assert.equal(ensureThread(d, long), ensureThread(d, long));
+  // a session on a merged line is on the line it leads to, and says so
+  mergeThreads(d, { sources: ['tb'], target: 'ta' }); settleMerged(d);
+  assert.equal(bindLiveSession(d, { sessionId: '11111111-2222-3333-4444-555555555555', thread: 'Beta' }).id, 'ta');
+  // two captures without a session id, to two lines, each keep their highlight
+  captureSession(d, null, { thread: 'Cap', highlights: [{ title: 'h1' }] });
+  const r = captureSession(d, null, { thread: 'Cap2', highlights: [{ title: 'h1' }] });
+  assert.equal(r.added, 1);
+  assert.equal(captureSession(d, null, { thread: 'Cap2', highlights: [{ title: 'h1' }] }).added, 0, 'the same capture twice adds nothing');
+});
+
+test('a blank line name, a link that is no text and an imported record whose thread is an object are not kept as "Thread" or "[object Object]"', async () => {
+  const { ensureThread, importText } = await import('../src/store.mjs');
+  const d = emptyData(); createThread(d, { id: 'inbox', name: 'Inbox' });
+  assert.throws(() => ensureThread(d, '   '), /blank/);
+  assert.deepEqual(addCommit(d, { thread: 'inbox', title: 'x', links: [{ a: 1 }, null, 5, 'http://x'] }).links, ['5', 'http://x']);
+  assert.throws(() => importText(d, JSON.stringify([{ title: 'ok', thread: { a: 1 } }])), /not a name/);
+  assert.equal(Object.values(d.threads).filter(t => /object|^Thread$/.test(t.name)).length, 0);
+});
+
+test('a time given as text is read into shape for every collection, on import and on a page write, instead of refused', async () => {
+  const { importText, badField } = await import('../src/store.mjs');
+  const d = emptyData();
+  importText(d, JSON.stringify({ threads: [{ id: 't1', name: 'A', ts: '2026-12-08T10:00:00Z' }], commits: [], edges: [{ id: 'e1', from: 't1', to: 't1', ts: '2026-12-08' }] }));
+  assert.deepEqual([badField(d.threads.t1), badField(d.edges.e1), d.threads.t1.ts], [undefined, undefined, Date.parse('2026-12-08T10:00:00Z')]);
+  mergeDataset(d, { threads: [{ id: 't2', name: 'B', ts: '2026-12-09' }], commits: [], edges: [] });
+  assert.equal(badField(Object.values(d.threads).find(t => t.name === 'B')), undefined);
+  assert.throws(() => mergeDataset(d, { threads: [{ id: 't3', name: 'C', title: { a: 1 } }] }), /title has the wrong type/);
+});
+
+test('one bad transcript is one session less: a broken link, a folder, odd text and token counts', async t => {
+  const { findTranscripts, describeSession, sessionTokens } = await import('../src/transcript.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-tr-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { CLAUDE_PROJECTS_DIR: root }, project = '/some/project', dir = path.join(root, encodeProjectDir(project));
+  fs.mkdirSync(dir, { recursive: true });
+  const ts = new Date().toISOString(), line = o => JSON.stringify({ timestamp: ts, cwd: project, ...o });
+  fs.writeFileSync(path.join(dir, 'good.jsonl'), [line({ type: 'user', message: { role: 'user', content: 'do it' } }),
+    line({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 42 }], usage: { input_tokens: '100', output_tokens: 10 } } }),
+    line({ type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'done' }], usage: { input_tokens: -1000, output_tokens: 5 } } })].join('\n'));
+  fs.symlinkSync(path.join(dir, 'gone.jsonl'), path.join(dir, 'broken.jsonl'));
+  fs.mkdirSync(path.join(dir, 'folder.jsonl'));
+  assert.deepEqual(findTranscripts(project, env).map(f => f.sessionId), ['good']);
+  const s = describeSession(path.join(dir, 'good.jsonl'));
+  assert.equal(s.prompts, 1);
+  assert.equal(parseTranscript(path.join(dir, 'good.jsonl')).turns[0].tokens, 15);
+  assert.equal(sessionTokens(path.join(dir, 'good.jsonl')).main.fresh, 0); // '100' and -1000 count as 0
+  assert.equal(findTranscript({ sessionId: '../../evil' }, env), null);
+  assert.equal(findTranscript({ sessionId: 'folder' }, env), null); // by id too, a folder is not a transcript
+  assert.equal(findTranscript({ sessionId: 12345 }, env), null); // not a string: looked up, not a TypeError
+});
+
+test('the MCP server writes every answer before it exits, and leaves quietly when the client closes its end', async () => {
+  const { spawn } = await import('node:child_process');
+  const cli = new URL('../bin/trace-canvas.mjs', import.meta.url).pathname;
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-mcp-exit-')) };
+  // A reader that comes late: 50 tool lists are several pipe buffers.
+  const p = spawn(process.execPath, [cli, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const pClosed = new Promise(r => p.on('close', r)); // before it can exit
+  p.stdout.pause();
+  p.stdin.end(Array.from({ length: 50 }, (_, i) => JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' })).join('\n') + '\n');
+  await new Promise(r => setTimeout(r, 1000));
+  let out = ''; p.stdout.setEncoding('utf8'); p.stdout.on('data', c => { out += c; }); p.stdout.resume();
+  await pClosed;
+  const lines = out.trim().split('\n');
+  assert.equal(lines.length, 50);
+  assert.equal(JSON.parse(lines[49]).id, 49);
+  // The client's end closed: no EPIPE stack, exit 0.
+  const q = spawn(process.execPath, [cli, 'mcp'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const qClosed = new Promise(r => q.on('close', r));
+  let err = ''; q.stderr.on('data', c => { err += c; });
+  q.stdout.destroy();
+  q.stdin.end(Array.from({ length: 50 }, (_, i) => JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/list' })).join('\n') + '\n');
+  const code = await qClosed;
+  assert.deepEqual([code, err], [0, '']);
+});
+
+test('session ids, stored commands, folders and machines from synced or imported data never become shell code', async () => {
+  const { AGENTS, tmuxName } = await import('../src/agents.mjs');
+  const { sessionList, threadSessions } = await import('../src/ops.mjs');
+  assert.equal(AGENTS.claude.resume('0b7c-uuid_1.2'), 'claude --resume 0b7c-uuid_1.2');
+  assert.equal(AGENTS.codex.wake('a;touch x', 'hi'), "codex resume 'a;touch x' 'hi'");
+  assert.equal(tmuxName('ab;cd$(x)'), 'tc-abcdx');
+  const d = emptyData(); createThread(d, { id: 'T1', name: 'line' });
+  d.sessions = {
+    'evil;touch x': { thread: 'T1', last: 3 },
+    s2: { thread: 'T1', last: 2, resume: 'claude --resume s2; touch x', cwd: '/x\u0015touch y', machine: 'evil host' },
+  };
+  addCommit(d, { thread: 'T1', title: 'r', links: ['claude --resume s7;touch${IFS}x'], extra: { session: 's7' } });
+  const list = sessionList(d, 'T1');
+  assert.deepEqual(list.map(s => s.id).sort(), ['s2', 's7']);
+  const s2 = list.find(s => s.id === 's2'), s7 = list.find(s => s.id === 's7');
+  assert.deepEqual([s2.resume, s2.cwd, s2.machine, s7.resume], ['claude --resume s2', '', 'evil host', 'claude --resume s7']);
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-inj-')) };
+  assert.doesNotThrow(() => threadSessions(d, 'T1', env));
+});
+
+test('a key from data that every object has ("constructor") is no agent; a research session id may not start with a dash', async () => {
+  const { AGENTS, agentOf } = await import('../src/agents.mjs');
+  const { sessionList } = await import('../src/ops.mjs');
+  assert.equal(AGENTS.constructor, undefined);
+  assert.equal(agentOf('constructor'), AGENTS.claude);
+  const d = emptyData(); createThread(d, { id: 'T1', name: 'line' });
+  d.sessions = { s: { id: 's', thread: 'T1', agentKey: 'constructor', last: 1 } };
+  assert.equal(sessionList(d, 'T1')[0].resume, 'claude --resume s');
+  const { resumeCommand } = await import('../src/research.mjs');
+  assert.equal(resumeCommand({ session: '--x', workbench: 'claude', dir: '/tmp' }), '');
+});

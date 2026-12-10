@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { COLS, canonicalize, dataFile, home, mutate, readConfig, writeConfig } from './store.mjs';
+import { COLS, canonicalize, dataFile, home, jsonLine, mutate, readConfig, writeConfig } from './store.mjs';
 
 const KINDS = [...COLS, 'sessions'];
 const RED = '[redacted]';
@@ -45,15 +45,20 @@ function exportDoc(k, doc) {
   return deep(d);
 }
 
-function readFile(file) {
+function readFile(file, theirs = false) {
   const docs = new Map();
   let head = null;
   if (!fs.existsSync(file)) return { head, docs };
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     if (j.k === 'machine') head = j;
-    else if (KINDS.includes(j.k) && j.id) docs.set(`${j.k}/${j.id}`, { ...j, h: j.del ? 'del' : canonical(j.doc) });
+    // a document that is no record (null, missing, a list: a file cut short or edited by hand) would be saved as it is and
+    // stop every reader of the data on every machine that syncs, and be written back out: it is not an entry
+    // From another machine, nor is one whose ts is text that is no date ("soon"): taken, it stopped the readers that
+    // format it (find, trace_list_threads) here too. Only that, and only theirs: our own file is read as it is, or a
+    // record saved in an older shape counts as changed at every sync and is committed again each time (R26).
+    else if (KINDS.includes(j.k) && j.id && (j.del || (j.doc && typeof j.doc === 'object' && !Array.isArray(j.doc) && !(theirs && typeof j.doc.ts === 'string' && isNaN(new Date(j.doc.ts)))))) docs.set(`${j.k}/${j.id}`, { ...j, h: j.del ? 'del' : canonical(j.doc) });
   }
   return { head, docs };
 }
@@ -73,7 +78,7 @@ export function syncDocs(d, { dir, machine, host = os.hostname(), now = Date.now
   const theirs = new Map(); // newest version from any other machine
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.jsonl') && f !== `${machine}.jsonl`).sort() : []) {
     const m = f.slice(0, -6);
-    for (const [key, v] of readFile(path.join(dir, f)).docs) {
+    for (const [key, v] of readFile(path.join(dir, f), true).docs) {
       const cur = theirs.get(key);
       if (!cur || v.t > cur.t || (v.t === cur.t && m > cur.m)) theirs.set(key, { ...v, m });
     }
@@ -92,9 +97,13 @@ export function syncDocs(d, { dir, machine, host = os.hostname(), now = Date.now
       continue;
     }
     const here = L ? !O || O.h !== L.h : O && !O.del; // created, edited or deleted here since the last file
-    if (here && !(R && R.t > now)) {
+    // A change made here came after the version this machine last wrote, even when that version's time is ahead of this
+    // clock (another machine's clock runs fast, or this one slow): stamped now, it lost to that version and the two
+    // machines stayed apart until the clocks caught up.
+    const t = Math.max(now, O ? O.t + 1 : 0);
+    if (here && !(R && R.t > t)) {
       changed++; if (!L) deleted++;
-      out.push(L ? { k, id, t: now, doc: L.doc } : { k, id, t: now, del: true });
+      out.push(L ? { k, id, t, doc: L.doc } : { k, id, t, del: true });
       continue;
     }
     if (R && (!O || R.t > O.t || (R.t === O.t && R.m > machine && R.h !== O.h)) && R.h !== (L ? L.h : 'del')) {
@@ -136,7 +145,7 @@ export function tidyRebase(mapDir) {
 function pull(mapDir) {
   tidyRebase(mapDir);
   const f = git(mapDir, ['fetch', '-q']);
-  if (!f.ok) return f;
+  if (!f.ok) return { ...f, net: true }; // the remote could not be reached: offline, pushed next time
   const r = git(mapDir, ['rebase', '-q', '--autostash', '@{u}'], 0);
   if (!r.ok) git(mapDir, ['rebase', '--abort'], 0);
   return r;
@@ -167,7 +176,9 @@ export function syncSoon(cli, env = process.env, { now = false, spawnIt = spawn 
   if (!cfg.map || !fs.existsSync(path.join(cfg.map, 'canvas', `${cfg.machine}.jsonl`))) return false;
   let last = 0;
   try { last = Number(fs.readFileSync(path.join(home(env), '.sync-last'), 'utf8')) || 0; } catch {} // never synced
-  if (!now && Date.now() - last < 120000) return false;
+  // 110 s, not 120: the page server asks every 120 s, and the sync it starts notes its start a little after the ask, so at
+  // the next ask it was always just under 120 s before and every other one was skipped (it synced every 4 minutes).
+  if (!now && Date.now() - last < 110000) return false;
   spawnIt(process.execPath, [cli, 'sync', '--quiet', ...(now ? ['--nudge'] : [])], { detached: true, stdio: 'ignore', env }).unref();
   return true;
 }
@@ -176,24 +187,39 @@ export const autopilotSig = d => JSON.stringify(Object.values(d.threads || {}).f
 
 // How the last sync went, for the page: { at, failed, lastOk, others: { machine: when its file last changed } }.
 const statusFile = env => path.join(home(env), '.sync-status.json');
+// A to-do named by an id this machine has not seen (another machine's, not synced here yet): one sync, then once more.
+export function retryAfterSync(fn, env = process.env) {
+  try { return fn(); } catch (e) {
+    if (!e.notHere) throw e;
+    // Only where syncing was taken up (as syncSoon): a first sync would publish this whole canvas to the map's remote.
+    const cfg = readConfig(env);
+    if (!cfg.map || !fs.existsSync(path.join(cfg.map, 'canvas', `${cfg.machine}.jsonl`))) throw e;
+    const r = runSync(env);
+    if (r.error || r.busy) { e.message += r.busy ? ' (a sync is running; try again in a minute)' : ` (could not sync: ${r.error})`; throw e; }
+    try { return fn(); } catch (e2) { if (e2.notHere) e2.message += ', even after syncing just now: if it was added on another machine, that machine may not have pushed it yet (trace-canvas sync there first)'; throw e2; }
+  }
+}
 export function syncStatus(env = process.env) { try { return JSON.parse(fs.readFileSync(statusFile(env), 'utf8')); } catch { return null; } }
 function noteStatus(env, failed, others) {
   const old = syncStatus(env) || {}, at = Date.now();
   try { fs.writeFileSync(statusFile(env), JSON.stringify({ at, failed: failed || null, failedSince: failed ? old.failedSince || at : null, lastOk: failed ? old.lastOk || null : at, others: others || old.others || {} })); } catch {} // it feeds the page's notice only: this sync's own result still goes back to the caller
 }
-const firstErr = out => String(out || '').split('\n').map(l => l.trim()).filter(Boolean).pop() || 'unknown error';
+// git's own "fatal:" or "error:" line when there is one: it names the cause (the index.lock that is in the way), where the
+// last line was the advice after it.
+const gitLine = out => String(out || '').split('\n').map(l => l.trim()).find(l => /^(fatal|error):/.test(l));
+const firstErr = out => gitLine(out) || String(out || '').split('\n').map(l => l.trim()).filter(Boolean).pop() || 'unknown error';
 
 export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALLOW_DELETES === '1', adopt = env.TRACE_CANVAS_ADOPT === '1' } = {}) {
   const cfg = readConfig(env), mapDir = cfg.map, machine = cfg.machine;
   if (!mapDir || !fs.existsSync(path.join(mapDir, '.git'))) return { error: 'No location map repository (setup --map, or clone it to ~/agent-map)' };
-  const lock = path.join(home(env), '.sync-lock');
+  const lock = path.join(home(env), '.sync-lock'), started = Date.now();
   try { fs.mkdirSync(lock); } catch {
     try { if (Date.now() - fs.statSync(lock).mtimeMs < 120000) return { busy: true }; } catch {} // the lock went away meanwhile
   }
   try {
     const dir = path.join(mapDir, 'canvas'), file = path.join(dir, `${machine}.jsonl`);
     fs.mkdirSync(dir, { recursive: true });
-    const pulled = pull(mapDir);
+    let pulled = pull(mapDir);
     // One data folder writes a machine's file. A second folder under the same name (a test or demo instance with the
     // real machine name and the map in its environment, a stale copy) is refused before anything is read in or
     // written: on 11-04 such a copy deleted 124 records, twice. The file's head names the folder that writes it; a
@@ -227,28 +253,36 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     if (res.text !== before) fs.writeFileSync(file, res.text);
     fs.writeFileSync(keysFile, res.keys.join('\n'));
-    let committed = false, pushed = false, error = null;
+    let committed = false, pushed = false, error = null, pushError = null, again = null;
     if (git(mapDir, ['status', '--porcelain', '--', `canvas/${machine}.jsonl`]).out) {
       git(mapDir, ['add', '--', `canvas/${machine}.jsonl`]);
       const c = git(mapDir, ['commit', '-q', '-m', `canvas: ${machine}`, '--', `canvas/${machine}.jsonl`]);
       committed = c.ok;
-      if (!c.ok) error = c.out.split('\n').slice(-3).join(' ');
+      if (!c.ok) error = gitLine(c.out) || c.out.split('\n').slice(-3).join(' '); // a hook says why in its own words
     }
     if (!error && git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out !== '0') {
-      pushed = git(mapDir, ['push', '-q']).ok || (pull(mapDir).ok && git(mapDir, ['push', '-q']).ok);
+      const p1 = git(mapDir, ['push', '-q']); again = p1.ok ? null : pull(mapDir); const p2 = again && again.ok ? git(mapDir, ['push', '-q']) : null;
+      pushed = p1.ok || !!(p2 && p2.ok);
+      if (!pushed) { const out = (p2 || (again && !again.ok ? again : p1)).out; const said = String(out).split('\n').map(l => l.trim()).filter(l => /^remote:\s*\S/.test(l)).map(l => l.replace(/^remote:\s*/, '')).join(' ').slice(0, 300); pushError = said || firstErr(out); } // the remote's own words (a hook that refused it, which may warn first), not git's "failed to push"
     }
     // Each sync commits a whole snapshot: few objects, each megabytes, so git's own trigger (6,700 loose objects) never
     // came and the repository reached 436 MB where 38 MB packed. Packed here once about a hundred are loose (git
     // estimates the count), after the push so a sync is not held up; history is kept as it is.
     if (committed) git(mapDir, ['-c', 'gc.auto=100', '-c', 'gc.autoDetach=false', 'gc', '--auto', '-q'], 0);
-    fs.writeFileSync(path.join(home(env), '.sync-last'), String(Date.now()));
+    // When it started, not ended (see syncSoon's wait).
+    fs.writeFileSync(path.join(home(env), '.sync-last'), String(started));
     // Commits that are still not on the remote mean the other machines do not have them: a failure, not a quiet "Committed".
     const unpushed = Number(git(mapDir, ['rev-list', '--count', '@{u}..HEAD']).out) || 0;
     const others = {};
     for (const f of fs.readdirSync(dir)) if (f.endsWith('.jsonl') && f !== `${machine}.jsonl`) { const ct = Number(git(mapDir, ['log', '-1', '--format=%ct', '--', `canvas/${f}`]).out) * 1000; if (ct) others[f.slice(0, -6)] = ct; }
-    const failed = error || (!pulled.ok ? `could not pull: ${firstErr(pulled.out)}` : unpushed ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed` : null);
+    // A pull that failed with the remote reached (a conflict, a detached HEAD, a file in the way) is no "offline": said
+    // so, it was never looked into and the commits piled up unpushed.
+    if (pushed || (again && again.ok)) pulled = { ok: true }; // the remote took ours (a first sync to an empty one) or the pull before the second push worked: nothing missed
+    if (!error && !pulled.ok && !pulled.net) error = `could not pull: ${firstErr(pulled.out)}`;
+    const failed = error || (!pulled.ok ? `could not pull: ${firstErr(pulled.out)}` : unpushed ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed${pushError ? `: ${pushError}` : ''}` : null);
     noteStatus(env, failed, others);
-    return { machine, imported: res.imported, changed: res.changed, moved: res.moved, committed, pushed, unpushed, offline: !pulled.ok, error };
+    // others: when each other machine last pushed, so "0 changes" can tell "nothing new" from "not pushed yet".
+    return { machine, imported: res.imported, changed: res.changed, moved: res.moved, committed, pushed, unpushed, offline: !pulled.ok && !!pulled.net, error, others, ...(pushError ? { pushError } : {}) };
   } catch (e) {
     noteStatus(env, String(e && e.message || e));
     return { error: String(e && e.message || e) };

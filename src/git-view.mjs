@@ -15,6 +15,9 @@ const CAP = 200 * 1024; // one diff
 const GENERATED = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|[^/]+\.lock|[^/]+\.min\.(js|css)|[^/]+\.map)$|(^|\/)(dist|build)\//;
 // No colour, no external diff or textconv programs from the repository's config, paths as they are.
 const PLAIN = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames'];
+// A merge commit's change against its first parent (what a merged pull request brought in): git show's own combined diff is empty for a
+// clean merge, so its files were listed with no diff. -m --first-parent works on old git too.
+const SHOW = [...PLAIN, '-m', '--first-parent'];
 
 // at: { repo } here, or { repo, machine } on another machine over ssh (the same git command, quoted for its shell).
 function git(at, args, maxBuffer = 4 * CAP) {
@@ -92,7 +95,7 @@ export async function commitInfo(d, id, against = null) {
   const message = full.split('\n').filter(l => !/^[A-Za-z][A-Za-z-]+: \S/.test(l) || !/^(co-authored-by|signed-off-by|claude-session|reviewed-by):/i.test(l)).join('\n').trim().slice(0, 4000) || subject;
   const info = { id, repo: at.repo, ...(at.machine ? { machine: at.machine } : {}), sha, short: sha.slice(0, 7), subject, message, author, date };
   if (!against) {
-    const ns = await git(at, ['show', ...PLAIN, '--numstat', '--format=', sha]);
+    const ns = await git(at, ['show', ...SHOW, '--numstat', '--format=', sha]);
     return { ...info, files: ns ? filesOf(ns.out) : [] };
   }
   const o = d.commits[against], other = shaOf(o);
@@ -172,7 +175,7 @@ export async function commitDiff(d, id, file, against = null) {
   if (!info.files.some(f => f.path === file)) return { error: 'That file is not part of this change' };
   const r = info.against
     ? await git(info, ['diff', ...PLAIN, info.from, info.to, '--', file], CAP)
-    : await git(info, ['show', ...PLAIN, '--format=', info.sha, '--', file], CAP);
+    : await git(info, ['show', ...SHOW, '--format=', info.sha, '--', file], CAP);
   if (!r) return { error: 'git could not show this diff' };
   // The file as it is after the change, to place each hunk in it; a deleted or very large file has no places.
   const whole = await git(info, ['show', `${info.against ? info.to : info.sha}:${file}`], 12 * CAP);
@@ -191,7 +194,7 @@ export async function explainCommit(d, id, lang, ask) {
   let room = 120000; // characters of diff in all; ponytail: a commit larger than this is explained from its first files and the message
   for (const f of files) {
     if (room <= 0) break;
-    const r = await git(info, ['show', ...PLAIN, '--format=', info.sha, '--', f.path], CAP);
+    const r = await git(info, ['show', ...SHOW, '--format=', info.sha, '--', f.path], CAP);
     const text = ((r && r.out) || '').split('\n').map(l => (l.length > 400 ? l.slice(0, 400) + ' …' : l)).join('\n').slice(0, Math.min(12000, room));
     room -= text.length; parts.push(`### ${f.path} (+${f.add} -${f.del})\n${text}`);
   }
@@ -240,7 +243,11 @@ function place(d, p, rec, env) {
   let machine = c.machine || (s && s.machine) || '', here = !machine || machine === me, abs = /^[/~]/.test(p);
   // A changed file is noted from the repository's root, which need not be the session's folder (a session started in
   // the home folder, working in a project under it): the record keeps that root.
-  if (!abs && c.root) { p = path.posix.join(c.root, p); abs = true; }
+  if (!abs && c.root) {
+    const root = path.posix.resolve(home(c.root)), at = path.posix.resolve(root, p);
+    if (at !== root && !at.startsWith(root.endsWith('/') ? root : root + '/')) return { error: 'unlinked' }; // a changed file is inside its repository: "../x" is not one
+    p = at; abs = true;
+  }
   if (abs) { if (isFile(home(p))) return { file: home(p) }; }
   else {
     if (here && path.isAbsolute(cwd)) for (let dir = cwd; ; dir = path.dirname(dir)) {
@@ -278,13 +285,14 @@ export function pullFile(d, want, rec, env = process.env, run = execFile) {
   if (!isMachine(a.machine)) return Promise.resolve({ error: 'pull', machine: String(a.machine).slice(0, 60) });
   const f = v => (v.startsWith('~/') ? `"$HOME"/${q(v.slice(2))}` : q(v));
   // $f: the report on that machine; a relative one is looked for from the session's folder upward, as here.
-  const find = a.abs ? `f=${f(p)}; [ -f "$f" ] || exit 3; `
-    : `d=${q(a.cwd)}; while :; do [ -f "$d"/${q(p)} ] && break; [ "$d" = / ] && exit 3; d=$(dirname "$d"); done; f="$d"/${q(p)}; `;
+  // a.p: the path as place() made it (joined to the record's root, or the full one its text names), not the one asked for.
+  const find = a.abs ? `f=${f(a.p)}; [ -f "$f" ] || exit 3; `
+    : `d=${q(a.cwd)}; while :; do [ -f "$d"/${q(a.p)} ] && break; [ "$d" = / ] && exit 3; d=$(dirname "$d"); done; f="$d"/${q(a.p)}; `;
   const get = (sh, to) => new Promise(resolve => run('ssh', [...ARGS, a.machine, find + sh], { timeout: 30000, maxBuffer: cap + 2, encoding: 'buffer' }, (e, out) => {
     if (e) return resolve({ error: e.code === 3 ? 'gone' : 'pull', machine: a.machine });
     if (out.length > cap) return resolve({ error: 'bigImg' });
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.writeFileSync(to, out);
+    // In a callback a throw is no rejection but the end of the process (the page server, on a copy path that is a file).
+    try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, out); } catch { return resolve({ error: 'pull', machine: a.machine }); }
     resolve({ ok: true });
   }));
   return get(`exec head -c ${cap + 1} "$f"`, a.copy).then(async r => {

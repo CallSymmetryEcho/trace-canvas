@@ -30,7 +30,7 @@ export function tailscaleSelf() {
 }
 
 /** Every check: { id, ok: true | false | 'warn', detail, fix? }. */
-export function doctor(env = process.env, homeDir = os.homedir()) {
+export function doctor(env = process.env, homeDir = os.homedir(), cwd = process.cwd()) {
   const out = [], add = (id, ok, detail, fix) => out.push({ id, ok, detail, ...(ok === true ? {} : { fix }) });
   const cfg = readConfig(env);
 
@@ -41,14 +41,22 @@ export function doctor(env = process.env, homeDir = os.homedir()) {
   else add('node', true, `Node ${process.versions.node}`);
 
   // Hooks, MCP server and skill for Claude Code (user scope). Hooks name node by its full path: it must still exist.
-  const hooks = JSON.stringify((readJson(path.join(homeDir, '.claude', 'settings.json')) || {}).hooks || {});
+  const settingsFile = path.join(homeDir, '.claude', 'settings.json'), claudeJson = path.join(homeDir, '.claude.json');
+  // There but not a JSON object (setup takes an empty file as {}): "not installed" sent people to a setup that stops on it.
+  const unreadable = f => { try { const s = fs.readFileSync(f, 'utf8'), o = s.trim() ? JSON.parse(s) : {}; return !o || typeof o !== 'object' || Array.isArray(o); } catch (e) { return e.code !== 'ENOENT'; } };
+  // setup --project puts all three in the project (.claude/, .mcp.json): run in it (or its repository), that counts too.
+  const projects = [...new Set([cwd, run('git', ['-C', cwd, 'rev-parse', '--show-toplevel'])].filter(Boolean))];
+  const projectHooks = projects.flatMap(p => ['settings.json', 'settings.local.json'].map(n => (readJson(path.join(p, '.claude', n)) || {}).hooks || {}));
+  const hooks = JSON.stringify([(readJson(settingsFile) || {}).hooks || {}, ...projectHooks]);
   const hookNode = (hooks.match(/\\"([^"\\]+)\\" \\"[^"\\]*trace-canvas[^"\\]*\\" hook/) || [])[1];
-  if (!hooks.includes('trace-canvas')) add('hooks', false, 'No Trace Canvas hooks in ~/.claude/settings.json', 'trace-canvas setup --user');
+  if (unreadable(settingsFile)) add('hooks', false, `${settingsFile} is not plain JSON, so Claude Code's hooks can't be read`, 'fix that file (a comment, a stray comma), then run trace-canvas setup --user');
+  else if (!hooks.includes('trace-canvas')) add('hooks', false, 'No Trace Canvas hooks in ~/.claude/settings.json', 'trace-canvas setup --user');
   else if (hookNode && !fs.existsSync(hookNode)) add('hooks', false, `The hooks start ${hookNode}, which is gone`, 'trace-canvas setup --user (writes the current Node into them)');
   else add('hooks', true, 'Claude Code hooks are installed');
-  const mcp = ((readJson(path.join(homeDir, '.claude.json')) || {}).mcpServers || {})['trace-canvas'];
-  add('mcp', mcp ? true : false, mcp ? 'MCP server is registered' : 'No trace-canvas MCP server for Claude Code', 'trace-canvas setup --user');
-  const skill = fs.existsSync(path.join(homeDir, '.claude', 'skills', 'trace-canvas', 'SKILL.md'));
+  const mcp = ((readJson(claudeJson) || {}).mcpServers || {})['trace-canvas'] || projects.some(p => ((readJson(path.join(p, '.mcp.json')) || {}).mcpServers || {})['trace-canvas']);
+  if (unreadable(claudeJson)) add('mcp', false, `${claudeJson} is not plain JSON, so the MCP server can't be checked`, 'Claude Code rewrites it: start Claude Code, or restore it from its backup');
+  else add('mcp', mcp ? true : false, mcp ? 'MCP server is registered' : 'No trace-canvas MCP server for Claude Code', 'trace-canvas setup --user');
+  const skill = [homeDir, ...projects].some(p => fs.existsSync(path.join(p, '.claude', 'skills', 'trace-canvas', 'SKILL.md')));
   add('skill', skill ? true : false, skill ? '/trace-canvas skill is installed' : 'The /trace-canvas skill is missing', 'trace-canvas setup --user');
 
   // The page server, and whether it comes back after a restart.
@@ -64,6 +72,9 @@ export function doctor(env = process.env, homeDir = os.homedir()) {
   let log = ''; try { log = fs.readFileSync(path.join(home(env), 'hook-errors.log'), 'utf8'); } catch { /* no hook has failed */ }
   const errs = log.split('\n').slice(-200).map(l => { try { return JSON.parse(l); } catch { return null; /* a cut or empty line */ } }).filter(e => e && Date.now() - e.at < 864e5);
   if (errs.length) { const e = errs[errs.length - 1]; add('hook-errors', 'warn', `A hook failed ${errs.length} time${errs.length === 1 ? '' : 's'} in the last day; the latest (${e.what}, ${new Date(e.at).toLocaleString()}): ${String(e.error).split('\n')[0]}`, 'Records of those moments may be missing. The details are in hook-errors.log in the data folder'); }
+
+  // The canvas itself: unreadable, every write is refused (rather than starting an empty canvas over it), so nothing records.
+  try { readData(env); } catch (e) { add('data', false, `The canvas can't be read, so nothing is being recorded: ${e.message}`, 'repair data.json, or put a copy from your backup or the sync repository in its place'); }
 
   // Backups: projects of open lines with no backup on record (trace-canvas backup-fix --backup). Reads records only.
   try {

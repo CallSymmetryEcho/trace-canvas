@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { addCommit, readConfig, threadIdOf } from './store.mjs';
+import { addCommit, jsonLine, readConfig, samePlace, threadIdOf } from './store.mjs';
 import { lineDir, sessionList } from './ops.mjs';
-import { findTranscript, parseTranscript } from './transcript.mjs';
+import { findTranscript, n, parseTranscript } from './transcript.mjs';
 import { onPath } from './install.mjs';
 import { remotePrompts } from './remote.mjs';
 import { spawnAgent } from './agents.mjs';
@@ -38,12 +38,12 @@ function codexFile(id, env) {
 export function codexPrompts(file) {
   const out = [];
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     const p = j.payload || {};
     // Each model call reports its tokens; they count for the message before them.
-    if (j.type === 'event_msg' && p.type === 'token_count') { if (out.length && p.info && p.info.last_token_usage) out[out.length - 1].tokens += p.info.last_token_usage.total_tokens || 0; continue; }
+    if (j.type === 'event_msg' && p.type === 'token_count') { if (out.length && p.info && p.info.last_token_usage) out[out.length - 1].tokens += n(p.info.last_token_usage.total_tokens); continue; }
     if (j.type !== 'response_item' || p.type !== 'message' || p.role !== 'user') continue;
-    const text = (p.content || []).filter(b => b && b.type === 'input_text').map(b => b.text).join('\n').replace(/^\[\$[\w-]+\]\([^)]*\)\s*/, '').trim();
+    const text = (Array.isArray(p.content) ? p.content : []).filter(b => b && b.type === 'input_text').map(b => b.text).join('\n').replace(/^\[\$[\w-]+\]\([^)]*\)\s*/, '').trim();
     if (text && !NOISE.test(text)) out.push({ ts: Date.parse(j.timestamp), text, tokens: 0 });
   }
   return out;
@@ -115,8 +115,9 @@ Write title, stuck and rule in ${lang === 'zh' ? 'Chinese' : 'English'}. Reply w
 // Rounds, time, corrections and sessions per piece, worst first by rounds per unit of difficulty.
 export function rankRetro(prompts, items) {
   const by = new Map(prompts.map(p => [p.i, p]));
-  return (items || []).map(it => {
-    const ps = [...new Set((it.messages || []).map(Number))].map(n => by.get(n)).filter(Boolean).sort((a, b) => a.ts - b.ts);
+  // The model's answer as it came: a list where one is asked for may be text or an object ("1,2"), which threw away the whole retro.
+  return (Array.isArray(items) ? items : []).filter(it => it && typeof it === 'object').map(it => {
+    const ps = [...new Set((Array.isArray(it.messages) ? it.messages : []).map(Number))].map(n => by.get(n)).filter(Boolean).sort((a, b) => a.ts - b.ts);
     // Time spent: the gaps between messages, each capped at 30 minutes, so a night away does not count.
     let ms = 0;
     for (let k = 1; k < ps.length; k++) ms += Math.min(ps[k].ts - ps[k - 1].ts, 30 * 60e3);
@@ -147,10 +148,13 @@ export function askAgent(prompt, { timeout = 600000, env = process.env } = {}) {
     child.on('error', e => { clearTimeout(timer); reject(e); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code !== 0) return reject(new Error(err.trim().slice(-500) || `${cmd} exited with ${code}`));
+      if (code !== 0) { if (outFile) fs.rmSync(outFile, { force: true }); return reject(new Error(err.trim().slice(-500) || `${cmd} exited with ${code}`)); }
       if (!codex) return resolve(out);
       try { resolve(fs.readFileSync(outFile, 'utf8')); fs.rmSync(outFile, { force: true }); } catch (e) { reject(e); }
     });
+    // An agent that exits without reading (not logged in, out of quota) breaks the pipe under a long prompt: with no listener
+    // that EPIPE ended the page server. 'close' reports the exit.
+    child.stdin.on('error', () => {});
     child.stdin.end(prompt);
   });
 }
@@ -200,13 +204,18 @@ export function applyRetro(d, { record, n, layer }, env = process.env) {
   const tid = threadIdOf(d, c);
   let where;
   if (layer === 'line') {
-    addCommit(d, { thread: tid, kind: 'decision', title: it.rule, body: [it.stuck, it.clear && `「${it.clear}」`].filter(Boolean).join('\n'), agent: 'Trace Canvas' });
+    // Once, as a rule goes into CLAUDE.md once: a double click or a second tab made a second decision.
+    if (!Object.values(d.commits).some(x => threadIdOf(d, x) === tid && x.kind === 'decision' && x.title === it.rule)) addCommit(d, { thread: tid, kind: 'decision', title: it.rule, body: [it.stuck, it.clear && `「${it.clear}」`].filter(Boolean).join('\n'), agent: 'Trace Canvas' });
     where = d.threads[tid] ? d.threads[tid].name : tid;
   } else if (layer === 'project') {
     // The line's folder: its path, or the folder most of its sessions ran in.
-    const dirs = sessionList(d, tid).map(s => s.cwd).filter(Boolean);
-    const dir = lineDir(d.threads[tid]) || dirs.sort((a, b) => dirs.filter(x => x === b).length - dirs.filter(x => x === a).length)[0];
-    if (!dir || !fs.existsSync(dir)) throw new Error('This line has no project folder on this machine');
+    // Not the home folder or / : the AGENTS.md and CLAUDE.md there are every project's, so a line's rule became a global one.
+    // Compared as places (a link to the home folder, HOME with a trailing slash). A line whose own folder is the home folder
+    // has none: not the folder another of its sessions once ran in either.
+    const notProject = x => !x || samePlace(x, os.homedir()) || samePlace(x, '/'), note = lineDir(d.threads[tid]);
+    const dirs = note ? [] : sessionList(d, tid).map(s => s.cwd).filter(x => !notProject(x));
+    const dir = note ? (notProject(note) ? '' : note) : dirs.sort((a, b) => dirs.filter(x => x === b).length - dirs.filter(x => x === a).length)[0];
+    if (!dir || !fs.existsSync(dir)) throw new Error('This line has no project folder on this machine: apply the rule to the line, or to long-term memory, instead');
     const claude = path.join(dir, 'CLAUDE.md'), agents = path.join(dir, 'AGENTS.md');
     const imports = fs.existsSync(claude) && /^@AGENTS\.md\s*$/m.test(fs.readFileSync(claude, 'utf8'));
     const files = fs.existsSync(claude) || fs.existsSync(agents) ? [agents, claude].filter(f => fs.existsSync(f) && !(imports && f === claude)) : [claude, agents];

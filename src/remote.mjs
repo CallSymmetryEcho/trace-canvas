@@ -2,13 +2,14 @@
 // trace-canvas in their login shell. One shared connection per machine (ControlMaster), so polling stays cheap.
 import { execFile, execFileSync } from 'node:child_process';
 import { readConfig } from './store.mjs';
-import { isMachine, q, tmuxAttach } from './agents.mjs';
+import { isMachine, plainId, q, tmuxAttach } from './agents.mjs';
 
 export const ARGS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ControlMaster=auto', '-o', 'ControlPath=/tmp/tc-ssh-%C', '-o', 'ControlPersist=120'];
 const CMD = `exec "$SHELL" -lc 'trace-canvas live --json'`;
 const parse = (machine, out) => {
   const sessions = JSON.parse(out);
-  return { machine, sessions: sessions.map(s => ({ ...s, machine, away: true, attach: tmuxAttach({ ...s, machine }) })) };
+  // That machine's ids go into commands made here: one that is no plain id (an option, shell text) is left out.
+  return { machine, sessions: sessions.filter(s => s && plainId(s.id)).map(s => ({ ...s, machine, away: true, attach: tmuxAttach({ ...s, machine }) })) };
 };
 
 /** A machine's running sessions: { machine, sessions } or { machine, error }. */
@@ -38,8 +39,10 @@ export function askSync(machines, { timeout = 20000 } = {}) {
 /** The machines this canvas has heard of (its sessions and records say where they ran), other than this one. */
 export function otherMachines(d, env = process.env) {
   const me = readConfig(env).machine, seen = new Set();
-  for (const s of Object.values(d.sessions || {})) if (s.machine) seen.add(s.machine);
-  for (const c of Object.values(d.commits)) if (c.machine) seen.add(c.machine);
+  // A name from synced or imported data goes to ssh as its host: "-oProxyCommand=…" would be an option there (sync --nudge
+  // took it as it was). Only a name that can be a host is one.
+  for (const s of Object.values(d.sessions || {})) if (isMachine(s.machine)) seen.add(s.machine);
+  for (const c of Object.values(d.commits)) if (isMachine(c.machine)) seen.add(c.machine);
   seen.delete(me);
   return [...seen].sort();
 }

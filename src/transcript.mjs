@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gitEvents, commandDir, redirectTargets, isScratch, BASH_WRITES, EDIT_TOOLS, cleanPrompt } from './git-events.mjs';
 import { listLive } from './live.mjs';
-import { samePlace } from './store.mjs';
+import { jsonLine, samePlace } from './store.mjs';
 
 export function projectsRoot(env = process.env) {
   return env.CLAUDE_PROJECTS_DIR || path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
@@ -24,9 +24,10 @@ export function findTranscripts(projectDir, env = process.env) {
   const root = projectsRoot(env);
   const list = dir => {
     try {
-      return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).map(f => {
+      return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => {
         const p = path.join(dir, f);
-        return { path: p, sessionId: f.slice(0, -6), mtime: fs.statSync(p).mtimeMs };
+        // A broken link or a folder is one entry left out: it threw out the whole folder's sessions.
+        try { const st = fs.statSync(p); return st.isFile() ? [{ path: p, sessionId: f.slice(0, -6), mtime: st.mtimeMs }] : []; } catch { return []; }
       });
     } catch { return []; }
   };
@@ -39,8 +40,10 @@ export function findTranscripts(projectDir, env = process.env) {
     for (const d of dirs) {
       const fs2 = list(path.join(root, d)).sort((a, b) => b.mtime - a.mtime);
       if (!fs2.length) continue;
-      const m = readHead(fs2[0].path).match(/"cwd":"((?:[^"\\]|\\.)*)"/);
-      if (m && path.resolve(JSON.parse(`"${m[1]}"`)) === want) { files = fs2; break; }
+      try {
+        const m = readHead(fs2[0].path).match(/"cwd":"((?:[^"\\]|\\.)*)"/);
+        if (m && path.resolve(JSON.parse(`"${m[1]}"`)) === want) { files = fs2; break; }
+      } catch {} // another project's unreadable newest file: not this project
     }
   }
   return files.sort((a, b) => b.mtime - a.mtime);
@@ -72,12 +75,14 @@ export function currentSessionId({ sessionId, projectDir, env = process.env, now
 export function findTranscript({ sessionId, projectDir, transcriptPath }, env = process.env) {
   if (transcriptPath) return fs.existsSync(transcriptPath) ? transcriptPath : null;
   if (sessionId) {
+    if (/[\\/]/.test(sessionId) || String(sessionId).startsWith('.')) return null; // an id, never a path out of the projects folder
     const local = projectDir ? findTranscripts(projectDir, env).find(f => f.sessionId === sessionId) : null;
     if (local) return local.path;
     const root = projectsRoot(env);
     let dirs = [];
     try { dirs = fs.readdirSync(root); } catch {} // no such folder: no sessions there
-    for (const d of dirs) { const p = path.join(root, d, sessionId + '.jsonl'); if (fs.existsSync(p)) return p; }
+    const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } }; // a folder named <id>.jsonl is not it
+    for (const d of dirs) { const p = path.join(root, d, sessionId + '.jsonl'); if (isFile(p)) return p; }
     return null;
   }
   const newest = projectDir ? findTranscripts(projectDir, env)[0] : null;
@@ -89,6 +94,10 @@ const isNoise = text => /^\s*<(command-name|command-message|command-args|local-c
 const textOf = c => typeof c === 'string' ? c : Array.isArray(c) ? c.filter(b => b && b.type === 'text').map(b => b.text).join('\n') : '';
 const toolResultText = b => typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.filter(x => x && x.type === 'text').map(x => x.text).join('\n') : '';
 
+// A token count as given, or 0: a string added to a number made the total a string ("0100…"), a negative one cut it.
+export const n = v => typeof v === 'number' && v > 0 ? v : 0;
+const tokensOf = u => n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens) + n(u.output_tokens);
+
 // Parses a transcript into turns. Each turn starts with something the person typed.
 export function parseTranscript(file) {
   const raw = fs.readFileSync(file, 'utf8');
@@ -97,7 +106,7 @@ export function parseTranscript(file) {
   let turn = null;
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     const ts = j.timestamp ? Date.parse(j.timestamp) : null;
     if (ts) { s.startedAt = s.startedAt ?? ts; s.endedAt = ts; }
     if (j.sessionId) s.sessionId = j.sessionId;
@@ -130,13 +139,14 @@ export function parseTranscript(file) {
     } else if (j.type === 'assistant' && turn && Array.isArray(content)) {
       // Tokens the turn used: every reply's input (cached or not) and output, once per reply (its blocks share one usage).
       const u = j.message.usage;
-      if (u && !counted.has(j.message.id)) { counted.add(j.message.id); turn.tokens += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0); }
+      if (u && !counted.has(j.message.id)) { counted.add(j.message.id); turn.tokens += tokensOf(u); }
       for (const b of content) {
-        if (b.type === 'text' && b.text && b.text.trim()) { turn.text = b.text.trim(); turn.textTs = ts; }
+        if (!b) continue;
+        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) { turn.text = b.text.trim(); turn.textTs = ts; }
         else if (b.type === 'tool_use') {
           const input = b.input || {};
           pending.set(b.id, { name: b.name, input });
-          if (EDIT_TOOLS.has(b.name)) { const f = input.file_path || input.notebook_path; if (f && !isScratch(f, j.cwd || s.cwd || '') && !turn.files.includes(f)) turn.files.push(f); }
+          if (EDIT_TOOLS.has(b.name)) { const f = input.file_path || input.notebook_path; if (typeof f === 'string' && f && !isScratch(f, j.cwd || s.cwd || '') && !turn.files.includes(f)) turn.files.push(f); }
           else if (b.name === 'Bash') {
             const targets = redirectTargets(input.command || '', j.cwd || s.cwd || '').filter(f => !isScratch(f, j.cwd || s.cwd || ''));
             for (const f of targets) if (!turn.files.includes(f)) turn.files.push(f);
@@ -163,11 +173,11 @@ export function canvasTokens(file) {
   const seen = new Set(), ours = new Set();
   let now = 0;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    let j; try { j = JSON.parse(line); } catch { continue; }
+    const j = jsonLine(line); if (!j) continue;
     const m = j.message || {}, a = j.attachment;
     if (j.type === 'system' && j.subtype === 'compact_boundary') now = 0;
     else if (j.type === 'attachment' && a && a.type === 'hook_additional_context') {
-      const s = (a.content || []).join('\n');
+      const s = Array.isArray(a.content) ? a.content.join('\n') : String(a.content || '');
       if (s.includes('Trace Canvas')) { const k = estTokens(s); now += k; r.notes++; r.noteTokens += k; }
     } else if (j.type === 'user' && Array.isArray(m.content)) {
       for (const b of m.content) if (b && b.type === 'tool_result' && ours.has(b.tool_use_id)) { const k = estTokens(toolResultText(b)); now += k; r.toolTokens += k; }
@@ -178,7 +188,7 @@ export function canvasTokens(file) {
       const u = m.usage;
       if (u && !seen.has(m.id)) {
         seen.add(m.id); r.calls++; r.reread += now;
-        r.total += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0);
+        r.total += tokensOf(u);
       }
     }
   }
@@ -192,11 +202,11 @@ export function sessionTokens(file, since = 0) {
     const r = { calls: 0, fresh: 0, cached: 0, output: 0 }, seen = new Set();
     let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { return r; }
     for (const line of text.split('\n')) {
-      let j; try { j = JSON.parse(line); } catch { continue; }
+      const j = jsonLine(line); if (!j) continue;
       const m = j.message || {}, u = m.usage;
       if (j.type !== 'assistant' || !u || seen.has(m.id) || Date.parse(j.timestamp || 0) < since) continue;
       seen.add(m.id); r.calls++;
-      r.fresh += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0); r.cached += u.cache_read_input_tokens || 0; r.output += u.output_tokens || 0;
+      r.fresh += n(u.input_tokens) + n(u.cache_creation_input_tokens); r.cached += n(u.cache_read_input_tokens); r.output += n(u.output_tokens);
     }
     return r;
   };

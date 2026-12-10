@@ -8,9 +8,9 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COLS, addCommit, dataFile, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
+import { COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -20,7 +20,7 @@ import { draftLessons, rememberLesson } from './lessons.mjs';
 import { askSync, otherMachines, remoteLive } from './remote.mjs';
 import { repoHead, staleAgainst } from './version.mjs';
 import { commitDiff, commitInfo, explainCommit, pullFile, readLinkedImage, readLinkedMd } from './git-view.mjs';
-import { autopilotSig, runSync, syncSoon, syncStatus } from './sync.mjs';
+import { autopilotSig, syncSoon, syncStatus } from './sync.mjs';
 import { doctor } from './doctor.mjs';
 import { createCard, refreshCard, resumeCommand, returnRun, startRun, workbenches } from './research.mjs';
 import { desktopSessions } from './desktop.mjs';
@@ -40,7 +40,8 @@ function page(cfg, ai) {
   return `<!doctype html><html lang="${cfg.lang === 'zh' ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0;font:14px system-ui}img{max-width:100%}[hidden]{display:none!important}</style><script>window.TRACE_CANVAS_SERVER=${boot.replace(/</g, '\\u003c')}</script></head><body>${body}</body></html>`;
 }
 
-const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Byte lengths: 'é' × 24 has the token's length in characters, not in bytes, and timingSafeEqual threw (a 500, not a 403).
+const same = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string') return false; const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 // ▶ Start opens a Terminal window on this Mac: from the phone only after trace-canvas phone --allow-start.
 // A terminal to open here: Terminal on macOS, a Linux desktop's terminal (agents.mjs terminalCommand).
 const canStart = remote => !!terminalCommand('') && (!remote || !!(readConfig().phone || {}).start);
@@ -74,17 +75,25 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   };
   // Research runs end on their own: their cards catch up every 10 s, whether or not a page is open.
   const activeCards = d => Object.values(d.commits).filter(c => c.research && (c.research.runs || []).some(r => r.status === 'submitted' || r.status === 'running')).map(c => c.id);
+  // The page's own requests report a data file that cannot be read (500); these background reads only skip it, so the
+  // server stays up to say so instead of exiting.
+  // Read-only paths parse data.json once while it is unchanged: the page asks for /api/live on every live event (many a
+  // minute with sessions running), and each parse of a large canvas costs tens of ms. A write replaces the file (new key).
+  let parsed = null;
+  const readOnly = () => { const st = fs.statSync(dataFile(), { throwIfNoEntry: false }); if (!st) return readData(); const k = [st.ino, st.mtimeMs, st.size].join(':'); if (!parsed || parsed.k !== k) parsed = { k, d: readData() }; return parsed.d; };
+  const peek = () => { try { return readOnly(); } catch { return emptyData(); } };
   setInterval(() => {
-    const ids = activeCards(readData());
+    const ids = activeCards(peek());
     if (ids.length && mutate(d => ids.map(id => refreshCard(d, id)).some(Boolean) || false)) broadcast('change');
   }, 10e3).unref();
   // An Autopilot switch that changed here (asked, taken up by a session, stopped, ended by its summary) goes to the
   // other machines at once, not with the next 2-minute sync, so their pages show it too.
-  let apSig = autopilotSig(readData());
-  fs.watchFile(dataFile(), { interval: 400 }, (cur, prev) => {
+  let apSig = autopilotSig(peek());
+  const watched = dataFile(); // the file this server watches, unwatched by name when it closes (the data folder may have changed since: tests)
+  fs.watchFile(watched, { interval: 400 }, (cur, prev) => {
     if (cur.mtimeMs === prev.mtimeMs) return;
     broadcast();
-    const sig = autopilotSig(readData());
+    const sig = autopilotSig(peek());
     if (sig !== apSig) { apSig = sig; syncSoon(CLI, process.env, { now: true }); }
   });
   fs.mkdirSync(liveDir(), { recursive: true });
@@ -94,7 +103,11 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   // A newer version on this clone's remote, looked up at start and twice a day; the page offers it under More.
   const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), CLI = path.join(ROOT, 'bin', 'trace-canvas.mjs');
   let update = null;
-  const checkUpdate = () => execFile('git', ['-C', ROOT, 'fetch', '-q'], { timeout: 30000 }, err => {
+  // Never asks: a lapsed credential prompted on the terminal the server runs in, again every 12 hours. ssh gets BatchMode
+  // only when the user set no ssh of their own (GIT_SSH_COMMAND would replace a core.sshCommand with its key).
+  const ownSsh = process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || (() => { try { return execFileSync('git', ['-C', ROOT, 'config', 'core.sshCommand'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } })();
+  const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(ownSsh ? {} : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' }) };
+  const checkUpdate = () => execFile('git', ['-C', ROOT, 'fetch', '-q'], { timeout: 30000, env: gitEnv }, err => {
     if (!err) execFile('git', ['-C', ROOT, 'rev-list', '--count', 'HEAD..@{u}'], (e, out) => { const n = Number(out) || 0; if (n !== ((update && update.behind) || 0)) { update = n ? { behind: n } : null; broadcast(); } });
   });
   checkUpdate();
@@ -114,7 +127,10 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   let away = [], awaySig = '';
   const pollAway = async () => {
     if (!clients.size) return;
-    const got = readConfig().awayLive ? await Promise.all(otherMachines(readData()).map(remoteLive)) : [];
+    // data.json unreadable: none this time. Thrown here (async, from a timer) it ended the whole server, where every
+    // request answers 500 and the page says so.
+    let ms = []; try { ms = readConfig().awayLive ? otherMachines(readData()) : []; } catch { return; }
+    const got = await Promise.all(ms.map(remoteLive));
     const sig = JSON.stringify(got.map(m => [m.machine, m.error ? 'x' : '', m.sessions.map(s => [s.id, s.status, s.activity, s.threadId])]));
     away = got;
     if (sig !== awaySig) { awaySig = sig; broadcast('live'); }
@@ -150,7 +166,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
       }
       if (req.method === 'GET' && p === '/api/live') {
         // Where several sessions run on one line, the page asks who its agent is; the answer is lineAgent's (src/ops.mjs), not the page's own.
-        const d = readData(), l = liveSessions(d), all = [...l.sessions, ...away.flatMap(m => m.sessions)], n = {};
+        const d = readOnly(), l = liveSessions(d), all = [...l.sessions, ...away.flatMap(m => m.sessions)], n = {};
         for (const s of all) if (s.threadId) n[s.threadId] = (n[s.threadId] || 0) + 1;
         const ctx = agentContext(d, process.env, m => ({ sessions: (away.find(x => x.machine === m) || { sessions: [] }).sessions }));
         const lineAgents = Object.fromEntries(Object.keys(n).filter(t => n[t] > 1).map(t => [t, lineAgent(d, t, {}, ctx)]).filter(x => x[1]));
@@ -193,7 +209,12 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         if (req.method === 'PUT') {
           doc = JSON.parse(await readBody(req));
           if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return send(res, 400, { error: 'body must be an object' });
+          doc = shapeDoc(doc);
+          if (col === 'commits' && doc.title == null) doc.title = ''; // every reader takes a record's title as text (precedents, retro threw)
+          const bad = badField(doc);
+          if (bad) return send(res, 400, { error: `${bad} has the wrong type` });
         }
+        if (id === '__proto__') return send(res, 400, { error: 'not an id' }); // it would set the collection's prototype, and nothing be saved
         mutate(d => {
           const was = col === 'threads' && doc && d.threads[id];
           if (doc) d[col][id] = { ...doc, id }; else delete d[col][id];
@@ -251,6 +272,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
       if (req.method === 'POST' && p === '/api/resume') {
         const sid = String(JSON.parse(await readBody(req)).session || ''), s = threadSessions(readData(), null).find(x => x.id === sid);
         if (!s) return send(res, 200, { error: 'No such session' });
+        if (!s.command) return send(res, 200, { error: `"${s.machine}" is no host name, so its session cannot be resumed from here` });
         const failed = terminalCommand('') ? await openTerminal(s.command) : 'No terminal to open on this machine (macOS, or a Linux desktop); copy the command instead';
         return send(res, 200, failed ? { error: failed, command: s.command } : { ok: true, command: s.command });
       }
@@ -269,12 +291,15 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
           if (!name || name === '.' || name === '..') return send(res, 400, { error: 'name' });
           const dir = path.join(home(), 'research', 'uploads', crypto.randomBytes(6).toString('hex')), file = path.join(dir, name);
           fs.mkdirSync(dir, { recursive: true });
-          const ok = await new Promise(done => {
-            let size = 0; const out = fs.createWriteStream(file);
-            req.on('data', c => { size += c.length; if (size > 500 << 20) { req.destroy(); out.destroy(); done(false); } });
-            req.pipe(out); out.on('finish', () => done(true)); out.on('error', () => done(false)); req.on('error', () => done(false));
+          // An upload cut off (the tab closed) leaves the file open: it is closed, or the deleted file kept its disk space
+          // until the server restarted. A failure that is not the size says what it was (a name too long).
+          const err = await new Promise(done => {
+            let size = 0; const out = fs.createWriteStream(file), fail = e => { out.destroy(); done(e); };
+            req.on('data', c => { size += c.length; if (size > 500 << 20) { req.destroy(); fail('big'); } });
+            req.pipe(out); out.on('finish', () => done(null)); out.on('error', e => fail(String(e.code || e.message || e)));
+            req.on('error', () => fail('cut off')); req.on('close', () => { if (!req.complete) fail('cut off'); });
           });
-          if (!ok) { fs.rmSync(dir, { recursive: true, force: true }); return send(res, 200, { error: 'big' }); }
+          if (err) { fs.rmSync(dir, { recursive: true, force: true }); return send(res, 200, { error: err }); }
           return send(res, 200, { path: file });
         }
         const b = JSON.parse((await readBody(req)) || '{}'), card = String(b.card || '');
@@ -323,9 +348,17 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         return;
       }
       if (req.method === 'GET' && p === '/api/doctor') return send(res, 200, { checks: remote ? [] : doctor() });
+      // In a process of its own: its git calls wait (up to a minute when the remote does not answer), and run here they
+      // stopped the whole server meanwhile, every page and hook broadcast with it.
       // Sync now: the other machines push what they have first (each syncs every few minutes on its own, so a pull alone
-      // often brought nothing), then this one syncs. The asking is awaited, not blocking: the page goes on being served.
-      if (req.method === 'POST' && p === '/api/sync') { const { unreached } = await askSync(otherMachines(readData())); const r = runSync(); broadcast('change'); return send(res, 200, { ...r, ...(unreached.length ? { unreached } : {}) }); }
+      // often brought nothing), then this one syncs.
+      if (req.method === 'POST' && p === '/api/sync') {
+        const { unreached } = await askSync(otherMachines(readData()));
+        const r = await new Promise(done => execFile(process.execPath, [CLI, 'sync', '--json'], { timeout: 300000, maxBuffer: 1 << 20 }, (e, out) => {
+          try { done(JSON.parse(String(out).trim().split('\n').pop())); } catch { done({ error: String(e && e.message || out || 'sync gave no answer').split('\n')[0] }); }
+        }));
+        broadcast('change'); return send(res, 200, { ...r, ...(unreached.length ? { unreached } : {}) });
+      }
       if (req.method === 'POST' && p === '/api/bind') {
         const body = JSON.parse(await readBody(req));
         const t = mutate(d => bindLiveSession(d, { sessionId: String(body.session || ''), thread: body.thread ? String(body.thread) : null }));
@@ -405,7 +438,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
     }
   };
   const server = http.createServer(handle(false));
-  server.on('close', () => fs.unwatchFile(dataFile())); // a closed server (a test) must not keep the process alive
+  server.on('close', () => fs.unwatchFile(watched)); // a closed server (a test) must not keep the process alive
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {

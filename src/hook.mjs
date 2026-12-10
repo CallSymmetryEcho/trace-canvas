@@ -14,10 +14,11 @@
 import { HEADS, isHandoff, isNudge } from './prompts.mjs';
 import { lessonsFor } from './lessons.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { RETURN_LIMIT, samePlace, dataFile, home, mutate, readConfig, readData, createThread, addCommit, lastCommit, goalOf, hashId, threadById, threadByKey, leadsTo, isTodo, AUTOPILOT_ASK, AUTOPILOT_WORKER, AUTOPILOT_END, EVOLVE_ROUND } from './store.mjs';
-import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, commandDir, commitMessage, headline, firstLine, cleanPrompt } from './git-events.mjs';
+import { RETURN_LIMIT, samePlace, insidePlace, dataFile, home, mutate, readConfig, readData, createThread, addCommit, lastCommit, goalOf, hashId, threadById, threadByKey, leadsTo, isTodo, AUTOPILOT_ASK, AUTOPILOT_WORKER, AUTOPILOT_END, EVOLVE_ROUND } from './store.mjs';
+import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, GIT_PICK, commandDir, commitMessage, headline, firstLine, cleanPrompt } from './git-events.mjs';
 import { tr } from './i18n.mjs';
 import { QA_MIN, appendQa } from './qa.mjs';
 const threadIdOfLocal = (d, c) => (c && c.thread && d.threads[c.thread] ? c.thread : 'inbox');
@@ -86,7 +87,7 @@ function noteFile(state, root, r) {
 }
 export const rel = (root, f) => { try { const r = path.relative(real(root), path.join(real(path.dirname(f)), path.basename(f))); return r && !r.startsWith('..') ? r : f; } catch { return f; } };
 const pushUnique = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
-export const resumeLink = sid => `claude --resume ${sid}`;
+export const resumeLink = sid => agentOf('claude').resume(sid);
 
 function threadKey(info, cfg, sid) {
   if (cfg.group === 'session') return `session:${sid}`;
@@ -119,7 +120,7 @@ export function claimFolder(d, th, dir, remove = false) {
 }
 
 // Finds or creates the thread for a repository/branch. Exported for transcript capture.
-export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptForName = '', agent = AGENT, cwd = '' }) {
+export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptForName = '', agent = AGENT, cwd = '', handed = () => '' }) {
   const claimed = folderLine(d, info, cwd);
   if (claimed) return claimed;
   const key = threadKey(info, cfg, sid);
@@ -129,6 +130,12 @@ export function resolveThread(d, info, { cfg, sid, prevThreadId = null, promptFo
   const old = info.folder && info.folder !== info.repo ? threadKey({ ...info, repo: info.folder }, cfg, sid) : null;
   t = old && threadByKey(d, old);
   if (t) { t.aliases = [...new Set([...(t.aliases || []), t.key, old].filter(k => k && k !== key))]; t.key = key; return t; }
+  // A session handed this line (dispatch resumes it with TRACE_CANVAS_THREAD) that went into a folder without git inside the
+  // line's folder (a week's subfolder of a course folder) is still on the line's work: it made a new line named after the
+  // subfolder. Only then: a session of the person's own that moves on to another folder gets that folder's line, as before.
+  // Not a line of the home folder or / : every folder is inside it.
+  const was = prevThreadId && d.threads[prevThreadId], dir = was && [was.note, was.repoDir].map(x => String(x || '').trim()).find(x => path.isAbsolute(x) && !samePlace(x, os.homedir()) && !samePlace(x, '/'));
+  if (dir && info.folder === undefined && cwd && insidePlace(cwd, dir) && !samePlace(cwd, dir) && leadsTo(d, threadById(d, handed())) === leadsTo(d, was)) return was; // also once the handed line was merged into this one
   if (cfg.group === 'session') {
     const date = new Date().toISOString().slice(5, 10);
     return createThread(d, { id: hashId('t', key), name: firstLine(promptForName, 60) || tr(cfg.lang, 'sessionThread', info.repo, date), key });
@@ -187,7 +194,10 @@ export function handleHook(input, env = process.env) {
   if (env.TRACE_CANVAS_DISABLE === '1') return { skipped: 'disabled' };
   const ev = input.hook_event_name;
   if (!LIVE_EVENTS.includes(ev)) return { skipped: ev };
-  const sid = input.session_id || 'unknown';
+  // Without a session id there is no telling sessions apart: under one shared id ("unknown") every such session's turns
+  // and its line were one. Skipped, as the other hooks here skip it.
+  if (!input.session_id || typeof input.session_id === 'object') return { skipped: 'no session id' };
+  const sid = String(input.session_id);
   if (ev === 'UserPromptSubmit' && APP_PROMPT.test(String(input.prompt || ''))) {
     saveState(sid, { ...loadState(sid, env), ignored: true }, env);
     try { dropLive(sid, env); } catch {} // a live file left behind is dropped once its process is gone
@@ -206,13 +216,17 @@ export function handleHook(input, env = process.env) {
   // The session's terminal tab and agent process, looked up until the process is found (Go to the terminal; live while it runs).
   // A new process for the same session (the Agent SDK starts one each turn): its pid, so replies to it still find it.
   // A pane noted before tmuxOf checked its tty may be inherited from another program's pane: looked up once more.
-  const terminal = ev === 'SessionEnd' ? null : !(known && 'pid' in known) || (known.pane && !known.tmuxChecked) ? terminalOf(env)
-    : +env.CLAUDE_PID && known.pid !== +env.CLAUDE_PID ? { pid: +env.CLAUDE_PID } : null;
+  // CLAUDE_PID is Claude Code's own process only in its own hooks: an agy or codex started from a Claude Code session's shell
+  // inherits it, and its session took that Claude Code's process for its own (live while it ran, in its terminal).
+  const tenv = (input._agent || 'claude') === 'claude' ? env : { ...env, CLAUDE_PID: '' };
+  const terminal = ev === 'SessionEnd' ? null : !(known && 'pid' in known) || (known.pane && !known.tmuxChecked) ? terminalOf(tenv)
+    : +tenv.CLAUDE_PID && known.pid !== +tenv.CLAUDE_PID ? { pid: +tenv.CLAUDE_PID } : null;
   // The repository a commit landed in, which is often not cwd's (`cd other && git commit`).
   const bashCmd = ev === 'PostToolUse' && input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : '';
-  const commitRepo = GIT_COMMIT.test(bashCmd) ? gitRoot(commandDir(bashCmd, cwd)) : null;
+  const commitRepo = GIT_COMMIT.test(bashCmd) || GIT_PICK.test(bashCmd) ? gitRoot(commandDir(bashCmd, cwd)) : null;
   // `git commit -q` (or output cut by `| tail`) prints no sha: then the commit is HEAD, if it was made just now.
-  const head = commitRepo ? git(commitRepo, ['log', '-1', '--format=%H%x09%ct%x09%s']).split('\t') : [];
+  // Not after a cherry-pick or revert: one stopped on a conflict or aborted leaves an old HEAD.
+  const head = commitRepo && GIT_COMMIT.test(bashCmd) ? git(commitRepo, ['log', '-1', '--format=%H%x09%ct%x09%s']).split('\t') : [];
   const headNow = head.length === 3 && Date.now() - Number(head[1]) * 1000 < 120e3 ? { sha: head[0], subject: head[2] } : null;
   try { updateLive(input, { info, key: info ? threadKey(info, cfg, sid) : null, env, agent: ag.name, agentKey: input._agent || 'claude', resume: ag.resume(sid), machine: cfg.machine, terminal }); } catch {} // the live bar is bookkeeping: the record itself is written below
   if (!LOG_EVENTS.includes(ev)) return { live: ev };
@@ -233,8 +247,9 @@ export function handleHook(input, env = process.env) {
     // A session noted before machines were (or only ever ended since) has none: any event of its gives it this one.
     if (d.sessions[sid] && !s.machine && cfg.machine) { s.machine = cfg.machine; changed = true; }
     const touch = () => { d.sessions[sid] = Object.assign(s, { id: sid, agent: ag.name, agentKey: input._agent || 'claude', resume: ag.resume(sid), cwd: dir, machine: cfg.machine, last: Date.now() }); changed = true; };
+    let handed; // ps up the process tree, once for this hook (it runs inside the data lock)
     const thread = prompt => {
-      const t = leadsTo(d, (s.bound && threadById(d, s.thread)) || resolveThread(d, info, { cfg, sid, prevThreadId: s.thread, promptForName: prompt || state.lastPrompt, agent: ag.name, cwd }));
+      const t = leadsTo(d, (s.bound && threadById(d, s.thread)) || resolveThread(d, info, { cfg, sid, prevThreadId: s.thread, promptForName: prompt || state.lastPrompt, agent: ag.name, cwd, handed: () => (handed ??= handedThread(env)) }));
       s.thread = t.id; touch(); return t;
     };
 
@@ -270,7 +285,8 @@ export function handleHook(input, env = process.env) {
       if (person && Object.values(d.threads).some(t => t.autopilot && t.autopilot.session === sid)) { state.apTurn = Date.now(); state.apNudged = 0; }
       // The person speaking to a session Autopilot was turned off in lets it work again (autopilotGate).
       if (person) for (const t of Object.values(d.threads)) if (t.apStopped && t.apStopped.session === sid) { delete t.apStopped; changed = true; }
-      state.turnPrompt = !isCommand && prompt && !handoff && !notTask(prompt) ? prompt : '';
+      // Kept for the turn's end (Q&A notes, the record's title and body): a pasted 5 MB log need not ride in this state file, read and written on every event.
+      state.turnPrompt = !isCommand && prompt && !handoff && !notTask(prompt) ? prompt.slice(0, 20000) : '';
       const log = !isCommand && prompt && !handoff && !notTask(prompt) && (cfg.prompts === 'all' || (cfg.prompts === 'first' && !s.prompted) || (cfg.prompts === 'long' && prompt.length >= 60));
       if (log) {
         const t = thread(prompt);
@@ -305,7 +321,8 @@ export function handleHook(input, env = process.env) {
         const g = { ...gitEvents(cmd, out.stdout, out.stderr, out.gitOperation), repo: commitRepo };
         // Only when the commit did not fail, HEAD carries the message the command gave, and it is not on the canvas yet.
         const msg = commitMessage(cmd), failed = /\b(fatal|error):|nothing to commit|no changes added/i.test(`${out.stdout || ''}\n${out.stderr || ''}`);
-        if (!g.commits.length && headNow && !failed && !/--dry-run/.test(cmd) && (!msg || msg === headNow.subject) && !Object.values(d.commits).some(c => c.gitCommit === headNow.sha)) g.commits.push(headNow);
+        // A commit read from git's output was kept with its short sha: compared by prefix, it is not put there twice.
+        if (!g.commits.length && headNow && !failed && !/--dry-run/.test(cmd) && (!msg || headNow.subject.startsWith(msg)) && !Object.values(d.commits).some(c => c.gitCommit && headNow.sha.startsWith(c.gitCommit))) g.commits.push(headNow);
         if (logGitEvents(d, g, { info, cfg, sid, thread, state, agent: ag.name })) state.turnActions = (state.turnActions || 0) + 1;
       }
     } else if (ev === 'Stop') {
@@ -415,20 +432,20 @@ export function sessionThread(d, s, env = process.env) {
 // while the system's works.
 export function python3(args, opts) {
   let err;
-  for (const exe of ['python3', '/usr/bin/python3']) { try { return execFileSync(exe, args, opts); } catch (e) { err = e; } }
+  for (const exe of ['python3', '/usr/bin/python3']) { try { return execFileSync(exe, args, opts); } catch (e) { err = e; if (e.code === 'ETIMEDOUT') break; } } // slow, not broken: a second wait doubled it
   throw err;
 }
 function whereRows(cfg) {
   const py = cfg.map && path.join(cfg.map, 'tools', 'where.py');
   if (!py || !fs.existsSync(py)) return [];
-  try { return JSON.parse(python3([py, '--json'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return []; }
+  try { const rows = JSON.parse(python3([py, '--json'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })); return Array.isArray(rows) ? rows.filter(r => r && typeof r === 'object') : []; } catch { return []; }
 }
 // Location-map entries matching every word of query (in their id, title, notes, tags or paths),
 // with only the places on `machine` when one is given.
 export function whereFind(cfg, query, machine = '') {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   return whereRows(cfg).filter(r => words.every(w => JSON.stringify(r).toLowerCase().includes(w)))
-    .map(r => ({ id: r.id, title: r.title, notes: r.notes || '', where: (r.where || []).filter(w => !machine || w.host === machine) }))
+    .map(r => ({ id: r.id, title: r.title, notes: r.notes || '', where: (Array.isArray(r.where) ? r.where : []).filter(w => w && (!machine || w.host === machine)) }))
     .filter(r => !machine || r.where.length);
 }
 function whereHere(cfg, cwd) {
@@ -527,8 +544,14 @@ export function autopilotStop(input, env = process.env) {
   // Reads only: its counters live in the session's state, so the running machine never writes the line (see the UserPromptSubmit part).
   const d = readData(env), th = Object.values(d.threads).find(t => t.autopilot && t.autopilot.session === sid);
   if (!th) return '';
-  const st = loadState(sid, env), ap = th.autopilot, since = Math.max(ap.on || 0, st.apTurn || 0);
-  const cs = Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === th.id);
+  const ap = th.autopilot, st0 = loadState(sid, env);
+  // The push counters belong to one round (its line and start): kept from an earlier round (another line, lit by a dispatch
+  // note), they let the new one stop at its first Stop, its line's done count measured against the old line's.
+  const st = st0.apRound === `${th.id}@${ap.on || 0}` ? st0 : { ...st0, apNudged: 0, apDoneAtNudge: 0 }, since = Math.max(ap.on || 0, st.apTurn || 0);
+  // The round stays on the line it was lit on (the gate, the person's switch); its to-dos are where that line leads: merged
+  // into another, its to-dos went there, and a round counting the old line's let its agent stop with work left.
+  const line = leadsTo(d, th);
+  const cs = Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === line.id);
   // Stopped to ask. To-dos waiting for review do not hold it: it clears the line, the person reviews them together.
   if (cs.some(c => c.ts > since && AUTOPILOT_END.test(c.title || ''))) return '';
   let reason = '';
@@ -545,10 +568,10 @@ export function autopilotStop(input, env = process.env) {
     const progress = cs.filter(c => isTodo(c) && c.done).length + open.length - todo.length + rounds; // ticked, asked about, handed out, rounds
     if ((!open.length && !evolving) || (st.apNudged && progress <= st.apDoneAtNudge)) return '';
     if (!todo.length && open.some(c => named(handed, c) && !named(asks, c))) return ''; // waiting for its workers: their results wake it
-    saveState(sid, { ...st, apNudged: (st.apNudged || 0) + 1, apDoneAtNudge: progress }, env);
-    const head = `${HEADS.nudge} "${th.name}" (thread ${th.id}), to clear its to-dos: ${open.length} open`;
+    saveState(sid, { ...st, apRound: `${th.id}@${ap.on || 0}`, apNudged: (st.apNudged || 0) + 1, apDoneAtNudge: progress }, env);
+    const head = `${HEADS.nudge} "${line.name}" (thread ${line.id}), to clear its to-dos: ${open.length} open`;
     reason = !todo.length && evolving
-      ? `${HEADS.evolve} "${th.name}" (thread ${th.id}): ${rounds} of ${ev.rounds} rounds done, its to-dos are ${open.length ? 'all waiting on the person' : 'cleared'}. Measure by "${firstLine(ev.metric, 200)}", log "Evolve round ${rounds + 1}: kept|reverted · <before → after>" for the round just done if not yet logged, then set the next 1-3 "Evolve: …" to-dos that should move the measure and do them. Stop with the "Autopilot summary" only when two rounds in a row kept nothing or the next step needs the person.`
+      ? `${HEADS.evolve} "${line.name}" (thread ${line.id}): ${rounds} of ${ev.rounds} rounds done, its to-dos are ${open.length ? 'all waiting on the person' : 'cleared'}. Measure by "${firstLine(ev.metric, 200)}", log "Evolve round ${rounds + 1}: kept|reverted · <before → after>" for the round just done if not yet logged, then set the next 1-3 "Evolve: …" to-dos that should move the measure and do them. Stop with the "Autopilot summary" only when two rounds in a row kept nothing or the next step needs the person.`
       : todo.length
       ? `${head}, next: ${firstLine(todo[0].title, 120)} [${todo[0].id}]. Go on by the decision profile, with this line's to-dos only. One you cannot decide: log "Question: <the question> [<its id>]" and go on with the next; write the "Autopilot summary" only when the rest all wait on the person or on another running session.`
       : `${head}, each with a question asked. Log the "Autopilot summary" with the count (cleared N · M wait on you · K with others) and the questions together, close the round's Quest with its conclusion (trace_quest), then stop.`;
@@ -575,10 +598,19 @@ export function autopilotGate(input, env = process.env) {
 // process changes every turn (the Agent SDK) has a new messaging name each time, so a SendMessage reply misses it.
 // A reply that hands over an Autopilot round carries its whole prompt (the rules are the point); others stay short.
 const AUTOPILOT_PROMPT = /^Autopilot \(beta\) on the Trace Canvas line /;
+// A round handed over in a dispatch note or a reply lights its switch for this session, as the prompt typed in would: a text
+// that is the round's prompt (it starts with it), for the line its first line names. A reply that only quotes one, or
+// names another line waiting, lit a round another session was sent (which then ran unlit, ungated).
+const lightSwitch = (d, sid, text) => {
+  const m = /^Autopilot \(beta\) on the Trace Canvas line ".*?" \(thread ([\w-]+)\)/.exec(String(text).trimStart()), t = m && d.threads[m[1]];
+  if (t && t.autopilot && !t.autopilot.session) t.autopilot = { ...t.autopilot, session: sid, on: Date.now() };
+};
 export function takeReplies(sid, env = process.env, now = Date.now()) {
   const mine = c => c.to && !c.deliveredAt && sid.startsWith(c.to);
   if (!Object.values(readData(env).commits).some(mine)) return '';
-  const got = mutate(d => Object.values(d.commits).filter(mine).sort((a, b) => a.ts - b.ts).map(c => { c.deliveredAt = now; return c; }), env);
+  // Delivered at Stop (to a session that was working) a round's reply was marked delivered before UserPromptSubmit could
+  // light its switch from it: the round ran unlit, never pushed on nor gated. It lights here.
+  const got = mutate(d => Object.values(d.commits).filter(mine).sort((a, b) => a.ts - b.ts).map(c => { c.deliveredAt = now; lightSwitch(d, sid, c.body || ''); return c; }), env);
   return got.length ? `Replies other sessions left for you on Trace Canvas: ${got.map(c => `[${c.id}] ${firstLine(c.title, 160)}${c.body ? ` — ${String(c.body).replace(/\s+/g, ' ').slice(0, AUTOPILOT_PROMPT.test(c.body) ? 8000 : 600)}` : ''}`).join(' | ')}` : '';
 }
 
@@ -591,7 +623,7 @@ const takeHanded = (sid, env, got = '') => {
   if (!h) return '';
   mutate(d => {
     delete d.sessions[sid].handed;
-    for (const t of Object.values(d.threads)) if (AUTOPILOT_PROMPT.test(h.prompt) && t.autopilot && !t.autopilot.session && h.prompt.includes(t.id)) t.autopilot = { ...t.autopilot, session: sid, on: Date.now() };
+    lightSwitch(d, sid, h.prompt);
   }, env);
   // ids: the line, then its to-dos. Stale when every to-do named was ticked or deleted since. Already here when the prompt
   // carries the note's opening or one of its to-dos (the line's id alone is also in a person's own question about the line).
@@ -678,23 +710,24 @@ export function sessionBody(lang, files, commits, reason) {
 }
 
 // Writes the records for one command's git events. Returns true if anything was logged.
-export function logGitEvents(d, g, { info, cfg, sid, thread, state, ts, agent = AGENT }) {
+// `made`: collects the records added, for a caller that moves them (capture), instead of comparing every key before and after.
+export function logGitEvents(d, g, { info, cfg, sid, thread, state, ts, agent = AGENT, made = [] }) {
   let changed = false;
   const at = ts ? { ts } : {};
   for (const { sha, subject } of g.commits) {
     const t = thread();
-    addCommit(d, { thread: t.id, kind: 'agent', title: tr(cfg.lang, 'commit', sha.slice(0, 7), subject.slice(0, 160)), agent, ...at, extra: { session: sid, gitCommit: sha, ...(g.repo ? { repo: g.repo } : {}) } });
+    made.push(addCommit(d, { thread: t.id, kind: 'agent', title: tr(cfg.lang, 'commit', sha.slice(0, 7), subject.slice(0, 160)), agent, ...at, extra: { session: sid, gitCommit: sha, ...(g.repo ? { repo: g.repo } : {}) } }));
     if (state) state.commits.push(`${sha.slice(0, 7)} ${subject.slice(0, 100)}`);
     changed = true;
   }
   if (g.push) {
     const t = thread();
-    addCommit(d, { thread: t.id, kind: 'note', title: tr(cfg.lang, 'pushed', g.push), agent, ...at, extra: { session: sid } });
+    made.push(addCommit(d, { thread: t.id, kind: 'note', title: tr(cfg.lang, 'pushed', g.push), agent, ...at, extra: { session: sid } }));
     changed = true;
   }
   if (g.pr) {
     const t = thread();
-    addCommit(d, { thread: t.id, kind: 'decision', title: tr(cfg.lang, 'prOpened', g.pr.number), links: [g.pr.url], agent, ...at, extra: { session: sid } });
+    made.push(addCommit(d, { thread: t.id, kind: 'decision', title: tr(cfg.lang, 'prOpened', g.pr.number), links: [g.pr.url], agent, ...at, extra: { session: sid } }));
     changed = true;
   }
   if (g.merge && info) {
@@ -702,7 +735,7 @@ export function logGitEvents(d, g, { info, cfg, sid, thread, state, ts, agent = 
     const t = thread();
     if (src && src.id !== t.id) {
       const srcTip = lastCommit(d, src.id), tip = lastCommit(d, t.id);
-      addCommit(d, { thread: t.id, kind: 'merge', title: tr(cfg.lang, 'merged', src.name), parents: [tip && tip.id, srcTip && srcTip.id].filter(Boolean), agent, ...at, extra: { session: sid, mergeOf: src.id } });
+      made.push(addCommit(d, { thread: t.id, kind: 'merge', title: tr(cfg.lang, 'merged', src.name), parents: [tip && tip.id, srcTip && srcTip.id].filter(Boolean), agent, ...at, extra: { session: sid, mergeOf: src.id } }));
       src.status = 'merged'; src.mergedInto = t.id;
       changed = true;
     }

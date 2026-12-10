@@ -6,12 +6,13 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCard } from './research.mjs';
-import { addCommit, dataFile, ensureThread, insidePlace, findThreadByName, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
+import { addCommit, dataFile, ensureThread, insidePlace, findThreadByName, nameKey, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
 import { handedThread, sessionThread, whereFind } from './hook.mjs';
-import { agentEnv, agentKey, agentOf } from './agents.mjs';
+import { agentEnv, agentKey, agentOf, isMachine } from './agents.mjs';
 import { sessionOfPid } from './live.mjs';
 import { bindLiveSession, captureSession, detachThread, forkThread, listTasks, listThreads, liveSessions, mergeDataset, mergeThreads, readThread, setTaskDone } from './ops.mjs';
 import { precedents } from './precedents.mjs';
+import { retryAfterSync } from './sync.mjs';
 import { currentSessionId, describeSession, findTranscript, findTranscripts, parseTranscript } from './transcript.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -230,10 +231,11 @@ async function callTool(name, a = {}) {
       const d = readData();
       const onCanvas = new Map();
       for (const c of Object.values(d.commits)) if (c.session && !onCanvas.has(c.session)) onCanvas.set(c.session, d.threads[c.thread] ? d.threads[c.thread].name : 'Inbox');
-      const sessions = files.map((f, i) => {
-        const s = describeSession(f.path);
-        return { sessionId: s.sessionId, current: i === 0, title: s.title, started: s.startedAt ? new Date(s.startedAt).toISOString() : null, lastActivity: s.lastActivity ? new Date(s.lastActivity).toISOString() : null, prompts: s.prompts, filesChanged: s.filesChanged, commits: s.commits, branch: s.branch, onCanvas: onCanvas.get(s.sessionId) || null };
+      const sessions = files.flatMap(f => {
+        let s; try { s = describeSession(f.path); } catch { return []; } // unreadable: one session less, not an error for all
+        return [{ sessionId: s.sessionId, current: false, title: s.title, started: s.startedAt ? new Date(s.startedAt).toISOString() : null, lastActivity: s.lastActivity ? new Date(s.lastActivity).toISOString() : null, prompts: s.prompts, filesChanged: s.filesChanged, commits: s.commits, branch: s.branch, onCanvas: onCanvas.get(s.sessionId) || null }];
       });
+      if (sessions[0]) sessions[0].current = true; // the newest one that could be read
       return { text: sessions.length ? `${sessions.length} session${sessions.length === 1 ? '' : 's'} in ${dir}. The first is the newest (usually the current one).` : `No Claude Code transcripts found for ${dir}.`, data: { sessions } };
     }
     case 'trace_list_threads': {
@@ -274,14 +276,16 @@ async function callTool(name, a = {}) {
     }
     case 'trace_log': {
       if (!String(a.title || '').trim()) throw new Error('title is required');
+      if (a.kind && !KIND.enum.includes(a.kind)) throw new Error(`No kind "${String(a.kind).slice(0, 40)}": one of ${KIND.enum.join(', ')}`); // a typo (todo) was logged as an agent record
       // Agents are reminded of new to-dos on every message, so the same open to-do twice stays one.
-      const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
+      const norm = nameKey;
       let dup = false, from = null;
       // The session that logs it, so anyone can find the conversation behind a to-do (not `session`:
       // a task record with a session is a prompt the hooks logged).
       try { from = currentSessionId({ projectDir: projectDir() }); } catch {} // no session id (not called from an agent session): logged without one
       const to = a.to ? replyTo(String(a.to)) : '';
       const c = mutate(d => {
+        if (a.on && !isMachine(a.on) && a.on !== readConfig().machine) throw new Error(`"${a.on}" is not a machine name`);
         const q = a.quest ? d.commits[String(a.quest)] : null;
         if (a.quest && !(q && q.research)) throw new Error(`no Quest ${a.quest}`);
         const thread = q ? q.thread : a.thread ? ensureThread(d, a.thread) : INBOX, kind = a.kind || (a.assignee ? 'task' : 'agent');
@@ -372,7 +376,7 @@ async function callTool(name, a = {}) {
     }
     case 'trace_task_done': {
       const done = a.done !== false;
-      const c = mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '' }));
+      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '' })));
       return { text: `${done ? 'Ticked' : 'Reopened'} "${c.title}".`, data: { id: c.id, title: c.title, done: c.done, doneBy: c.doneBy || null } };
     }
     case 'trace_live': {
@@ -415,6 +419,16 @@ async function callTool(name, a = {}) {
   }
 }
 
+// Text given as an object or a list is refused with a reason the agent can act on: it became a line named "[object
+// Object]". A list given as one text is that one item (links: "http://x" was dropped; ids: "c1" was one id already).
+// Other mismatches stay with each tool, as before.
+function argsFit(schema, args) {
+  for (const [k, p] of Object.entries((schema && schema.properties) || {})) {
+    const v = args[k];
+    if (p.type === 'string' && v != null && typeof v === 'object') throw new Error(`${k} must be text, not ${Array.isArray(v) ? 'a list' : 'an object'}`);
+    if (p.type === 'array' && typeof v === 'string') args[k] = [v];
+  }
+}
 async function handle(msg) {
   const { id, method, params } = msg || {};
   const reply = result => (id === undefined || id === null ? null : { jsonrpc: '2.0', id, result });
@@ -430,14 +444,16 @@ async function handle(msg) {
       const name = params && params.name;
       if (!TOOLS.some(t => t.name === name)) return fail(-32602, `Unknown tool: ${name}`);
       try {
-        const r = await callTool(name, (params && params.arguments) || {});
+        const args = (params && params.arguments) || {};
+        argsFit(TOOLS.find(t => t.name === name).inputSchema, args);
+        const r = await callTool(name, args);
         return reply({ content: [{ type: 'text', text: `${r.text}\n${JSON.stringify(r.data)}` }], structuredContent: r.data }); // compact: agents that read the text pay for every space
       } catch (e) {
         return reply({ content: [{ type: 'text', text: String(e && e.message || e) }], isError: true });
       }
     }
     default:
-      if (method && method.startsWith('notifications/')) return null;
+      if (typeof method === 'string' && method.startsWith('notifications/')) return null;
       return fail(-32601, `Method not found: ${method}`);
   }
 }
@@ -450,15 +466,24 @@ export function runMcp(input = process.stdin, output = process.stdout) {
   const process1 = async line => {
     let msg;
     try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
-    if (Array.isArray(msg)) { const out = []; for (const m of msg) { const r = await handle(m); if (r) out.push(r); } if (out.length) send(out); }
-    else send(await handle(msg));
+    // Each request gets its answer even when another in the batch fails: a client waits for every id it sent.
+    const one = async m => { try { return await handle(m); } catch (e) { return m && m.id != null ? { jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(e && e.message || e) } } : null; } };
+    if (Array.isArray(msg)) { const out = []; for (const m of msg) { const r = await one(m); if (r) out.push(r); } if (out.length) send(out); }
+    else send(await one(msg));
   };
-  const enqueue = line => { chain = chain.then(() => process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
+  let stopping = false;
+  const enqueue = line => { chain = chain.then(() => stopping ? null : process1(line)).catch(e => console.error('[trace-canvas mcp]', e)); };
+  // Out once every answer is written: exited at once, an answer still in the pipe was cut (the write is already on the
+  // disk, so a client that asks again logs it twice). A client that stops reading and never closes its end keeps it
+  // until it is stopped: a signal ends it at once, as it always did.
+  const done = () => chain.then(() => output.write('', () => process.exit(0)));
+  // The client gone (its end of the pipe closed): nobody to answer.
+  output.on('error', e => { if (e && e.code === 'EPIPE') { stopping = true; chain.then(() => process.exit(0)); } });
   input.setEncoding('utf8');
   input.on('data', chunk => {
     buf += chunk;
     let i;
     while ((i = buf.indexOf('\n')) !== -1) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) enqueue(line); }
   });
-  input.on('end', () => { const line = buf.trim(); if (line) enqueue(line); chain.then(() => process.exit(0)); });
+  input.on('end', () => { const line = buf.trim(); if (line) enqueue(line); done(); });
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addCommit, dataFile, ensureThread, home, importText, INBOX, mutate, readConfig, readData, writeConfig } from '../src/store.mjs';
+import { addCommit, dataFile, ensureThread, home, importText, INBOX, isTodo, mutate, nameKey, readConfig, readData, threadIdOf, writeConfig } from '../src/store.mjs';
 import { execFileSync } from 'node:child_process';
 import { handleHook, python3, readStdin } from '../src/hook.mjs';
 import { agentFiles, agyAllowSafeTools, allowSafeTools, codexHooks, installAgy, codexWritable, geminiHooks, hookCommand, install, installAgentMcp, installMcp, installSkill, linkCommand, onPath, settingsPath, uninstall } from '../src/install.mjs';
@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 
 const SELF = fileURLToPath(import.meta.url);
 // Every command and what it starts (claude and codex for Retro and AI tidy-up) see the user's own bin folders.
+const USER_PATH = process.env.PATH; // the command goes in a folder on this one: the one below finds more than a terminal does
 process.env.PATH = (await import('../src/install.mjs')).withUserBins(process.env.PATH);
 
 // This computer's name in the location map (tools/where.py --whoami), or '' without one.
@@ -113,7 +114,9 @@ Live sessions
   trace-canvas cases [--thread T] [query]          Decisions, Questions + answers, reviews as JSON lines {situation, rule,
                                                    action, outcome}; with a query, the closest few (as trace_precedents)
   trace-canvas tokens [--days 7]                   How much of recent Claude Code sessions' tokens went to Trace Canvas
-  trace-canvas tokens --thread T [--since TIME]    Tokens each session on a line used since its Autopilot round began, subagents apart
+  trace-canvas tokens --thread T [--since TIME] [--over N]
+                                                   Tokens each session on a line used since its Autopilot round began, subagents apart;
+                                                   --over: exit 3 when the total is past N
   trace-canvas retro <thread> [--since T | --all] [--until T]
                                                    Rank the line's work by back-and-forth (rounds, time, tokens)
                                                    and suggest rules, using your local claude or codex; by default
@@ -167,7 +170,7 @@ async function runRows(rows, { run, json }) {
     else if (r.noted && s.status === 'working') console.log(`  → Session ${name} is working: a note is left, and it takes them up when its turn ends. Nothing to paste.${r.command ? `\n    Not to wait, start a new session for them:\n    ${r.command}` : ''}`);
     else if (r.action === 'message') console.log(`  → Running session ${name} (${s.status}${s.name ? `, messaged as ${s.name}` : ''}${s.desktopId ? `, ${s.desktopId}` : ''}): send it this message:\n    ${r.prompt}`);
     else if (r.action === 'busy') console.log(`  → ${who} session ${name} is ${s.status === 'working' ? 'busy' : `running (${s.status}) in its own window`}. Choose:\n    A) paste this into it when it stops:\n       ${r.prompt}\n    B) or start a new session for them:\n       ${r.command}`);
-    else if (r.failed) console.log(`  → No terminal window opened: ${r.failed}\n    Run it yourself:\n    ${r.command}`);
+    else if (r.failed) console.log(`  → Not started${r.tmux && r.tmux.machine ? ` on ${r.tmux.machine}` : ''}: ${r.failed}\n    Run it yourself:\n    ${r.command}`);
     else if (r.detached) console.log(`  → ${r.already ? `Already running${r.tmux.machine ? ` on ${r.tmux.machine}` : ''} in tmux session ${r.tmux.name}` : `${r.action === 'start' ? `A new ${who} session` : `Session ${name} resumed`}${r.tmux.machine ? ` on ${r.tmux.machine}` : ''}, in tmux session ${r.tmux.name}: it keeps running if the window closes or the network drops`}.${r.noWatch ? ` No window opened to watch it (${r.noWatch}).` : ''}\n    Watch it:  ${r.tmux.attach}\n    By hand, without tmux:  ${r.command}`);
     else console.log(`  → ${r.action === 'start' ? `A new ${who} session` : `Session ${name} resumed`}${run ? ' in a new terminal window' : '; run'}:\n    ${r.command}${r.noTmux && r.tmux.machine ? `\n    ${r.tmux.machine} has no tmux: install it there, and agents sent to it keep running when the window closes.` : ''}`);
   }
@@ -243,7 +246,10 @@ async function main() {
       try {
         if (process.env.TRACE_CANVAS_DISABLE !== '1' && raw.trim()) {
           const { autopilotStop, autopilotGate, handedStop } = await import('../src/hook.mjs'), p = agent === 'agy' ? normalize(agent, JSON.parse(raw)) : JSON.parse(raw);
-          const stop = (event === 'Stop' || event === 'AfterAgent') && !p.agent_id && (autopilotStop(p) || handedStop(p)); // not an agy subagent's Stop: it is not the session's
+          // not an agy subagent's Stop: it is not the session's. Both: with the push alone, what other sessions left for it
+          // ("I am on todo 1, leave it") waited the whole round while it was pushed on to that very to-do.
+          const safe = f => { try { return f(p); } catch (e) { noteHookError(event, e); return ''; } }; // one failing (a full disk) keeps the other
+          const stop = (event === 'Stop' || event === 'AfterAgent') && !p.agent_id && [safe(autopilotStop), safe(handedStop)].filter(Boolean).join('\n');
           if (stop) process.stdout.write(JSON.stringify({ decision: agent === 'agy' ? 'continue' : 'block', reason: stop }));
           const gate = agent !== 'claude' && (event === 'PreToolUse' || event === 'BeforeTool') && autopilotGate(p);
           if (gate) process.stdout.write(JSON.stringify(agent === 'gemini' || agent === 'agy' ? { decision: 'deny', reason: gate } : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: gate } }));
@@ -266,8 +272,12 @@ async function main() {
       const links = []; for (let l; (l = flag('link', null)) != null;) if (str(l)) links.push(str(l));
       const title = argv.join(' ').trim();
       if (!title) { console.error('Usage: trace-canvas log "title" [--thread name] [--kind agent] [--assignee codex] [--on machine]'); process.exit(1); }
+      const kinds = ['idea', 'task', 'agent', 'decision', 'note']; // a typo (--kind todo) was logged as an agent record, with no word
+      if (!kinds.includes(str(kind))) { console.error(`${str(kind) ? `No kind "${str(kind)}"` : '--kind needs a value'}: one of ${kinds.join(', ')}`); process.exit(1); }
       const c = mutate(d => addCommit(d, { thread: thread && thread !== true ? ensureThread(d, thread) : INBOX, kind: str(kind) || 'agent', title, body: str(body), links, agent: str(agent), extra: { ...(assignee ? { assignee } : {}), ...(on ? { on } : {}) } }));
-      console.log(`Logged ${c.id}`);
+      // Written as asked; a to-do already open on the line under this title is named, so the two are not taken for two things.
+      const d1 = readData(), twin = c.kind === 'task' && Object.values(d1.commits).find(x => x.id !== c.id && isTodo(x) && !x.done && threadIdOf(d1, x) === threadIdOf(d1, c) && nameKey(x.title) === nameKey(c.title));
+      console.log(`Logged ${c.id}${twin ? ` (the line already has this to-do open: ${twin.id})` : ''}`);
       break;
     }
     case 'capture': {
@@ -288,7 +298,7 @@ async function main() {
       const files = findTranscripts(project).slice(0, 20);
       if (!files.length) { console.log(`No Claude Code transcripts for ${project}`); break; }
       for (const f of files) {
-        const s = describeSession(f.path);
+        let s; try { s = describeSession(f.path); } catch { continue; } // unreadable: left out
         const when = s.lastActivity ? new Date(s.lastActivity).toISOString().replace('T', ' ').slice(0, 16) : '';
         console.log(`${s.sessionId}  ${when}  ${String(s.prompts).padStart(3)} prompts  ${String(s.filesChanged).padStart(3)} files  ${s.title}`);
       }
@@ -344,7 +354,7 @@ async function main() {
       if (!rows.length) { console.log('No goals or to-dos yet.'); break; }
       for (const r of rows) {
         console.log(`${r.name}${r.group ? `  [${r.group}]` : ''}  (${r.done}/${r.total})${r.goal ? `\n  goal: ${r.goal}` : ''}`);
-        for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}`);
+        for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.sameAs ? `  (same title as ${t.sameAs})` : ''}${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}`);
       }
       break;
     }
@@ -363,8 +373,7 @@ async function main() {
       // new session, each in a new terminal window (macOS, or a Linux desktop); a running Claude Code session is messaged by the agent
       // that called this (the skill), since only an agent can reach it.
       const { dispatch, awayCache } = await import('../src/ops.mjs');
-      const { terminalCommand } = await import('../src/agents.mjs');
-      const on = str(flag('on', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print && !!terminalCommand('');
+      const on = str(flag('on', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
       // --print only shows what would happen: nothing is assigned or saved.
       let rows = [];
       // Other machines are read over ssh in a dry run on a copy, never under the data lock (awayCache in src/ops.mjs).
@@ -379,7 +388,6 @@ async function main() {
       // decision profile; it works until it cannot decide, writes a summary and asks, and goes on after the answer (the
       // hook reminds it the switch is still on). --stop turns it off.
       const { startAutopilot, stopAutopilot, awayCache } = await import('../src/ops.mjs');
-      const { terminalCommand } = await import('../src/agents.mjs');
       const stop = !!flag('stop', false), json = !!flag('json', false), print = !!flag('print', false), ref = argv.join(' ').trim();
       if (!ref) { console.error('Usage: trace-canvas autopilot <line> [--stop] [--print] [--json]'); process.exit(1); }
       if (stop) { const th = mutate(d => stopAutopilot(d, { thread: ref })); console.log(`Autopilot is off on "${th.name}"; its agent stops before the next to-do.`); break; }
@@ -387,7 +395,7 @@ async function main() {
       const ask = { thread: ref, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
       try { startAutopilot(readData(), ask); } catch {} // a dry run that only reads other machines; the real one below reports any error
       mutate(d => { rows = startAutopilot(d, ask); return print ? false : rows; });
-      await runRows(rows, { run: !print && !!terminalCommand(''), json });
+      await runRows(rows, { run: !print, json });
       if (!json && !print) console.log('\nAutopilot is asked: it turns on when a session takes the prompt (its hook says so) and stays on: the agent stops to ask what it cannot decide and goes on after your answer, until you stop it with trace-canvas autopilot <line> --stop.');
       break;
     }
@@ -451,7 +459,8 @@ async function main() {
       const thread = str(flag('thread', '')), agent = str(flag('agent', '')), undo = !!flag('undo', false);
       const ref = argv.join(' ').trim(); // after the flags are taken out
       if (!ref) { console.error('Usage: trace-canvas done <task id or title> [--thread T] [--agent A] [--undo]'); process.exit(1); }
-      const c = mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human' }));
+      const { retryAfterSync } = await import('../src/sync.mjs');
+      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human' })));
       console.log(`${undo ? 'Reopened' : 'Ticked'} "${c.title}"`);
       break;
     }
@@ -527,6 +536,8 @@ async function main() {
       // trace-canvas tokens --thread T [--since TIME]: what each session on a line used since the Autopilot round began
       // (or TIME), its own and its subagents' (workers') apart, so a summary can say what the round cost.
       const line = str(flag('thread', ''));
+      // --over is a budget for one line: without --thread it would be read past, and a script would take that as under it.
+      if (!line && argv.includes('--over')) { console.error('--over needs --thread: the budget is for one line'); process.exit(1); }
       if (line) {
         const { findTranscript, sessionTokens } = await import('../src/transcript.mjs');
         const { threadSessions } = await import('../src/ops.mjs');
@@ -534,6 +545,10 @@ async function main() {
         const d = readData(), th = threadById(d, line) || d.threads[findThreadByName(d, line)];
         if (!th) { console.error(`No line "${line}"`); process.exit(1); }
         const sinceArg = str(flag('since', '')), since = sinceArg ? (/^\d+$/.test(sinceArg) ? Number(sinceArg) : Date.parse(sinceArg)) : (th.autopilot && th.autopilot.on) || 0;
+        // A time it cannot read was taken as no time, and the total silently ran from the start of the line.
+        const overRaw = flag('over', null), overArg = overRaw === true ? '' : str(overRaw ?? ''), over = overRaw == null ? null : Number(overArg);
+        if (overRaw != null && !(overArg && over >= 0)) { console.error(`--over "${overArg}" is not a number of tokens (300000000 or 3e8)`); process.exit(1); }
+        if (sinceArg && isNaN(since)) { console.error(`--since "${sinceArg}" is not a time: give a date (2026-12-08), a date and time, or milliseconds`); process.exit(1); }
         const k = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`, tot = r => r.fresh + r.cached + r.output, all = { fresh: 0, cached: 0, output: 0 };
         const add = r => { all.fresh += r.fresh; all.cached += r.cached; all.output += r.output; };
         console.log(`Since ${since ? new Date(since).toISOString() : 'the start'} on "${th.name}" (fresh input · cache reads · output):`);
@@ -547,6 +562,8 @@ async function main() {
           console.log(`  ${s.id.slice(0, 8)} itself ${k(main.fresh)} · ${k(main.cached)} · ${k(main.output)} = ${k(tot(main))}${subagents.length ? `; ${subagents.length} subagent${subagents.length === 1 ? '' : 's'} ${k(w.fresh)} · ${k(w.cached)} · ${k(w.output)} = ${k(tot(w))}` : ''}`);
         }
         console.log(`  total ${k(all.fresh)} · ${k(all.cached)} · ${k(all.output)} = ${k(tot(all))}`);
+        // --over N: a budget for a script to watch (exit 3 past it), where someone found out only by looking.
+        if (over != null && tot(all) > over) { console.error(`Over the budget: ${k(tot(all))} > ${k(over)}`); process.exit(3); }
         break;
       }
       // trace-canvas tokens [--days 7]: how much of recent Claude Code sessions' tokens went to Trace Canvas.
@@ -556,8 +573,7 @@ async function main() {
       const ls = dir => { try { return fs.readdirSync(dir); } catch { return []; } };
       for (const dir of ls(root)) for (const f of ls(path.join(root, dir)).filter(f => f.endsWith('.jsonl'))) {
         const p = path.join(root, dir, f);
-        if (fs.statSync(p).mtimeMs < since) continue;
-        const r = canvasTokens(p);
+        let r; try { if (fs.statSync(p).mtimeMs < since) continue; r = canvasTokens(p); } catch { continue; } // a broken link, a folder, no permission
         if (r.calls >= 5 && (r.notes || r.toolTokens)) rows.push({ ...r, name: `${f.slice(0, 8)} ${dir.replace(/^-Users-[^-]+-/, '').slice(0, 28)}` });
       }
       if (!rows.length) { console.log(`No Claude Code sessions with Trace Canvas in the last ${days} days.`); break; }
@@ -579,6 +595,8 @@ async function main() {
       let behind = 0;
       if (!restartOnly) {
         try { git('fetch', '-q'); } catch (e) { console.error(`Could not reach the remote: ${why(e)}`); process.exit(1); }
+        // No branch followed upstream (HEAD detached, or a branch of one's own): say so, not git's 'Command failed: …'.
+        try { git('rev-parse', '--abbrev-ref', '@{u}'); } catch { console.error(`Could not update: ${root} is not on a branch that follows the remote (git -C ${root} switch main, then update again)`); process.exit(1); }
         const before = git('rev-parse', '--short', 'HEAD'); behind = Number(git('rev-list', '--count', 'HEAD..@{u}')) || 0;
         if (!behind) console.log(`Up to date (${before}).`);
         else {
@@ -587,7 +605,10 @@ async function main() {
           try { git('merge', '--ff-only', '-q', '@{u}'); } catch (e) {
             // git's last line is only "Aborting": name the files in the way instead.
             const files = String((e && e.stderr) || '').split('\n').filter(l => l.startsWith('\t')).map(l => l.trim());
-            console.error(files.length ? `Could not update: local changes in ${files.join(', ')} are in the way (commit or stash them, then update again)` : `Could not update: ${why(e)}`);
+            // Commits made in this clone (an agent committed here): git says only that it cannot fast-forward, in its own language.
+            let own = 0; try { own = Number(git('rev-list', '--count', '@{u}..HEAD')) || 0; } catch {} // not countable: git's own words below
+            console.error(files.length ? `Could not update: local changes in ${files.join(', ')} are in the way (commit or stash them, then update again)`
+              : own ? `Could not update: this copy has ${own} commit${own === 1 ? '' : 's'} of its own that the newest version does not (see git -C ${root} log @{u}..HEAD); merge or rebase them, then update again` : `Could not update: ${why(e)}`);
             process.exit(1);
           }
           console.log(`Updated ${before} → ${git('rev-parse', '--short', 'HEAD')}:\n${news}`);
@@ -704,10 +725,10 @@ async function main() {
       console.log(`1. Hooks added to ${file}`);
       const m = installMcp(s, SELF);
       allowSafeTools(file);
-      console.log(m.ok ? `2. MCP server added: ${m.where}` : `2. Couldn't add the MCP server. Run this yourself:\n   ${m.hint}`);
+      console.log(m.ok ? `2. MCP server added: ${m.where}` : `2. Couldn't add the MCP server${m.error ? ` (${m.error.split('\n')[0]})` : ''}. Run this yourself:\n   ${m.hint}`);
       console.log(`   Capturing, logging and reading run without asking; merging and importing still ask (${file}).`);
       console.log(`3. Skill installed at ${installSkill(s, SKILL_DIR)}`);
-      if (s.user) { const c = linkCommand(SELF); console.log(c.ok ? `   The trace-canvas command: ${c.where}` : `   To type trace-canvas instead of node ${SELF}, run:\n   ${c.hint}`); }
+      if (s.user) { const c = linkCommand(SELF, { ...process.env, PATH: USER_PATH }); console.log(c.ok ? `   The trace-canvas command: ${c.where}` : `   To type trace-canvas instead of node ${SELF}, run:\n   ${c.hint}`); }
       // Which computer this is: --machine, else what it was set to before, else the location map's name for it.
       {
         const { machineOwner } = await import('../src/sync.mjs');
@@ -733,7 +754,8 @@ async function main() {
         if (a === 'codex') {
           console.log(`   codex: skill installed at ${installSkill(s, SKILL_DIR, 'codex')}; invoke it with $trace-canvas.`);
           const toml = path.join(os.homedir(), '.codex', 'config.toml');
-          if (codexWritable(toml, home())) console.log(`   codex: ${home()} added to the sandbox's writable_roots in ${toml}, so its hooks can record`);
+          const w = codexWritable(toml, home());
+          if (w) console.log(`   codex: ${w === true ? `${home()} added to the sandbox's writable_roots in ${toml}, so its hooks can record` : w}`);
           console.log('   codex: start Codex once and trust the new hooks when it asks.');
         }
       }
@@ -787,7 +809,8 @@ async function main() {
     }
     case 'sync': {
       const { runSync } = await import('../src/sync.mjs');
-      const r = runSync(process.env, { allowDeletes: flag('allow-deletes', false), adopt: flag('adopt', false) });
+      // The environment's TRACE_CANVAS_ALLOW_DELETES / _ADOPT count as the flags (the page's Sync now runs this command).
+      const r = runSync(process.env, { allowDeletes: flag('allow-deletes', false) || process.env.TRACE_CANVAS_ALLOW_DELETES === '1', adopt: flag('adopt', false) || process.env.TRACE_CANVAS_ADOPT === '1' });
       // --nudge: what this sync pushed, the other machines pull now (their own sync, over ssh), not in 2 minutes.
       // Only after pushing changes made here, so a machine that only took them in does not nudge back.
       if (flag('nudge', false) && r.pushed && r.changed) {
@@ -795,10 +818,14 @@ async function main() {
         const { readData } = await import('../src/store.mjs');
         for (const m of otherMachines(readData())) spawn('ssh', [...ARGS, m, `exec "$SHELL" -lc 'trace-canvas sync --quiet'`], { detached: true, stdio: 'ignore' }).unref();
       }
+      if (flag('json', false)) { console.log(JSON.stringify(r)); break; } // the page server's Sync now (src/server.mjs)
       if (flag('quiet', false)) break;
       if (r.error) { console.error(`Sync failed: ${r.error}`); process.exit(1); }
       if (r.busy) { console.log('Another sync is running.'); break; }
-      console.log(`${r.machine}: ${r.imported} change${r.imported === 1 ? '' : 's'} from other machines, ${r.changed} here${r.moved ? `; ${r.moved} lines got stable ids` : ''}. ${r.offline ? 'Offline: pushes next time.' : r.unpushed ? `${r.unpushed} commit${r.unpushed === 1 ? '' : 's'} not pushed yet: the other machines do not have them.` : r.pushed ? 'Pushed.' : r.committed ? 'Committed.' : 'Up to date.'}`);
+      console.log(`${r.machine}: ${r.imported} change${r.imported === 1 ? '' : 's'} from other machines, ${r.changed} here${r.moved ? `; ${r.moved} lines got stable ids` : ''}. ${r.offline ? 'Offline: pushes next time.' : r.unpushed ? `${r.unpushed} commit${r.unpushed === 1 ? '' : 's'} not pushed yet: the other machines do not have them.${r.pushError ? ` ${r.pushError}` : ''}` : r.pushed ? 'Pushed.' : r.committed ? 'Committed.' : 'Up to date.'}`);
+      // Nothing came in: when each other machine last pushed, so "nothing new there" and "not pushed yet" read apart.
+      const ago = ts => { const m = Math.round((Date.now() - ts) / 6e4); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+      if (!r.imported && Object.keys(r.others || {}).length) console.log(`Last pushed: ${Object.entries(r.others).map(([m, ts]) => `${m} ${ago(ts)}`).join(', ')}`);
       if (r.offline || r.unpushed) process.exitCode = 1;
       break;
     }

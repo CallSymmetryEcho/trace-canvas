@@ -166,3 +166,18 @@ test('a commit is explained once from its message and diffs: two sentences for i
   assert.equal((await explainCommit(d, 'r1', 'en', async () => { throw new Error('timeout'); })).error, 'timeout');
   assert.equal((await explainCommit(d, 'nope', 'en', async () => '{}')).error, 'No such record');
 });
+
+test('a merge commit shows what it brought in: its files have their diffs, against the first parent', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-gitview-merge-'));
+  const r = repo(root, 'm');
+  r.commit({ 'a.js': 'a\n' }, 'init');
+  r.git('checkout', '-q', '-b', 'side'); r.commit({ 'side.md': 's\n' }, 'side');
+  r.git('checkout', '-q', 'main'); r.commit({ 'b.js': 'b\n' }, 'main two');
+  r.git('merge', '-q', '--no-edit', 'side');
+  const d = emptyData(), th = createThread(d, { name: 'm' });
+  d.commits.mg = { id: 'mg', thread: th.id, kind: 'agent', title: 'merge', ts: 1, gitCommit: r.git('rev-parse', 'HEAD'), repo: r.dir };
+  const info = await commitInfo(d, 'mg');
+  assert.deepEqual(info.files.map(f => f.path), ['side.md']);
+  const diff = await commitDiff(d, 'mg', 'side.md');
+  assert.match(diff.diff, /^\+s$/m);
+});

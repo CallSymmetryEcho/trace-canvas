@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { handleHook, repoInfo } from '../src/hook.mjs';
-import { machineOwner, runSync, syncDocs, syncSoon, syncStatus } from '../src/sync.mjs';
+import { machineOwner, retryAfterSync, runSync, syncDocs, syncSoon, syncStatus } from '../src/sync.mjs';
+import { setTaskDone } from '../src/ops.mjs';
 import { addCommit, canonicalize, createThread, emptyData, hashId, mutate, readData, threadById } from '../src/store.mjs';
 
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -90,6 +91,43 @@ test('when both machines change the same record, the later change wins', () => {
   assert.equal(a.threads.t1.name, 'Methods (lab)');
 });
 
+test("a change made after taking another machine's version wins, even when that machine's clock runs ahead", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-skew-'));
+  const base = emptyData();
+  createThread(base, { id: 't1', name: 'Methods' });
+  const a = structuredClone(base), b = structuredClone(base);
+  const put = (m, d, now) => fs.writeFileSync(path.join(dir, `${m}.jsonl`), syncDocs(d, { dir, machine: m, now }).text);
+  put('mac', a, 100); put('lab', b, 100);
+  b.threads.t1.name = 'lab, clock an hour ahead'; put('lab', b, 3600100);
+  put('mac', a, 200); // the Mac takes the lab's version, stamped an hour ahead of its clock
+  a.threads.t1.name = 'Mac, later'; put('mac', a, 300);
+  put('lab', b, 3600400);
+  assert.equal(b.threads.t1.name, 'Mac, later');
+  assert.equal(a.threads.t1.name, 'Mac, later');
+});
+
+test('another machine\'s file with a line that is JSON but no entry (null, a number) is read past it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-nullline-'));
+  const lab = emptyData(); createThread(lab, { id: 't1', name: 'Methods' });
+  const text = syncDocs(lab, { dir, machine: 'lab', now: 100 }).text;
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), text.replace('\n', '\nnull\n42\n'));
+  const mac = emptyData();
+  syncDocs(mac, { dir, machine: 'mac', now: 200 });
+  assert.equal(mac.threads.t1.name, 'Methods');
+});
+
+test('an entry from another machine whose document is not a record (null, missing, a list) is skipped, not saved as null', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-nulldoc-'));
+  const lab = emptyData(); createThread(lab, { id: 't1', name: 'Methods' });
+  const text = syncDocs(lab, { dir, machine: 'lab', now: 100 }).text;
+  const bad = ['{"k":"threads","id":"tn","t":150,"doc":null}', '{"k":"commits","id":"cn","t":150}', '{"k":"edges","id":"en","t":150,"doc":[1]}'];
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), text + bad.join('\n') + '\n');
+  const mac = emptyData();
+  syncDocs(mac, { dir, machine: 'mac', now: 200 });
+  assert.equal(mac.threads.t1.name, 'Methods');
+  assert.deepEqual(['tn' in mac.threads, 'cn' in mac.commits, 'en' in mac.edges], [false, false, false]);
+});
+
 test('a sync that cannot reach the server says offline and keeps the commit for next time', () => {
   const { a } = twoMachines();
   git(a.map, 'remote', 'set-url', 'origin', path.join(os.tmpdir(), 'no-such-repo.git'));
@@ -148,6 +186,9 @@ test('a background sync starts only on a machine that has synced before, and not
   assert.equal(fs.readFileSync(mark, 'utf8'), 'sync --quiet');
   fs.writeFileSync(path.join(home, '.sync-last'), String(Date.now()));
   assert.equal(syncSoon(cli, env), false); // synced a moment ago
+  // The page server's next ask, 120 s after the last, finds that sync's start a little under 120 s before: it runs.
+  fs.writeFileSync(path.join(home, '.sync-last'), String(Date.now() - 119900));
+  assert.equal(syncSoon(cli, env), true);
 });
 
 test('an Autopilot switch that changed syncs at once and nudges the other machines; otherwise every 2 minutes', async () => {
@@ -252,6 +293,106 @@ test('the map repository is packed as syncs add to it: loose objects do not pile
   assert.ok(loose() < 100, `still loose: ${loose()}`);
   assert.match(git(a.map, 'log', '--format=%s'), /canvas: mac\nmany\ninit/); // every commit is still there
   assert.equal(git(a.map, 'fsck', '--connectivity-only'), '');
+});
+
+test('an entry from another machine whose ts is text that is no date is skipped; one in an older shape is taken as it is', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-badfield-'));
+  const lab = emptyData(); createThread(lab, { id: 't1', name: 'Methods' });
+  const text = syncDocs(lab, { dir, machine: 'lab', now: 100 }).text;
+  const bad = ['{"k":"commits","id":"c1","t":150,"doc":{"id":"c1","thread":"t1","title":"x","ts":"soon"}}',
+    '{"k":"commits","id":"c3","t":150,"doc":{"id":"c3","thread":"t1","title":7,"ts":"2026-12-08T10:00:00Z"}}'];
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), text + bad.join('\n') + '\n');
+  const mac = emptyData();
+  syncDocs(mac, { dir, machine: 'mac', now: 200 });
+  assert.equal('c1' in mac.commits, false);
+  assert.equal(mac.commits.c3.title, 7);
+});
+
+test('a record saved in an older shape (a group that is a number, a ts as text) is not committed again at every sync', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-oldshape-'));
+  const mac = emptyData(); createThread(mac, { id: 't1', name: 'Methods' });
+  mac.threads.t1.group = 7; mac.commits.c1 = { id: 'c1', thread: 't1', title: 5, ts: '2026-12-08T10:00:00Z' };
+  fs.writeFileSync(path.join(dir, 'mac.jsonl'), syncDocs(mac, { dir, machine: 'mac', now: 100 }).text);
+  assert.equal(syncDocs(mac, { dir, machine: 'mac', now: 200 }).changed, 0);
+});
+
+test('a pull that fails with the remote reached (a detached HEAD) is said as it is, not as offline', () => {
+  const { a } = twoMachines();
+  git(a.map, 'checkout', '-q', '--detach');
+  mutate(d => { createThread(d, { name: 'Detached' }); }, a.env);
+  const r = a.sync();
+  assert.equal(r.offline, false);
+  assert.match(r.error, /^could not pull: /);
+});
+
+test('Sync now on the page runs apart: the server answers other requests while the remote does not', async () => {
+  const { a, root } = twoMachines();
+  const slow = path.join(root, 'slow-ssh'); fs.writeFileSync(slow, '#!/bin/sh\nsleep 3\nexit 255\n', { mode: 0o755 });
+  git(a.map, 'remote', 'set-url', 'origin', 'nowhere:agent-map.git');
+  const keep = { ...process.env };
+  Object.assign(process.env, a.env, { GIT_SSH_COMMAND: slow });
+  const { startServer } = await import('../src/server.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  try {
+    const t0 = Date.now();
+    const sync = fetch(url + 'api/sync', { method: 'POST', headers: { 'X-Trace-Canvas': '1' } }).then(r => r.json());
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal((await fetch(url + 'api/data')).status, 200);
+    assert.ok(Date.now() - t0 < 2500, 'answered while the sync waited');
+    const r = await sync;
+    assert.equal(r.offline, true);
+  } finally {
+    server.closeAllConnections && server.closeAllConnections(); server.close();
+    fs.unwatchFile(path.join(a.env.TRACE_CANVAS_HOME, 'data.json'));
+    for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
+    Object.assign(process.env, keep);
+  }
+});
+
+test('a sync is timed from when it started, so the page server\'s ask every 2 minutes is not skipped every other time', () => {
+  const { a } = twoMachines();
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'x' }).id, kind: 'note', title: 'n' }); }, a.env);
+  // A git that takes a while, so the sync's end is well after its start.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-slowgit-')), real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nsleep 0.2\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const PATH = process.env.PATH; process.env.PATH = `${bin}:${PATH}`;
+  const t0 = Date.now();
+  try { assert.ok(!a.sync().error); } finally { process.env.PATH = PATH; }
+  const took = Date.now() - t0, last = Number(fs.readFileSync(path.join(a.env.TRACE_CANVAS_HOME, '.sync-last'), 'utf8'));
+  assert.ok(took > 800, `the sync took ${took} ms`);
+  assert.ok(last - t0 < 300, `.sync-last is ${last - t0} ms after the start of a ${took} ms sync`);
+});
+
+test('ticking a to-do by an id this machine has not seen yet syncs once and finds it; one that is nowhere says it may not be synced', () => {
+  const { a, b } = twoMachines();
+  b.sync();
+  const id = mutate(d => addCommit(d, { thread: createThread(d, { name: 'ta' }).id, kind: 'task', title: 'Grade week 3' }).id, a.env);
+  a.sync();
+  const tick = task => retryAfterSync(() => mutate(d => setTaskDone(d, { task, by: 'Claude Code' }), b.env), b.env);
+  assert.equal(tick(id).title, 'Grade week 3');
+  assert.equal(b.data().commits[id].done, true);
+  assert.throws(() => tick('cmzz0000000000'), /No to-do with id cmzz0000000000 on this machine, even after syncing just now/);
+  assert.throws(() => tick('Grade week 9'), /^Error: No open task matches/); // a title: no sync, as before
+
+  assert.throws(() => tick('chapter-3-draft'), /^Error: No open task matches/); // a title that looks a little like an id
+});
+
+test('a machine that never synced does not sync to find a to-do by id: that first sync would publish its whole canvas', () => {
+  const { a, bare } = twoMachines();
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'ta' }).id, kind: 'task', title: 'x' }); }, a.env);
+  assert.throws(() => retryAfterSync(() => mutate(d => setTaskDone(d, { task: 'cmzz00000000a1' }), a.env), a.env), /^Error: No to-do with id cmzz00000000a1 on this machine$/);
+  assert.equal(execFileSync('git', ['-C', bare, 'ls-tree', '-r', '--name-only', 'HEAD'], { encoding: 'utf8' }).includes('mac.jsonl'), false);
+});
+
+test('a sync that brings in nothing says when each other machine last pushed', () => {
+  const { a, b } = twoMachines();
+  mutate(d => { addCommit(d, { thread: createThread(d, { name: 'ta' }).id, kind: 'note', title: 'x' }); }, a.env);
+  a.sync(); b.sync();
+  const r = b.sync();
+  assert.equal(r.imported, 0);
+  assert.ok(Date.now() - r.others.mac < 120000, JSON.stringify(r.others));
+  const cli = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'trace-canvas.mjs');
+  assert.match(execFileSync(process.execPath, [cli, 'sync'], { encoding: 'utf8', env: b.env }), /Last pushed: mac \d+ min ago/);
 });
 
 test('Sync now asks the other machines to sync first: one that hangs or fails is named and never holds it up', async () => {

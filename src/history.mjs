@@ -52,7 +52,9 @@ export function linkRepo(d, th, dir) {
 }
 
 // The local branch if there is one, else the remote's.
-const ref = (root, b) => tryGit(root, ['rev-parse', '--verify', '-q', `refs/heads/${b}`]) ? b : tryGit(root, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${b}`]) ? `origin/${b}` : '';
+// A name starting with '-' (a ref made with update-ref; a line's key from imported data) would be an option to git log
+// ("--output=~/.bashrc" emptied that file): never a branch here.
+const ref = (root, b) => String(b).startsWith('-') ? '' : tryGit(root, ['rev-parse', '--verify', '-q', `refs/heads/${b}`]) ? b : tryGit(root, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${b}`]) ? `origin/${b}` : '';
 function defaultBranch(root) {
   const head = tryGit(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).replace(/^origin\//, '');
   return [head, 'main', 'master'].filter(Boolean).map(b => ref(root, b)).find(Boolean) || 'HEAD';
@@ -77,11 +79,13 @@ const seenIn = (shas, moments) => c => shas.has(c.sha.slice(0, 7)) || (moments.g
 const knownSessions = d => new Set([...Object.keys(d.sessions || {}), ...Object.values(d.commits).flatMap(c => [c.session, c.fromSession])].filter(Boolean));
 
 // Author time: when the work was done, which a rebase keeps.
-const FMT = ['%H', '%at', '%an', '%ae', '%s', '%(trailers:key=Co-authored-by,valueonly,separator=%x1d)'].join('%x1f') + '%x1e';
+// Records end in NUL, which no commit text holds, and the subject comes last, taking the rest: a subject with \x1e or \x1f in it
+// made a commit of its own (any sha, any time) out of its words.
+const FMT = ['%H', '%at', '%an', '%ae', '%(trailers:key=Co-authored-by,valueonly,separator=%x1d)', '%s'].join('%x1f') + '%x00';
 function commits(root, range, limit) {
   const me = tryGit(root, ['config', 'user.email']).toLowerCase(), page = commitPage(root);
-  return tryGit(root, ['log', '--first-parent', `--max-count=${limit}`, `--format=${FMT}`, ...range]).split('\x1e').map(s => s.trim()).filter(Boolean).map(s => {
-    const [sha, ct, an, ae, subject, co = ''] = s.split('\x1f');
+  return tryGit(root, ['log', '--first-parent', `--max-count=${limit}`, `--format=${FMT}`, ...range]).split('\0').map(s => s.trim()).filter(Boolean).map(s => {
+    const [sha, ct, an, ae, co = '', ...rest] = s.split('\x1f'), subject = rest.join('\x1f');
     // Who: an agent named in Co-authored-by, else you (your own address) or the author by name.
     const agent = /claude/i.test(co) ? 'Claude Code' : /codex|openai/i.test(co) ? 'Codex' : /gemini/i.test(co) ? 'Gemini CLI' : ae.toLowerCase() === me ? '' : an;
     return { sha, ts: Number(ct) * 1000, subject, agent, human: !/claude|codex|openai|gemini/i.test(co), link: page && page(sha) };
@@ -104,7 +108,7 @@ function claudeSessions(root, sub, known, env) {
   const out = [];
   for (const f of transcriptFiles(root, sub, env)) {
     if (known.has(f.sessionId)) continue; // before parsing: a long transcript takes a while
-    const s = parseTranscript(f.path);
+    let s; try { s = parseTranscript(f.path); } catch { continue; } // unreadable (gone, no permission): one session less, not none
     if (!s.turns.length || known.has(s.sessionId) || (!f.exact && !inside(s.cwd, root, sub))) continue;
     const files = new Set(s.turns.flatMap(t => t.files)).size, commits = s.turns.flatMap(t => t.git.flatMap(g => g.commits.map(c => c.sha.slice(0, 7))));
     if (s.turns.length === 1 && !files && !commits.length) continue; // one prompt that changed nothing: a probe or a quick question
@@ -121,7 +125,7 @@ function codexSessions(root, sub, known, env) {
     if (!id || known.has(id)) continue;
     let head = '';
     try { const fd = fs.openSync(file, 'r'), buf = Buffer.alloc(16384); head = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('utf8'); fs.closeSync(fd); } catch { continue; }
-    const m = head.match(/"cwd":"((?:[^"\\]|\\.)*)"/), cwd = m && JSON.parse(`"${m[1]}"`);
+    const m = head.match(/"cwd":"((?:[^"\\]|\\.)*)"/); let cwd = null; try { cwd = m && JSON.parse(`"${m[1]}"`); } catch {} // a broken escape
     if (!cwd || !inside(cwd, root, sub)) continue;
     if (/"thread_source":"(?!user")/.test(head)) continue; // Codex's own reviewers (guardian_review) and helpers, not the person's sessions
     const ps = codexPrompts(file); // what the person typed; a session with none (an app's own request) is left out

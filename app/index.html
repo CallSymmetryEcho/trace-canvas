@@ -1921,17 +1921,18 @@ function matches(c) {
 }
 function hasExamples() { return COLS.some(col => [...S[col].values()].some(d => d.example)); }
 function threadByName(name) {
-  const n = String(name).trim().toLowerCase();
+  // As the server's findThreadByName: full- and half-width forms (论文：x, 论文:x) and runs of spaces are one name.
+  const key = s => String(s || '').replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase(), n = key(name); // not NFKC: 实验① is not 实验1
   if (!n) return null;
   if (n === 'inbox' || n === '收件箱') return INBOX;
   if (S.threads.has(name)) return name;
-  for (const th of S.threads.values()) if ((th.name || '').trim().toLowerCase() === n) return th.id;
+  for (const th of S.threads.values()) if (key(th.name) === n) return th.id;
   return null;
 }
 
 /* ================= store ================= */
 let db = null;
-const timers = new Map();
+const timers = new Map(), dirty = new Map(); // dirty: see putDoc
 const chains = new Map();
 // Server mode: a doc's last write landed after this many refreshes had started; older refreshes can't have it.
 const written = new Map();
@@ -1944,6 +1945,7 @@ async function withSlot(fn) {
 }
 function persist(col, id, delay = 300) {
   const key = col + '/' + id;
+  dirty.set(key, null); // a write not made through patchDoc (a drag, /qa) keeps the whole local doc; putDoc narrows it after
   clearTimeout(timers.get(key));
   timers.set(key, setTimeout(() => { timers.delete(key); flush(col, id); }, delay));
 }
@@ -1951,7 +1953,7 @@ function flush(col, id) {
   const key = col + '/' + id;
   const p = (chains.get(key) || Promise.resolve()).then(() => withSlot(() => writeDoc(col, id))).catch(onWriteError);
   chains.set(key, p);
-  p.finally(() => { if (chains.get(key) === p) { chains.delete(key); if (S.mode === 'server') written.set(key, loadSeq); } });
+  p.finally(() => { if (chains.get(key) === p) { chains.delete(key); if (!timers.has(key)) dirty.delete(key); if (S.mode === 'server') written.set(key, loadSeq); } });
 }
 async function writeDoc(col, id, retried) {
   if (S.mode === 'local') { saveLocal(); return; }
@@ -1985,22 +1987,42 @@ function onWriteError(e) {
   else toast(t('tSaveFail'));
 }
 function canWrite() { if (S.readOnly) { toast(t('tReadOnly')); return false; } return true; }
-function putDoc(col, doc, delay) { S[col].set(doc.id, doc); persist(col, doc.id, delay); render(); }
-function patchDoc(col, id, patch, delay) { const cur = S[col].get(id); if (!cur) return; putDoc(col, { ...cur, ...patch }, delay); }
+// Every local write, an import made on the page among them, is made safe as rows from the server are (safeRow).
+// dirty: per doc waiting to be saved, the fields the person changed (from patchDoc), or null for the whole doc. A refresh
+// that comes meanwhile keeps the rest from the server, unless it is older than a write of ours that has landed (written): a to-do an agent marked done while its body was being typed was
+// saved back as not done when the typing stopped (the page sends the whole doc). dirty is declared beside timers.
+function putDoc(col, doc, delay, fields = null) {
+  doc = safeRow(col, doc); S[col].set(doc.id, doc);
+  const key = col + '/' + doc.id, was = dirty.get(key);
+  persist(col, doc.id, delay);
+  dirty.set(key, fields && was !== null ? new Set([...(was || []), ...fields]) : null);
+  render();
+}
+function patchDoc(col, id, patch, delay) { const cur = S[col].get(id); if (!cur) return; putDoc(col, { ...cur, ...patch }, delay, Object.keys(patch)); }
 function removeDoc(col, id) { S[col].delete(id); persist(col, id, 0); render(); }
 
 // Replace one collection with fresh rows, keeping local edits the rows can't have yet:
 // waiting to be written, being written, or (server refresh `seq`) written after that refresh started.
+// Fields that go into markup unescaped (a style, a class) are made safe as they arrive: a line's colour and place and a
+// record's kind came from another machine, an import or an agent as they were, and markup in one ran as the page (it
+// can start agents through the server). What the page itself writes is never anything else.
+// Only what could leave its attribute is replaced (a quote, an angle bracket, a semicolon, a brace): a colour written
+// otherwise (oklch, hsl with deg) or a kind from a newer version is kept, since a row the page writes back carries it
+// to every machine.
+const CSS_COLOR = /^[\w#%(),.\s\/+-]{1,80}$/;
+const num = v => (typeof v === 'number' && isFinite(v) ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : 0);
+const safeRow = (col, r) => col === 'threads' ? { ...r, ...(r.color == null || CSS_COLOR.test(String(r.color)) ? {} : { color: '#5B6B7F' }), ...('x' in r ? { x: num(r.x) } : {}), ...('y' in r ? { y: num(r.y) } : {}) }
+  : col === 'commits' && r.kind != null && !/^[\w-]{1,40}$/.test(String(r.kind)) ? { ...r, kind: 'note' } : r;
 function applyRows(col, rows, seq) {
   const m = new Map();
-  for (const r of rows) if (r && r.id) m.set(r.id, r);
+  for (const r of rows) if (r && r.id) m.set(r.id, safeRow(col, r));
   for (const key of new Set([...timers.keys(), ...chains.keys(), ...written.keys()])) {
     const [c, id] = key.split('/');
     if (c !== col) continue;
     if (seq > written.get(key)) written.delete(key);
     if (!timers.has(key) && !chains.has(key) && !written.has(key)) continue;
-    const local = S[col].get(id);
-    if (local) m.set(id, local); else m.delete(id);
+    const local = S[col].get(id), f = dirty.get(key), r = m.get(id);
+    if (local) m.set(id, f && r && !written.has(key) ? { ...r, ...Object.fromEntries([...f].map(k => [k, local[k]])) } : local); else m.delete(id);
   }
   if (col === 'threads' && S.dragId && S.threads.has(S.dragId)) m.set(S.dragId, S.threads.get(S.dragId));
   if (col === 'threads' && S.dragMembers) for (const id of S.dragMembers) if (S.threads.has(id)) m.set(id, S.threads.get(id));
@@ -2188,7 +2210,7 @@ function liveList(list) {
 }
 function liveDetail(s) {
   // A background session (claude --bg) is joined with attach; --resume would start a second copy of it.
-  const here = s.kind === 'bg' ? `claude attach ${s.id}` : s.resume || `claude --resume ${s.id}`;
+  const here = s.kind === 'bg' ? `claude attach ${sidQ(s.id)}` : resumeOf(s.id, s.resume);
   // On another machine: resumed there over ssh, in its login shell; its chat, terminal and line are that machine's.
   const cmd = s.attach ? s.attach : s.away ? resumeThere(s.machine, `${s.cwd ? `cd ${shq(s.cwd)} && ` : ''}${here}`, s.id) : here;
   const opts = `<option value="">${esc(t('liveAuto'))}</option>` + orderedThreads().filter(th => (th.status !== 'merged' && inFocus(th)) || th.id === s.threadId)
@@ -2309,6 +2331,8 @@ async function loadServer() {
   try {
     const r = await fetch('/api/data', { cache: 'no-store' });
     const data = await r.json();
+    // The server could not read the data file: say why, keep what is shown, and do not take the empty answer as the canvas.
+    if (!r.ok) { toast(data.error || r.statusText); throw new Error(data.error); }
     if (seq < shownSeq) return; // a later refresh already answered; this one is older
     shownSeq = seq;
     for (const col of COLS) applyRows(col, data[col] || [], seq);
@@ -2355,7 +2379,7 @@ async function initStore() {
   } else {
     S.mode = 'local';
     const data = ls.get('tc.data', null);
-    if (data) for (const col of COLS) for (const doc of data[col] || []) if (doc && doc.id) S[col].set(doc.id, doc);
+    if (data) for (const col of COLS) for (const doc of data[col] || []) if (doc && doc.id) S[col].set(doc.id, safeRow(col, doc));
     COLS.forEach(c => S.got.add(c));
   }
   render();
@@ -2467,7 +2491,8 @@ function importText(text) {
     if (!r || typeof r !== 'object') continue;
     const title = String(r.title || r.summary || r.text || '').trim();
     if (!title) continue;
-    const tid = r.thread ? ensureThread(String(r.thread)) : S.captureThread;
+    // A blank line name goes to the default line, as on the server (it made a new line with a made-up name).
+    const tid = String(r.thread || '').trim() ? ensureThread(String(r.thread)) : S.captureThread;
     addCommit({
       thread: tid, kind: USER_KINDS.includes(r.kind) ? r.kind : 'agent', title,
       body: typeof r.body === 'string' ? r.body : (r.body ? JSON.stringify(r.body) : ''),
@@ -2958,7 +2983,9 @@ $('#focus-banner').addEventListener('click', e => { if (e.target.id === 'peek-ba
 function detachThread(tid) {
   const th = getThread(tid), old = th.parent, on = c => tidOf(c) === tid;
   for (const c of [...S.commits.values()].filter(c => c.kind === 'fork' && on(c))) {
-    for (const x of S.commits.values()) if (on(x) && (x.parents || []).includes(c.id)) patchDoc('commits', x.id, { parents: x.parents.filter(p => p !== c.id) }, 0);
+    // Here or on another line (a merge made before anything was logged here); a line forked from it no longer names it either.
+    for (const x of S.commits.values()) if ((x.parents || []).includes(c.id)) patchDoc('commits', x.id, { parents: x.parents.filter(p => p !== c.id) }, 0);
+    for (const x of S.threads.values()) if (x.forkOf === c.id) patchDoc('threads', x.id, { forkOf: null }, 0);
     removeDoc('commits', c.id);
   }
   for (const x of [...S.commits.values()]) if (on(x) && x.kind !== 'merge' && (x.parents || []).some(p => S.commits.has(p) && tidOf(S.commits.get(p)) === old))
@@ -3000,7 +3027,7 @@ function groupDetail(name) {
 // Autopilot on a line, for its canvas card and its Goals card (the phone's view): the chip, and a ticker with the
 // to-do in hand, an open one from after its last summary (the ones left for you then do not count); waiting otherwise.
 // Self-iteration rounds logged since this Autopilot round began (EVOLVE_ROUND in src/store.mjs).
-const evRounds = th => [...S.commits.values()].filter(c => tidOf(c) === th.id && c.kind === 'decision' && c.ts > (th.autopilot.on || th.autopilot.at || 0) && /^(Evolve round|自迭代\s*第?)\s*\d+/i.test(c.title || '')).length;
+const evRounds = th => [...S.commits.values()].filter(c => tidOf(c) === th.id && c.kind === 'decision' && c.ts > (th.autopilot.on || th.autopilot.at || 0) && /^(Evolve round|自迭代(?:\s*第)?)\s*\d+/i.test(c.title || '')).length;
 const evLabel = (th, k = 'evRun') => th.autopilot && th.autopilot.evolve ? t(k, Math.min(evRounds(th) + 1, th.autopilot.evolve.rounds), th.autopilot.evolve.rounds) : '';
 const apChip = th => apRun(th) ? `<span class="chip chip-auto${apEvo(th) ? ' chip-evo' : ''}" title="${esc(evLabel(th) || t('apTitle'))}">${evLabel(th) ? esc(evLabel(th, 'evChip')) : 'Autopilot'}</span>` : apWait(th) ? `<span class="chip chip-wait${apLost(th) ? ' is-lost' : ''}" title="${esc(t(apLost(th) ? 'apLostWhy_' + apLost(th) : 'apWait'))}">Autopilot${apLost(th) ? ' !' : '…'}</span>` : '';
 function apTickHTML(th, cs) {
@@ -3927,15 +3954,17 @@ function mdInline(s) {
     .replace(/\$\$((?:\\.|[^$\\\u0000])+?)\$\$/g, (_, m) => hold(mathHTML(m, true)))
     .replace(/(^|[^\\$])\$(?=[^\s$])((?:\\.|[^$\\\u0000])*?[^\s\\$\u0000])\$(?!\d)/g, (_, b, m) => b + hold(mathHTML(m, false)))
     .replace(/\\\$/g, '$');
-  s = esc(s).replace(/!\[([^\]]*)\]\(([^\s)]+)\)/g, (_, alt, src) => hold(mdImg(alt, src)))
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, '<span class="md-ref" title="$2">$1</span>') // a file next to the report: its name, the path on hover
+  s = esc(s).replace(/!\[([^[\]]*)\]\(([^\s)]+)\)/g, (_, alt, src) => hold(mdImg(alt, src)))
+    .replace(/\[([^[\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\[([^[\]]+)\]\(([^\s)]+)\)/g, '<span class="md-ref" title="$2">$1</span>') // a file next to the report: its name, the path on hover
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?。，；])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>');
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[i]);
 }
-function mdHTML(src) {
+// depth: quotes and lists in quotes nest by recursion; past 16 levels the rest is text (a synced body of 100 000 '>' overflowed the stack).
+function mdHTML(src, depth = 0) {
+  if (depth > 16) return `<p>${esc(src)}</p>`;
   const L = String(src || '').replace(/\r\n?/g, '\n').split('\n'), out = [];
   const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
   const isList = l => /^\s*([-*+]|\d+[.)])\s+/.test(l);
@@ -3953,15 +3982,15 @@ function mdHTML(src) {
       if (!first.includes('$$')) for (j = i + 1; j < L.length && !L[j].includes('$$'); j++);
       if (j < L.length) { const tex = [first, ...L.slice(i + 1, j + 1)].join('\n'); out.push(`<div class="md-math">${mathHTML(tex.slice(0, tex.indexOf('$$')), true)}</div>`); i = j + 1; continue; }
     }
-    if ((m = /^(#{1,6})\s+(.*?)\s*#*$/.exec(l))) { out.push(`<h${m[1].length}>${mdInline(m[2])}</h${m[1].length}>`); i++; continue; }
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(l))) { m[2] = m[2].replace(/(?<!\s)(?:\s+#*|(?<!#)#*)$/, ''); out.push(`<h${m[1].length}>${mdInline(m[2])}</h${m[1].length}>`); i++; continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
-    if (/\|/.test(l) && i + 1 < L.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(L[i + 1])) {
+    if (/\|/.test(l) && i + 1 < L.length && /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/.test(L[i + 1].trim())) {
       const head = cells(l), rows = []; for (i += 2; i < L.length && /\|/.test(L[i]) && L[i].trim(); i++) rows.push(cells(L[i]));
       out.push(`<div class="tbl"><table><thead><tr>${head.map(c => `<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td${c.length > 30 ? ' class="long"' : ''}>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue;
     }
     if (/^\s*>/.test(l)) {
       const q = []; for (; i < L.length && /^\s*>/.test(L[i]); i++) q.push(L[i].replace(/^\s*>\s?/, ''));
-      out.push(`<blockquote>${mdHTML(q.join('\n'))}</blockquote>`); continue;
+      out.push(`<blockquote>${mdHTML(q.join('\n'), depth + 1)}</blockquote>`); continue;
     }
     if (isList(l)) {
       // Items by indent: deeper lines belong to the item above them.
@@ -3972,7 +4001,7 @@ function mdHTML(src) {
       const tag = /^\s*\d/.test(l) ? 'ol' : 'ul';
       out.push(`<${tag}>${items.map(([first, ...rest]) => {
         const box = /^\[([ xX])\]\s+/.exec(first), head = box ? `${box[1] === ' ' ? '☐' : '☑'} ${mdInline(first.slice(box[0].length))}` : mdInline(first);
-        return `<li>${head}${rest.some(x => x.trim()) ? mdHTML(rest.join('\n')) : ''}</li>`;
+        return `<li>${head}${rest.some(x => x.trim()) ? mdHTML(rest.join('\n'), depth + 1) : ''}</li>`;
       }).join('')}</${tag}>`); continue;
     }
     const para = []; for (; i < L.length && L[i].trim() && !/^(#{1,6}\s|\s*(`{3,}|~{3,})|\s*>)/.test(L[i]) && !(para.length && (isList(L[i]) || /^\s*\$\$/.test(L[i]))); i++) para.push(L[i].trim());
@@ -3999,7 +4028,10 @@ async function imgBlob(path, from, rec) {
     const r = await fetch(`/api/img?${q}`, { headers: { 'X-Trace-Canvas': '1' }, cache: 'no-store' });
     if (/json/.test(r.headers.get('content-type') || '')) return await r.json();
     const blob = await r.blob();
-    return { url: URL.createObjectURL(blob), blob, from: r.headers.get('x-from-machine'), at: Number(r.headers.get('x-pulled-at')) }; // the reader revokes it when it shows something else
+    // An SVG as a blob: URL is a document of this page's origin when opened in a tab of its own, and its scripts run with
+    // the page's rights. As a data: URL it has no origin (and a browser does not open one as a page).
+    const url = /svg/i.test(blob.type) ? await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(blob); }) : URL.createObjectURL(blob);
+    return { url, blob, from: r.headers.get('x-from-machine'), at: Number(r.headers.get('x-pulled-at')) }; // the reader revokes it when it shows something else
   } catch { return { error: t('syncOfflineTitle') }; }
 }
 // A file only another machine has: the reader says where it is and offers to pull it; a pulled copy says where it came from.
@@ -4262,7 +4294,7 @@ function liveRuns(c) {
   const file = p => '<div><code>' + esc(p.split('/').slice(-2).join('/')) + '</code>' + (isMdPath(p) ? rsOpenBtn('read-file', p) : isImgPath(p) ? rsOpenBtn('view-img', p) : '') + '</div>';
   const run = r => {
     const fin = ['last.md', 'result.md'].map(n => r.dir + '/' + n).find(p => (c.links || []).includes(p));
-    return '<div class="rs-run"><div class="rs-run-h"><b>' + esc(t('wbName_' + r.workbench)) + '</b> · ' + esc(t(r.mode === 'control' ? 'rsModeControl' : 'rsModeSingle')) + ' · v' + r.version
+    return '<div class="rs-run"><div class="rs-run-h"><b>' + esc(t('wbName_' + r.workbench)) + '</b> · ' + esc(t(r.mode === 'control' ? 'rsModeControl' : 'rsModeSingle')) + ' · v' + esc(r.version)
       + ' <span class="rs-chip2 rs-s-' + esc(r.status) + '">' + esc(t('rsStatus_' + r.status)) + (r.manual ? ' · ' + esc(t('rsManualTag')) : '') + '</span></div>'
       + fld('rsWhere2', t('wbWhere_' + r.workbench)) + fld('rsReqModel', r.requestedModel || t('wbModelDefault_' + r.workbench)) + fld('rsActModel', r.model)
       + (/^https?:\/\//.test(r.session || '') ? '<div><span class="muted">' + esc(t('rsSession')) + '</span> <a href="' + esc(r.session) + '" target="_blank" rel="noopener noreferrer">' + esc(r.session) + '</a></div>' : fld('rsSession', r.session)) + fld('rsStarted', fmtAbs(r.startedAt)) + fld('rsEnded', r.endedAt && fmtAbs(r.endedAt)) + fld('rsUsage', r.usage) + (r.denied ? fld('rsDenied', t('rsDeniedN', r.denied)) : '') + fld('rsDir', r.resultDir || r.dir)
@@ -4299,7 +4331,7 @@ function researchView(c) {
   const runRow = r => '<tr><td><b>' + esc(r.name) + '</b><div class="rs-st rs-' + esc(r.state || '') + '">' + esc(r.status || '') + '</div></td><td>'
     + [[t('rsHost'), r.host], [t('rsExec'), r.executor], [t('rsModel'), r.model], [t('rsRoute'), r.route], [t('rsSession'), r.session], [t('rsInput'), r.input], [t('rsReview'), r.reviewed]]
       .filter(x => x[1]).map(x => '<div><span class="muted">' + esc(x[0]) + '</span> ' + esc(x[1]) + '</div>').join('')
-    + (r.url ? '<div><a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(t('rsOpenRun')) + '</a></div>' : '') + '</td></tr>';
+    + (/^https?:\/\//i.test(r.url || '') ? '<div><a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(t('rsOpenRun')) + '</a></div>' : '') + '</td></tr>';
   const names = runs.filter(r => r.state !== 'stopped').map(r => r.name);
   return '<div class="rs">'
     + '<div class="sec-label">' + esc(t('rsQuestion')) + '</div><p class="rs-q">' + esc(R.question) + '</p>'
@@ -4418,13 +4450,13 @@ async function applyRetro(cid, n) {
 // One session: open its chat or terminal, or copy the command that resumes it. l is its live entry, if running.
 function sessionItem(s, l, latest = '') {
   const st = l ? l.status : 'off', cwd = s.cwd || (l && l.cwd);
-  const here = `${cwd ? `cd ${shq(cwd)} && ` : ''}${s.resume || (l && l.resume) || `claude --resume ${s.id}`}`;
+  const here = `${cwd ? `cd ${shq(cwd)} && ` : ''}${resumeOf(s.id, s.resume, l && l.resume)}`;
   // A session from another machine resumes there, over ssh (the machine names are the ssh aliases).
   // Over ssh, in the login shell there: ssh alone has a bare PATH without claude or codex.
   // Running there in tmux: attach to it, not a second copy (l.attach, from the page server).
   // gone: its conversation is no longer on this machine (the server looked), so resuming cannot work: a new session
   // in its folder, on its line, is offered instead (the server builds the same command for the button).
-  const gone = !l && s.gone, fresh = `${cwd ? `cd ${shq(cwd)} && ` : ''}${s.thread && s.thread !== INBOX ? `TRACE_CANVAS_THREAD=${s.thread} ` : ''}claude`;
+  const gone = !l && s.gone, fresh = `${cwd ? `cd ${shq(cwd)} && ` : ''}${s.thread && s.thread !== INBOX && plainId(s.thread) ? `TRACE_CANVAS_THREAD=${s.thread} ` : ''}claude`;
   const away = !gone && s.machine && S.machine && s.machine !== S.machine, cmd = gone ? fresh : l && l.attach ? l.attach : away ? resumeThere(s.machine, here, s.id) : here;
   // Not running: one press resumes it in a terminal tab here (another machine's over ssh, in tmux there).
   const jump = (away ? (l ? jumpTo(l, 'btn btn-primary') : '') : jumpTo({ ...l, ...s, desktopId: s.desktopId || (l && l.desktopId), tty: l && l.tty }, 'btn btn-primary'))
@@ -4434,7 +4466,7 @@ function sessionItem(s, l, latest = '') {
 }
 // The session an agent logged this record in: its chat, or the command that resumes it.
 function fromView(c) {
-  const s = c.fromSession && (S.sessions.find(x => x.id === c.fromSession) || { id: c.fromSession });
+  const s = c.fromSession && plainId(c.fromSession) && (S.sessions.find(x => x.id === c.fromSession) || { id: c.fromSession });
   return s ? `<div class="sec-label">${esc(t('loggedIn'))}</div><ul class="l-list s-list">${sessionItem(s, S.live.find(l => l.id === s.id))}</ul>` : '';
 }
 // The line's sessions, running ones first, then the most recent. A running one opens its live panel;
@@ -4442,7 +4474,7 @@ function fromView(c) {
 function lineSessions(tid) {
   const live = liveOn(tid), byId = new Map(live.map(s => [s.id, s]));
   const known = new Set(S.sessions.map(s => s.id));
-  const rows = [...S.sessions.filter(s => s.thread === tid || byId.has(s.id)), ...live.filter(l => !known.has(l.id)).map(l => ({ id: l.id, agent: l.agent, last: l.lastSeen }))]
+  const rows = [...S.sessions.filter(s => s.thread === tid || byId.has(s.id)), ...live.filter(l => !known.has(l.id) && plainId(l.id)).map(l => ({ id: l.id, agent: l.agent, last: l.lastSeen, ...(l.machine ? { machine: l.machine } : {}) }))] // another machine's resumes there, not here
     .sort((a, b) => byId.has(b.id) - byId.has(a.id) || (b.last || 0) - (a.last || 0))
     // A session whose conversation is gone has nothing left to open once the line has a later session (the new one
     // started in its place): it is left out of the list. Its records stay on the line.
@@ -4920,7 +4952,9 @@ document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest(
 async function syncNow() {
   toast(t('tSyncing'));
   const r = await fetch('/api/sync', { method: 'POST', headers: { 'X-Trace-Canvas': '1' } }).then(x => x.json()).catch(() => ({ error: t('syncOfflineTitle') }));
-  toast(r.error ? t('tSyncFailed', r.error) : r.busy ? t('tSyncBusy') : t('tSynced', r.imported || 0, r.offline || r.unpushed) + ((r.unreached || []).length ? t('tSyncUnreached', r.unreached.join(', ')) : ''));
+  // Nothing came in: when each other machine last pushed ("0 changes" read the same whether it had nothing new or had not pushed yet).
+  const last = r.imported ? '' : Object.entries(r.others || {}).map(([m, ts]) => t('syncStale', m, fmtRel(ts))).join(' · ');
+  toast(r.error ? t('tSyncFailed', r.error) : r.busy ? t('tSyncBusy') : t('tSynced', r.imported || 0, r.offline || r.unpushed) + (last ? ` · ${last}` : '') + ((r.unreached || []).length ? t('tSyncUnreached', r.unreached.join(', ')) : ''));
 }
 menu.addEventListener('click', e => {
   const b = e.target.closest('[data-menu]'); if (!b) return;
@@ -5468,13 +5502,19 @@ function returnTodo(id) {
 // The command `trace-canvas hand` prints, built here too: start the assigned agent on the to-do's
 // line, in the line's folder (its repository path, else where a session on it works now).
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', grok: 'Grok Build' };
-const AGENT_LAUNCH = { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}` };
+const AGENT_LAUNCH = Object.assign(Object.create(null), { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}` }); // no prototype: an assignee from data that is "constructor" is none
 const shq = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
+// As on the server (src/agents.mjs): ids and stored commands come from other machines and imports, and a copied command
+// is run. An id that is no plain id is quoted; a stored resume command is used only as an agent's own with a plain id.
+const plainId = s => /^\w[\w.-]{0,127}$/.test(String(s));
+const sidQ = id => plainId(id) ? id : shq(id);
+const OWN_RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation) \w[\w.-]{0,127}$/;
+const resumeOf = (id, ...stored) => stored.find(x => OWN_RESUME.test(x || '')) || `claude --resume ${sidQ(id)}`;
 // A command on another machine, as the server's remote() (src/agents.mjs) writes it: its login shell, with ~/.local/bin
 // first on PATH, where claude's and codex's installers put them and a non-interactive login shell does not look.
 // Resuming another machine's session: over ssh, in tmux session tc-<id> there (as resumeThere in src/agents.mjs).
-const resumeThere = (machine, cmd, id) => sshThere(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8)} ${shq(cmd)}; else ${cmd}; fi`);
-const sshThere = (machine, cmd) => `ssh -t ${machine} ${shq(`exec "$SHELL" -lc ${shq(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)}`;
+const resumeThere = (machine, cmd, id) => sshThere(machine, `if command -v tmux >/dev/null; then exec tmux new-session -A -s tc-${String(id).slice(0, 8).replace(/[^\w-]/g, '')} ${shq(cmd)}; else ${cmd}; fi`);
+const sshThere = (machine, cmd) => !/^[A-Za-z0-9_][\w.@-]*$/.test(String(machine)) ? '' : `ssh -t ${machine} ${shq(`exec "$SHELL" -lc ${shq(`PATH="$HOME/.local/bin:$PATH"; ${cmd}`)}`)}`;
 function handClick(e) {
   const open = e.target.closest('[data-hand-open]');
   if (open) {
@@ -5507,7 +5547,7 @@ function handCommand(c) {
   if (!th) { toast(t('handNeedsLine')); return ''; }
   const note = String(th.note || '').trim(), live = liveOn(tid).sort((a, b) => b.lastSeen - a.lastSeen)[0];
   const dir = /^\/\S*$/.test(note) ? note : live ? live.cwd : '';
-  return `${dir ? `cd ${shq(dir)} && ` : ''}TRACE_CANVAS_THREAD=${tid} TRACE_CANVAS_TODO=${c.id} ${AGENT_LAUNCH[c.assignee](t('handPrompt', flat(th.name), tid, [...flat(c.title)].length > 40 ? [...flat(c.title)].slice(0, 40).join('') + '…' : flat(c.title), c.id))}`;
+  return `${dir ? `cd ${shq(dir)} && ` : ''}TRACE_CANVAS_THREAD=${sidQ(tid)} TRACE_CANVAS_TODO=${sidQ(c.id)} ${AGENT_LAUNCH[c.assignee](t('handPrompt', flat(th.name), tid, [...flat(c.title)].length > 40 ? [...flat(c.title)].slice(0, 40).join('') + '…' : flat(c.title), c.id))}`;
 }
 const sheetBody = $('#sheet-body');
 // In the reader on a commit's file, ‹ and › turn the page, and so does a swipe mostly sideways: left to the next file, right to the previous one.

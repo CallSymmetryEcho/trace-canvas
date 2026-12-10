@@ -11,6 +11,8 @@
 
 <p align="center"><b>A map both people and agents can read.</b></p>
 
+<p align="center"><b><code>main</code> is now the version an agent iterated into shape by itself:</b> one agent, one day, 90 rounds, 209 commits. It found the problems, fixed them and tested the fixes on its own. The whole record is in <a href="EXPERIMENT.md">EXPERIMENT.md</a>.</p>
+
 <p align="center">
   <a href="https://github.com/CallSymmetryEcho/trace-canvas/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/CallSymmetryEcho/trace-canvas?label=release&color=0072CE"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-00A651"></a>

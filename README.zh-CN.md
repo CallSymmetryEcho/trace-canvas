@@ -11,6 +11,8 @@
 
 <p align="center"><b>人和 agent 都看得懂的地图</b></p>
 
+<p align="center"><b>main 分支现在是 agent 自迭代出来的版本：</b>一个 agent，一天，90 轮，209 次提交，自己找问题、自己修、自己测。完整记录见 <a href="EXPERIMENT.md">EXPERIMENT.md</a>。</p>
+
 <p align="center">
   <a href="https://github.com/CallSymmetryEcho/trace-canvas/releases"><img alt="最新版本" src="https://img.shields.io/github/v/release/CallSymmetryEcho/trace-canvas?label=release&color=0072CE"></a>
   <a href="LICENSE"><img alt="许可证：MIT" src="https://img.shields.io/badge/license-MIT-00A651"></a>

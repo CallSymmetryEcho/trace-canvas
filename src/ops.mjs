@@ -10,6 +10,7 @@ import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessio
 import { listLive } from './live.mjs';
 import { AGENTS, agentOf, isMachine, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
+import { NOT_PROJECT } from './places.mjs';
 import { remoteLiveSync } from './remote.mjs';
 import { tr } from './i18n.mjs';
 import { findTranscript, projectsRoot } from './transcript.mjs';
@@ -124,6 +125,8 @@ export function setTaskDone(d, { task, thread, done = true, by = 'human', result
 // the session started there is what the line remembers next time. Only when there is no other: 0.5.0's own choice, a home
 // folder or none, with `hint` saying so (said on the line once). Returns { dir, hint }.
 const HOMEISH = /^\/(?:(?:Users|home)\/[^/]+|root)?\/?$/;
+// Nor an agent's own folders (~/.gemini/config, ~/.claude) or scratch space: the folders that are no project's (places.mjs).
+const noProject = dir => HOMEISH.test(dir) || NOT_PROJECT.test(dir.replace(/\/?$/, '/'));
 function startDir(d, th, env, on = '', ok = () => true) {
   const me = readConfig(env).machine;
   for (let t = th, n = 0; t && n < 8; t = d.threads[t.parent], n++) {
@@ -136,7 +139,7 @@ function startDir(d, th, env, on = '', ok = () => true) {
 export function lineFolder(d, th, { on = '', cwd = '', live = [] } = {}, env = process.env) {
   if (cwd) return { dir: cwd, hint: '' };
   const me = readConfig(env).machine, m = on || me, here = m === me;
-  const notHome = dir => !!dir && !HOMEISH.test(dir) && !(here && samePlace(dir, os.homedir()));
+  const notHome = dir => !!dir && !noProject(dir) && !(here && samePlace(dir, os.homedir()));
   const repo = th.repoDir && fs.existsSync(th.repoDir) ? th.repoDir : '';
   const pick = ok => here ? [lineDir(th), live[0] && live[0].cwd, startDir(d, th, env, '', ok), repo].find(x => x && ok(x) && fs.existsSync(x)) || '' : startDir(d, th, env, on, ok);
   const dir = pick(notHome);
@@ -154,7 +157,7 @@ export function lineFolder(d, th, { on = '', cwd = '', live = [] } = {}, env = p
 export function folderAdvice(d, th, cwd, env = process.env) {
   if (!th || !cwd) return '';
   const me = readConfig(env).machine, { dir, hint } = lineFolder(d, th, {}, env);
-  const homeish = x => HOMEISH.test(x) || samePlace(x, os.homedir());
+  const homeish = x => noProject(x) || samePlace(x, os.homedir());
   if (hint) return homeish(cwd) ? `"${th.name}" has no project folder on this machine yet (its sessions here worked only in the home folder). Ask the person which folder its work is in and work there (cd in each command, full paths); kept as the line's note on the page, it is the line's folder from then on.` : '';
   if (insidePlace(cwd, dir)) return '';
   const ofLine = s => s.thread === th.id && (!s.machine || s.machine === me);

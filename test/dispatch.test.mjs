@@ -396,6 +396,8 @@ test('a new session always starts: where the line worked outside home, else as 0
   const a = createThread(d, { name: 'Thesis' }).id, b = createThread(d, { name: 'Travel' }).id;
   // The latest session started in the home folder; an older one in the project, one before that elsewhere: the project.
   d.sessions.h = { id: 'h', thread: a, agent: 'Claude Code', cwd: home, last: now, machine: 'here' };
+  const agentDir = path.join(tmp, '.gemini', 'config'); fs.mkdirSync(agentDir, { recursive: true }); // an agent's own folder: no project's
+  d.sessions.g = { id: 'g', thread: a, agent: 'Antigravity', cwd: agentDir, last: now - 1e3, machine: 'here' };
   d.sessions.p = { id: 'p', thread: a, agent: 'Claude Code', cwd: proj, last: now - 5e3, machine: 'here' };
   d.sessions.o = { id: 'o', thread: a, agent: 'Claude Code', cwd: older, last: now - 9e3, machine: 'here' };
   // (dispatch resumes h, a stopped session, in its own folder as before: this is any new session, all of them start in handTo.)

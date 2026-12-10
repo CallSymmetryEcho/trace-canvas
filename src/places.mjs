@@ -109,7 +109,7 @@ export function addPlace(d, { thread, root, machine = '', role, dir, on = '', ag
 
 // Paths a record names that are files of the project: its links that are paths and the files it changed. Conversations
 // (~/.claude, ~/.codex) and the canvas's own data are not project files.
-const NOT_PROJECT = /\/\.(claude|codex|gemini|trace-canvas)\/|^\/(private\/)?tmp\/claude-\d+\//; // nor are an agent's scratch files (Claude Code's scratchpad under /tmp)
+export const NOT_PROJECT = /\/\.(claude|codex|gemini|trace-canvas)\/|^\/(private\/)?tmp\/claude-\d+\//; // nor are an agent's scratch files (Claude Code's scratchpad under /tmp)
 function pathsOf(d, c) {
   const out = (c.links || []).map(l => String(l).trim()).filter(l => /^[/~]/.test(l) && !/\s/.test(l));
   // A changed file is listed from the root its record keeps. An older record kept none (its files were listed from the

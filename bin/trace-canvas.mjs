@@ -95,7 +95,7 @@ Goals and to-dos
                                                    its closest records
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title (--undo reopens it)
-  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy
+  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e]
                                                    Assign it and print the command that starts the agent on it
   trace-canvas autopilot <line> [--stop] [--print]   Autopilot (beta): until you stop it, the line's agent works every open
                                                    to-do by the decision profile and asks only what it must
@@ -363,10 +363,10 @@ async function main() {
     }
     case 'hand': {
       const { handTo } = await import('../src/ops.mjs');
-      const to = str(flag('to', '')), thread = str(flag('thread', ''));
+      const to = str(flag('to', '')), thread = str(flag('thread', '')), model = str(flag('model', '')), effort = str(flag('effort', ''));
       const ref = argv.join(' ').trim();
-      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T]'); process.exit(1); }
-      const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined }));
+      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T] [--model m] [--effort e]'); process.exit(1); }
+      const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined, model, effort }));
       console.error(r.todo ? `"${r.todo.title}" is assigned to ${to}. Run this to start it:` : `Run this to start ${to} on "${r.thread.name}":`);
       console.log(r.command);
       break;

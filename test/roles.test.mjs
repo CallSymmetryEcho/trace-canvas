@@ -128,3 +128,23 @@ test('a role moved to a line where its mark is taken gets another; the marks the
   assert.equal(d.sessions.c.role.mark, m);
   void stray;
 });
+
+test('crossed: a to-do ticked by an agent of another role (or by the main agent, or for it) is listed by tasks --crossed, never stopped', async () => {
+  const { setTaskDone, listTasks, crossed } = await import('../src/ops.mjs');
+  const d = emptyData(), tid = createThread(d, { name: 'Gift' }).id;
+  for (const [sid, role] of [['m', ''], ['r', '盲审：只审不改'], ['w', '写稿：写']]) { d.sessions[sid] = { id: sid, thread: tid }; if (role) setRole(d, sid, role); }
+  const todo = (title, role) => { const c = addCommit(d, { thread: tid, kind: 'task', title }); if (role) c.role = role; return c; };
+  const own = todo('Review it', '盲审'), wrong = todo('Write it', '写稿'), mains = todo('Ship it'), byMain = todo('Review again', '盲审'), human = todo('Buy paper', '写稿'), old = todo('Old one', '写稿');
+  setTaskDone(d, { task: own.id, by: 'Claude Code', session: 'r' });
+  setTaskDone(d, { task: wrong.id, by: 'Claude Code', session: 'r' });
+  setTaskDone(d, { task: mains.id, by: 'Claude Code', session: 'w' });
+  setTaskDone(d, { task: byMain.id, by: 'Claude Code', session: 'm' });
+  setTaskDone(d, { task: human.id, session: 'r' }); // the person's tick: no role
+  setTaskDone(d, { task: old.id, by: 'Claude Code' }); // session not known (an older tick): not counted
+  assert.deepEqual([own, wrong, mains, byMain, human, old].map(crossed), [false, true, true, true, false, false]);
+  assert.ok(wrong.done && wrong.toReview, 'recorded, not stopped');
+  const rows = listTasks(d, { crossedOnly: true }).filter(r => r.tasks.length);
+  assert.deepEqual(rows.flatMap(r => r.tasks.map(t => [t.title, t.crossed.for, t.crossed.by])), [['Write it', '写稿', '盲审'], ['Ship it', '主力', '写稿'], ['Review again', '盲审', '主力']]);
+  setTaskDone(d, { task: wrong.id, done: false });
+  assert.equal('doneRole' in wrong, false, 'reopened: forgotten');
+});

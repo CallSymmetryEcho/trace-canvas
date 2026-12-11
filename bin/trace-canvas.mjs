@@ -91,6 +91,7 @@ Records
 
 Goals and to-dos
   trace-canvas tasks [--thread T] [--all]          Each thread's goal and open to-dos (--all: finished too)
+  trace-canvas tasks --crossed                     To-dos an agent ticked that were for another role on the line (or for its main agent)
   trace-canvas find <words> [--json]               Where something came up: the closest lines (archived too), each with
                                                    its closest records
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
@@ -360,11 +361,12 @@ async function main() {
     case 'tasks': {
       const { listTasks } = await import('../src/ops.mjs');
       const { readData } = await import('../src/store.mjs');
-      const rows = listTasks(readData(), { thread: str(flag('thread', '')) || undefined, includeDone: !!flag('all', false), assignee: str(flag('assignee', '')) || undefined });
-      if (!rows.length) { console.log('No goals or to-dos yet.'); break; }
+      const crossedOnly = !!flag('crossed', false);
+      const rows = listTasks(readData(), { thread: str(flag('thread', '')) || undefined, includeDone: !!flag('all', false), assignee: str(flag('assignee', '')) || undefined, crossedOnly }).filter(r => !crossedOnly || r.tasks.length);
+      if (!rows.length) { console.log(crossedOnly ? 'No to-do was ticked by another role.' : 'No goals or to-dos yet.'); break; }
       for (const r of rows) {
         console.log(`${r.name}${r.group ? `  [${r.group}]` : ''}  (${r.done}/${r.total})${r.goal ? `\n  goal: ${r.goal}` : ''}`);
-        for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.sameAs ? `  (same title as ${t.sameAs})` : ''}${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}`);
+        for (const t of r.tasks) console.log(`  ${t.done ? '✓' : '□'} ${t.title}  [${t.id}]${t.sameAs ? `  (same title as ${t.sameAs})` : ''}${t.assignee ? `  → ${t.assignee}` : ''}${t.doneBy && t.doneBy !== 'human' ? `  ticked by ${t.doneBy}` : ''}${t.crossed ? `  (for ${t.crossed.for}, ticked by ${t.crossed.by})` : ''}`);
       }
       break;
     }
@@ -466,11 +468,11 @@ async function main() {
     }
     case 'done': {
       const { setTaskDone } = await import('../src/ops.mjs');
-      const thread = str(flag('thread', '')), agent = str(flag('agent', '')), undo = !!flag('undo', false);
+      const thread = str(flag('thread', '')), agent = str(flag('agent', '')), undo = !!flag('undo', false), session = str(flag('session', ''));
       const ref = argv.join(' ').trim(); // after the flags are taken out
-      if (!ref) { console.error('Usage: trace-canvas done <task id or title> [--thread T] [--agent A] [--undo]'); process.exit(1); }
+      if (!ref) { console.error('Usage: trace-canvas done <task id or title> [--thread T] [--agent A [--session id]] [--undo]'); process.exit(1); }
       const { retryAfterSync } = await import('../src/sync.mjs');
-      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human' })));
+      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: ref, thread: thread || undefined, done: !undo, by: agent || 'human', session })));
       console.log(`${undo ? 'Reopened' : 'Ticked'} "${c.title}"`);
       break;
     }

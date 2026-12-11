@@ -378,7 +378,7 @@ async function callTool(name, a = {}) {
     }
     case 'trace_task_done': {
       const done = a.done !== false;
-      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '' })));
+      const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '', session: (() => { try { return currentSessionId({ sessionId: a.session_id, projectDir: projectDir() }) || ''; } catch { return ''; } })() })));
       return { text: `${done ? 'Ticked' : 'Reopened'} "${c.title}".`, data: { id: c.id, title: c.title, done: c.done, doneBy: c.doneBy || null } };
     }
     case 'trace_live': {

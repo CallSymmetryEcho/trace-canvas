@@ -45,12 +45,12 @@ export { goalOf } from './store.mjs';
  * Goals and to-dos per thread: the thread's goal and its tasks (open ones only unless includeDone).
  * Threads that are done or merged show up only while they still have open tasks.
  */
-export function listTasks(d, { thread, includeDone = false, assignee, ids = null } = {}) {
+export function listTasks(d, { thread, includeDone = false, assignee, ids = null, crossedOnly = false } = {}) {
   const only = thread ? findThreadLoose(d, thread) : null;
   if (thread && !only) throw new Error(`No thread "${thread}"`);
   const by = {};
   // ids: only these to-dos, open or done, each with its full text (what a dispatch message names and leaves out).
-  for (const c of Object.values(d.commits)) if (isTodo(c) && (!assignee || c.assignee === assignee) && (!ids || ids.includes(c.id))) (by[threadIdOf(d, c)] ||= []).push(c);
+  for (const c of Object.values(d.commits)) if (isTodo(c) && (!assignee || c.assignee === assignee) && (!ids || ids.includes(c.id)) && (!crossedOnly || crossed(c))) (by[threadIdOf(d, c)] ||= []).push(c);
   // An archived project's lines (on the History wall) are out of the list unless asked for by name.
   const tids = only ? [only] : [INBOX, ...Object.keys(d.threads).filter(id => ids || !d.threads[id].archived)];
   return tids.map(id => {
@@ -62,9 +62,9 @@ export function listTasks(d, { thread, includeDone = false, assignee, ids = null
     // autopilot: also a round lit on a line merged into this one (its to-dos are here, autopilotStop counts them here)
     return {
       id, name: th.name, ...(th.group ? { group: th.group } : {}), goal: goalOf(th), status: th.status || 'active', ...(id !== INBOX && Object.values(d.threads).some(t => t.autopilot && t.autopilot.session && leadsTo(d, t) === th) ? { autopilot: true } : {}), done: tasks.length - open.length, total: tasks.length, ...(review ? { toReview: review } : {}),
-      tasks: (includeDone || ids ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(!c.done && first.get(norm(c.title)) !== c.id ? { sameAs: first.get(norm(c.title)) } : {}), ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.role ? { role: c.role } : {}), ...(c.on ? { on: c.on } : {}),
+      tasks: (includeDone || ids || crossedOnly ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(!c.done && first.get(norm(c.title)) !== c.id ? { sameAs: first.get(norm(c.title)) } : {}), ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.role ? { role: c.role } : {}), ...(c.on ? { on: c.on } : {}),
         ...(c.returned && !c.done ? { returned: c.returned.note || '(no reason given)', ...(c.returned.n > 1 ? { returns: c.returned.n } : {}) } : {}),
-        ...(c.done ? { done: true, doneBy: c.doneBy || null, doneAt: c.doneAt ? new Date(c.doneAt).toISOString() : null, ...(c.toReview ? { toReview: true } : {}) } : {}) })),
+        ...(c.done ? { done: true, doneBy: c.doneBy || null, doneAt: c.doneAt ? new Date(c.doneAt).toISOString() : null, ...(c.toReview ? { toReview: true } : {}), ...(crossed(c) ? { crossed: { for: forRole(c) || '主力', by: c.doneRole || '主力' } } : {}) } : {}) })),
     };
   }).filter(r => (ids ? r.tasks.length : r.total || r.goal)).filter(r => only || ids || !['done', 'merged'].includes(r.status) || r.total > r.done);
 }
@@ -99,16 +99,22 @@ export function findTodo(d, { task, thread, done = false }) {
 
 // An agent's tick waits for the person's review (the Goals sheet: Pass, or Return with a reason); result is its one-line
 // account of what it did and where. The person's own tick needs none.
-export function setTaskDone(d, { task, thread, done = true, by = 'human', result = '', evidence = '' }) {
+// Crossed: an agent ticked a to-do meant for another role on the line (or for the main agent). doneRole is the role of the
+// session that ticked it, '' for the main agent; it is kept only for an agent's tick whose session is known. Only recorded, never stopped.
+const forRole = c => (c.role && !MAIN.test(c.role) ? c.role : '');
+export const crossed = c => !!c.done && typeof c.doneRole === 'string' && c.doneRole !== forRole(c);
+export function setTaskDone(d, { task, thread, done = true, by = 'human', result = '', evidence = '', session = '' }) {
   const c = findTodo(d, { task, thread, done: !done });
   c.done = !!done;
   if (done) {
     c.doneBy = by; c.doneAt = Date.now();
     if (by === 'human') delete c.toReview; else c.toReview = true;
+    const s = by !== 'human' && session && d.sessions[session];
+    if (s) c.doneRole = isMain(s.role) ? '' : s.role.name; else delete c.doneRole;
     if (result) c.result = String(result).slice(0, 500);
     // How the agent checked it (a test run and what it showed, a screenshot); a tick after a return brings its own.
     if (evidence) c.evidence = String(evidence).slice(0, 500); else delete c.evidence;
-  } else { delete c.doneBy; delete c.doneAt; delete c.toReview; }
+  } else { delete c.doneBy; delete c.doneAt; delete c.toReview; delete c.doneRole; }
   return c;
 }
 

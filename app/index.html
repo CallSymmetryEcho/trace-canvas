@@ -5439,9 +5439,17 @@ $('#history').addEventListener('click', e => {
   const cap = e.target.closest('.h-cap'); if (cap) return $(`#hp-${cap.dataset.hp}`).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   if (e.target.closest('[data-replay-close]')) return closeReplay();
   const lb = e.target.closest('[data-hist-lessons]'); if (lb) { S.lessons = { group: lb.dataset.histLessons, list: null }; openSheet('lessons'); draftLessonsFor(S.lessons); return; }
-  // A line or one of its key records opens in the side panel, over the canvas (the line's panel has "Put back on the canvas").
+  // A line or one of its key records: its project as it was (view only, in the Branches view, as the plaque's own button),
+  // with the line or record picked in the side panel. It opened over the workspace's canvas, which has no archived line (12/11).
   const go = e.target.closest('[data-hist-line], [data-hist-rec]');
-  if (go) { openHistory(false); select(go.dataset.histRec ? { type: 'commit', id: go.dataset.histRec } : { type: 'thread', id: go.dataset.histLine }); return; }
+  if (go) {
+    const rec = go.dataset.histRec, th = getThread(rec ? tidOf(S.commits.get(rec)) : go.dataset.histLine);
+    openHistory(false);
+    if (th && th.archived && th.group) { S.histPeek = th.group; setView('git'); if (rec) { S.gitSpot = rec; S.gitSpotGo = true; } }
+    select(rec ? { type: 'commit', id: rec } : { type: 'thread', id: go.dataset.histLine });
+    render();
+    return;
+  }
   const rp = e.target.closest('[data-hist-replay]'); if (rp) return openReplay(Number(rp.dataset.histReplay));
   // The plaque's name, its little map or "Open the branch view": the project as it was, in the Branches view (view only).
   const op = e.target.closest('[data-hist-open], .h-plaque h3, .h-plaque .h-map');

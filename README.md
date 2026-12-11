@@ -54,6 +54,36 @@ node ~/trace-canvas/bin/trace-canvas.mjs setup --user   # hooks, MCP tools and t
 
 It puts this project's past sessions on the map and opens it at <http://localhost:4777/>. From then on every new session lands on it by itself.
 
+### Before you dispatch: install tmux
+
+[Dispatch](#dispatch) starts and wakes agents for you. With **tmux** on the machine, it does this in a way that does not need you at the keyboard:
+
+- **The agent keeps running** when its window closes, the laptop sleeps or the ssh connection drops: it runs in a tmux session named `tc-<id>`, on this machine or the other one.
+- **New to-dos reach an idle session by themselves**: a running session that waits for its next instruction inside tmux has them typed in, and starts on them at once.
+- **You can look in from anywhere.** An agent sometimes stops at its own safety question: whether to trust a new folder, or whether to allow a command. Dispatch never answers those. `tmux attach` shows you that session from any terminal, here or over ssh, so you read the question and decide yourself, instead of keeping the one window it was started in open. An agent that coordinates the others answers one only when you have told it to.
+
+Install it once on every machine that runs agents:
+
+```bash
+brew install tmux            # macOS (Homebrew)
+sudo apt install tmux        # Ubuntu, Debian
+```
+
+On Windows, run the agents in WSL (Ubuntu) and install it there. Check with `tmux -V` (it prints the version); `trace-canvas doctor` checks the rest of the setup.
+
+**Where it is used.** An agent sent to another machine always starts in tmux there. On this machine a new agent opens in a terminal tab; choose **More → New agents → Run in the background (tmux)** to start it in tmux instead (it is also the way when no terminal can open, as on a server).
+
+**Watching and answering.** Each started agent prints how to watch it:
+
+```bash
+tmux ls                       # the agents running in tmux: tc-<id> each
+tmux attach -t tc-1a2b3c4d    # watch one; answer its question if it asks one
+                              # leave with Ctrl-b, then d: the agent keeps running
+ssh mac -t tmux attach -t tc-1a2b3c4d   # one on another machine
+```
+
+**Without tmux.** Dispatch still works: a new agent opens in a terminal tab (on another machine, in an ssh window that stops when you close it), and a running session that is not in tmux gets its to-dos as a note when its turn ends (on this machine), or the row gives you the message to paste into it (on another). Where nothing can open (no terminal, no tmux), the row says it was not started and gives the command to run yourself. When a session's tmux session is already there but it cannot be told whether it waits at a prompt, the to-dos are not typed in (Enter would answer the prompt): the row says so, and the note waits for its turn to end.
+
 **Updating:** `trace-canvas update` pulls the newest version into the clone (a fast-forward; it stops if your own changes are in the way) and restarts the page server. The page checks for a newer version at start and twice a day and offers it under **More** (the button gets a dot); `trace-canvas update --check` only says whether there is one.
 
 ![Past sessions arrive on the canvas one after another, each as its own line (made-up data)](docs/gif-replay.en.gif)

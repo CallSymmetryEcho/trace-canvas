@@ -96,7 +96,8 @@ Goals and to-dos
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title (--undo reopens it)
   trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]
-                                                   Assign it and print the command that starts the agent on it (--role: the agent's role on the line)
+                                                   Assign it and print the command that starts the agent on it (--role: the agent's role on the line,
+                                                   only when several agents work on one line; a line or branch with one agent has none)
   trace-canvas autopilot <line> [--stop] [--print]   Autopilot (beta): until you stop it, the line's agent works every open
                                                    to-do by the decision profile and asks only what it must
   trace-canvas dispatch [line|to-do...] [--on machine] [--model m] [--effort e] [--cwd folder] [--role name] [--all] [--print] [--json]
@@ -105,7 +106,8 @@ Goals and to-dos
                                                    --model, --effort: the agents started or resumed run on them (a running
                                                    session keeps its own: a new one takes its to-dos); an agent with no such flag is an error
                                                    --cwd: where new sessions start, this once (a session started there is the line's folder after)
-                                                   --role: the to-dos are for that role on the line (its session, or a new one given it)
+                                                   --role: the to-dos are for that role on the line (its session, or a new one given it);
+                                                   roles are for a line several agents work on: a branch with one agent needs none
 
 Live sessions
   trace-canvas live [--json]                                Running sessions: status, activity, thread

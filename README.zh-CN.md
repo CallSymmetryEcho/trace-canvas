@@ -33,7 +33,7 @@
 
 每个 AI 编程会话都是同一张地铁图上的一条线：你的指令、改动、提交和决定是线上的站点，分叉与合并像 git 一样画出来，你的 agent 也读同一张图，接着别人停下的地方继续做。本地运行，只需要 Node.js 18.17+，MIT 开源。
 
-它也负责把活派出去。在一条线上记下待办（页面、命令行、手机上的 Claude app 都行），**分派**就把每条交给正在做这条线的 agent：正在运行的 Claude Code 会话收到一条消息，在 tmux 里空闲的直接把话打进去，停了的会话带着待办恢复，没人做的线在终端新开一个会话；本机和经 ssh 的其他机器都可以。agent 用 `trace_tasks` 读自己的待办，做完用 `trace_task_done` 勾掉；对外或难以撤回的事，它们被要求先问你（是要求，不是拦截）。所以它是「地图加轻量调度」，不是调度器：它负责拉起和唤醒 agent，不替你运行或监管它们。[分派](#分派) · [支持哪些 agent](#支持哪些-agent) · [多台电脑](#多台电脑同一张画布)。
+它也负责把活派出去。在一条线上记下待办（页面、命令行、手机上的 Claude app 都行），**分派**就把每条交给正在做这条线的 agent：正在运行的 Claude Code 会话收到一条消息，在 tmux 里空闲的直接把话打进去，停了的会话带着待办恢复，没人做的线在终端新开一个会话；本机和经 ssh 的其他机器都可以。agent 用 `trace_tasks` 读自己的待办，做完用 `trace_task_done` 勾掉；对外或难以撤回的事，它们被要求先问你（是要求，不是拦截）。所以它是「地图加轻量调度」，不是调度器：它负责拉起和唤醒 agent，不替你运行或监管它们。分派最好先装 tmux（见[分派之前](#分派之前先装-tmux)）。[分派](#分派) · [支持哪些 agent](#支持哪些-agent) · [多台电脑](#多台电脑同一张画布)。
 
 **安装：把这句话贴给 Claude Code**（或 Codex）：
 
@@ -45,6 +45,8 @@
 git clone https://github.com/CallSymmetryEcho/trace-canvas.git ~/trace-canvas
 node ~/trace-canvas/bin/trace-canvas.mjs setup --user   # hooks、MCP 工具和 /trace-canvas skill
 ```
+
+**要分派 agent，再装一个 tmux**（`brew install tmux` 或 `sudo apt install tmux`）：装了以后，关掉窗口 agent 照样跑，新待办能自己送进空闲的会话，哪个会话都能随时进去看。[为什么要它、怎么用](#分派之前先装-tmux)。
 
 **然后新开一个 Claude Code 会话，输入：**
 

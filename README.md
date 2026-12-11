@@ -33,7 +33,7 @@
 
 Every AI coding session becomes a line on one transit map: your instructions, edits, commits and decisions are its stations, forks and merges are drawn like git, and your agents read the same map to pick up where another left off. Runs locally, needs only Node.js 18.17+, MIT.
 
-It also hands the work out. Write to-dos on a line, from the page, the command line or the Claude app on your phone, and **dispatch** gives each one to the agent working on that line: a running Claude Code session gets a message, an idle one in tmux has them typed in, a stopped session resumed, or a new one started in a terminal tab, on this machine or over ssh on another. Agents read their to-dos with `trace_tasks`, tick them with `trace_task_done`, and are told to ask you first before anything outward or hard to undo (they are asked, not stopped). So it is a map plus light scheduling, not a scheduler: it starts and wakes agents, it does not run or supervise them. [Dispatch](#dispatch) · [which agents](#which-agents-work-with-it) · [several machines](#several-machines-one-canvas).
+It also hands the work out. Write to-dos on a line, from the page, the command line or the Claude app on your phone, and **dispatch** gives each one to the agent working on that line: a running Claude Code session gets a message, an idle one in tmux has them typed in, a stopped session resumed, or a new one started in a terminal tab, on this machine or over ssh on another. Agents read their to-dos with `trace_tasks`, tick them with `trace_task_done`, and are told to ask you first before anything outward or hard to undo (they are asked, not stopped). So it is a map plus light scheduling, not a scheduler: it starts and wakes agents, it does not run or supervise them. Dispatch works best with tmux installed ([before you dispatch](#before-you-dispatch-install-tmux)). [Dispatch](#dispatch) · [which agents](#which-agents-work-with-it) · [several machines](#several-machines-one-canvas).
 
 **Install: paste this into Claude Code** (or Codex):
 
@@ -45,6 +45,8 @@ It also hands the work out. Write to-dos on a line, from the page, the command l
 git clone https://github.com/CallSymmetryEcho/trace-canvas.git ~/trace-canvas
 node ~/trace-canvas/bin/trace-canvas.mjs setup --user   # hooks, MCP tools and the /trace-canvas skill
 ```
+
+**To dispatch agents, also install tmux** (`brew install tmux` or `sudo apt install tmux`): agents then keep running when a window closes, new to-dos reach idle sessions by themselves, and you can look in on any of them. [Why, and how to use it](#before-you-dispatch-install-tmux).
 
 **Then start a new Claude Code session and type:**
 

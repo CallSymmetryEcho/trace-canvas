@@ -816,6 +816,18 @@ test('an agy session started from a Claude Code session\'s shell does not take t
   assert.equal(live('cc1').pid, process.pid); // Claude Code's own hook: its own process, as before
 });
 
+test('an agy session resumed in a new process: the gone process and its old tmux pane are looked up again', () => {
+  const s = sandbox();
+  const fire = () => handleHook({ session_id: 'agy2', _agent: 'agy', cwd: s.repo, transcript_path: path.join(s.root, 'agy2.jsonl'), hook_event_name: 'UserPromptSubmit', prompt: 'Go on with the song', prompt_id: 'p' + Math.random() }, s.env);
+  fire();
+  const file = path.join(s.env.TRACE_CANVAS_HOME, 'live', 'agy2.json'), gone = execFileSync('sh', ['-c', 'true & echo $!'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), pid: +gone, pane: '%25', tty: '/dev/pts/42', tmux: '/tmp/tmux-1000/default', tmuxChecked: true }));
+  fire();
+  const now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.notEqual(now.pid, +gone);
+  assert.notEqual(now.pane, '%25'); // the old process's pane: typing into it would reach another program
+});
+
 test('a session handed a line that was merged since stays on the line it went into, in a subfolder (no git) of that line\'s folder', async () => {
   const { resolveThread } = await import('../src/hook.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-handed-merged-')), course = path.join(root, 'course'), week = path.join(course, 'week3');

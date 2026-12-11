@@ -21,7 +21,7 @@ const MAX_AGENTS = 20;
 export const STALE_MS = 12 * 3600e3;
 // A session last seen before the machine booted is gone, whatever process now holds its old pid.
 // ponytail: kill(pid, 0) trusts the pid within one boot; check the process's command too if reuse ever shows up.
-const running = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+export const running = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 // A sandbox may deny the boot time (os.uptime throws EPERM in Codex's): then only the pid is checked.
 const bootedAt = () => { try { return Date.now() - os.uptime() * 1000; } catch { return 0; } };
 const isLive = (s, now) => (s.pid ? (s.lastSeen || 0) > bootedAt() && running(s.pid) : now - (s.lastSeen || 0) < STALE_MS);

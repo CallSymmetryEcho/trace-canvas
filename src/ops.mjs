@@ -8,7 +8,7 @@ import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCo
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
-import { AGENTS, agentOf, isMachine, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
+import { AGENTS, agentOf, isMachine, noteHanded, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
 import { NOT_PROJECT } from './places.mjs';
 import { remoteLiveSync } from './remote.mjs';
@@ -367,9 +367,7 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       const there = run && sid !== self;
       const pane = there && run.status === 'idle' && run.pane && run.tty ? { pane: { machine: away, socket: run.tmux || '', pane: run.pane, tty: run.tty } } : {};
       const noted = there && !away && d.sessions && d.sessions[sid];
-      // A note already waiting (an earlier dispatch, or another of the session's lines in this one) is added to, not replaced.
-      const was = noted && d.sessions[sid].handed;
-      if (noted) d.sessions[sid].handed = { prompt: was && !was.prompt.includes(prompt) ? `${was.prompt}\n${prompt}` : prompt, ids: [...new Set([tid, ...todos.map(c => c.id), ...((was && was.ids) || [])])], at: Date.now() };
+      if (noted) noteHanded(d.sessions[sid], prompt, [tid, ...todos.map(c => c.id)]);
       rows.push({ ...row, action, session, prompt, ...pane, ...(noted ? { noted: true } : {}), ...(action === 'resume' ? (away ? awayRun(away, wake, sid.slice(0, 8)) : hereRun(wake, sid.slice(0, 8))) : action === 'busy' ? { command: fresh() } : {}) });
     }
   }

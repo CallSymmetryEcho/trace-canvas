@@ -22,7 +22,7 @@ import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, GIT_PI
 import { tr } from './i18n.mjs';
 import { QA_MIN, appendQa } from './qa.mjs';
 const threadIdOfLocal = (d, c) => (c && c.thread && d.threads[c.thread] ? c.thread : 'inbox');
-import { dropLive, readLive, terminalOf, updateLive, listLive as listLiveLocal } from './live.mjs';
+import { dropLive, readLive, running, terminalOf, updateLive, listLive as listLiveLocal } from './live.mjs';
 import { agentOf } from './agents.mjs';
 import { folderAdvice } from './ops.mjs'; // a cycle (ops imports this file): used only inside functions
 
@@ -220,7 +220,9 @@ export function handleHook(input, env = process.env) {
   // CLAUDE_PID is Claude Code's own process only in its own hooks: an agy or codex started from a Claude Code session's shell
   // inherits it, and its session took that Claude Code's process for its own (live while it ran, in its terminal).
   const tenv = (input._agent || 'claude') === 'claude' ? env : { ...env, CLAUDE_PID: '' };
-  const terminal = ev === 'SessionEnd' ? null : !(known && 'pid' in known) || (known.pane && !known.tmuxChecked) ? terminalOf(tenv)
+  // A process noted earlier that is gone (an agy, codex or gemini session resumed in a new process: no CLAUDE_PID corrects it)
+  // is looked up again, or the session looked stopped while it ran, and dispatch resumed it into its own tmux session.
+  const terminal = ev === 'SessionEnd' ? null : !(known && 'pid' in known) || (known.pane && !known.tmuxChecked) || (known.pid > 0 && !running(known.pid)) ? terminalOf(tenv)
     : +tenv.CLAUDE_PID && known.pid !== +tenv.CLAUDE_PID ? { pid: +tenv.CLAUDE_PID } : null;
   // The repository a commit landed in, which is often not cwd's (`cd other && git commit`).
   const bashCmd = ev === 'PostToolUse' && input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : '';

@@ -584,3 +584,22 @@ test('dispatch --model/--effort: started and resumed agents run on them, a runni
   assert.throws(() => dispatch(build().d, { refs: ['Fresh'], model: "opus'; rm -rf ~" }, env), /is not a model name/);
   void fresh; void stopped; void busy; void agy;
 });
+
+test('a resume that finds its tmux session already there says the to-dos were not typed in, and leaves them as a note here', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-exists-')), HOME_WAS = process.env.TRACE_CANVAS_HOME;
+  process.env.TRACE_CANVAS_HOME = path.join(tmp, 'home');
+  try {
+    const { mutate, readData } = await import('../src/store.mjs'), { deliverRow } = await import('../src/agents.mjs');
+    const ids = mutate(d => { const t = createThread(d, { name: 'Gift' }).id; d.sessions.g1 = { id: 'g1', thread: t, agent: 'Antigravity' }; return [t, addCommit(d, { thread: t, kind: 'task', title: 'Burn the CD' }).id]; });
+    const row = { action: 'resume', agent: 'agy', thread: { id: ids[0], name: 'Gift' }, todos: [{ id: ids[1], title: 'Burn the CD' }], session: { id: 'g1', title: '' }, prompt: 'New to-dos: Burn the CD', command: 'agy --conversation g1', tmux: { machine: '', name: 'tc-g1', cmd: 'x', attach: 'tmux attach -t tc-g1' } };
+    const got = await deliverRow(row, { open: async () => null, start: async () => 'exists', detach: () => true });
+    assert.equal(got.undelivered, true);
+    assert.equal(got.noted, true);
+    assert.equal(readData().sessions.g1.handed.prompt, row.prompt);
+    assert.deepEqual(readData().sessions.g1.handed.ids, ids);
+    // On another machine no note reaches it (its hooks read that machine's data): only said.
+    const away = await deliverRow({ ...row, tmux: { ...row.tmux, machine: 'mac' } }, { open: async () => null, start: async () => 'exists' });
+    assert.equal(away.undelivered, true);
+    assert.equal(away.noted, undefined);
+  } finally { if (HOME_WAS === undefined) delete process.env.TRACE_CANVAS_HOME; else process.env.TRACE_CANVAS_HOME = HOME_WAS; }
+});

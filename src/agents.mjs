@@ -266,6 +266,12 @@ export function typeInto({ machine = '', socket = '', pane = '', tty = '' }, tex
   const [file, args] = machine ? ['ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', machine, `exec "$SHELL" -lc ${q(script)}`]] : ['/bin/sh', ['-c', script]];
   return new Promise(done => exec(file, args, { timeout: 20e3 }, err => done(!err)));
 }
+/** Leaves to-dos on a running session (`handed`): its Stop hook, or its next prompt, hands them over. A note already
+ * waiting (an earlier dispatch, another of its lines) is added to, not replaced. ids: the line, then its to-dos. */
+export function noteHanded(s, prompt, ids) {
+  const was = s.handed;
+  s.handed = { prompt: was && !was.prompt.includes(prompt) ? `${was.prompt}\n${prompt}` : prompt, ids: [...new Set([...ids, ...((was && was.ids) || [])])], at: Date.now() };
+}
 /** What a dispatch or Autopilot row needs done: typed into the idle session's tmux pane (row.pane), else its window opened. */
 export async function deliverRow(r, opts = {}) {
   const res = await deliver(r, opts);
@@ -282,6 +288,12 @@ async function deliver(r, { type = typeInto, ...deps } = {}) {
     if (!r.command || r.action === 'busy') return {};
     // One shape for every way of starting: started (it really runs: the window opened, the tmux session is up), and why not.
     const res = await launchRow(r, deps);
+    // Resumed, but its tmux session was already there: the prompt rode on the resume command and never reached it. Here, a
+    // note is left on it, handed over when its turn ends or with its next prompt; on another machine, it is said plainly.
+    if (res.already && r.action === 'resume' && r.session && r.prompt) {
+      const noted = !(r.tmux && r.tmux.machine) && mutate(d => { const s = d.sessions && d.sessions[r.session.id]; if (!s) return false; noteHanded(s, r.prompt, [r.thread.id, ...r.todos.map(c => c.id)]); return true; });
+      return { ...res, started: true, why: '', undelivered: true, ...(noted ? { noted: true } : {}) };
+    }
     return { ...res, started: !res.failed, why: res.failed || '' };
   } catch (e) { const why = String(e.code || e.message || e); return { failed: why, started: false, why }; }
 }

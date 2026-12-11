@@ -314,12 +314,13 @@ async function callTool(name, a = {}) {
           try { dispatch(readData(), ask); } catch {} // other machines read over ssh outside the data lock (src/ops.mjs)
           const rows = mutate(d => dispatch(d, ask));
           for (const r of rows) Object.assign(r, await deliverRow(r));
-          sent = rows.map(r => ({ action: r.woken ? 'woken' : r.noted && r.session.status === 'working' ? 'noted' : r.action, ...(r.on ? { on: r.on } : {}), ...(r.session ? { session: r.session.id } : {}), ...(r.failed ? { failed: r.failed, command: r.command } : {}), ...(r.hint ? { hint: r.hint } : {}),
-            ...(r.tmux ? { attach: r.tmux.attach } : {}), ...(r.action === 'message' || r.action === 'busy' ? { prompt: r.prompt } : {}), ...(r.action === 'busy' ? { command: r.command } : {}) }));
+          sent = rows.map(r => ({ action: r.woken ? 'woken' : r.undelivered ? 'undelivered' : r.noted && r.session.status === 'working' ? 'noted' : r.action, ...(r.on ? { on: r.on } : {}), ...(r.session ? { session: r.session.id } : {}), ...(r.failed ? { failed: r.failed, command: r.command } : {}), ...(r.hint ? { hint: r.hint } : {}),
+            ...(r.tmux ? { attach: r.tmux.attach } : {}), ...(r.action === 'message' || r.action === 'busy' || r.undelivered ? { prompt: r.prompt } : {}), ...(r.action === 'busy' ? { command: r.command } : {}) }));
         } catch (e) { sent = [{ action: 'error', failed: e.message }]; }
       }
       const say = !sent ? '' : sent.map(s => s.failed ? ` Not started on ${s.on || 'its machine'}: ${s.failed}${s.command ? `; run it by hand: ${s.command}` : ''}.`
         : s.action === 'woken' ? ` Its idle session ${s.session} got it typed into its tmux pane and has started.`
+        : s.action === 'undelivered' ? ` Its session ${s.session} already runs in tmux${s.on ? ` on ${s.on}` : ''}: it was NOT typed into; paste this into it${s.attach ? ` (${s.attach})` : ''}: ${s.prompt}`
         : s.action === 'noted' ? ` Its session ${s.session} is working: a note is left, it takes this up when its turn ends.`
         : s.action === 'message' ? ` A session runs it here (${s.session}): send it this message: ${s.prompt}`
           : s.action === 'busy' ? ` Its session ${s.session} is busy: give it this when it stops, or start a new one with: ${s.command}`

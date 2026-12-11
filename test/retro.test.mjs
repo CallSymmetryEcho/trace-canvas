@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { emptyData, addCommit, createThread } from '../src/store.mjs';
-import { applyRetro, linePrompts, retroRecord, runRetro } from '../src/retro.mjs';
+import { applyRetro, linePrompts, retroRecord, runRetro, sessionPrompts } from '../src/retro.mjs';
 import { encodeProjectDir } from '../src/transcript.mjs';
 
 const jl = rows => rows.map(r => JSON.stringify(r)).join('\n') + '\n';
@@ -199,4 +199,35 @@ test('a retro rule for a line whose folder is the home folder is not written int
     assert.equal(fs.readFileSync(path.join(fake, 'AGENTS.md'), 'utf8'), '# every project\n');
     assert.ok(!fs.existsSync(path.join(fake, 'CLAUDE.md')));
   } finally { process.env.HOME = HOME; }
+});
+
+test('retro reads Antigravity (agy) and Grok Build sessions, and says which agent it cannot read yet rather than "not there"', async () => {
+  const { d, th, env } = setup();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-retro-home-'));
+  const logs = path.join(home, '.gemini', 'antigravity-cli', 'brain', 'a1', '.system_generated', 'logs');
+  fs.mkdirSync(logs, { recursive: true });
+  const input = (m, text) => ({ step_index: m, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: at(m), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>` });
+  fs.writeFileSync(path.join(logs, 'transcript.jsonl'), jl([
+    input(30, 'Make the hero image bigger'),
+    { source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: at(31), content: 'Done' },
+    input(32, '不对，还是太小'),
+  ]) + '{"type":"USER_INPUT","cut'); // a line still being written
+  const gdir = path.join(home, '.grok', 'sessions', '%2Fproj');
+  fs.mkdirSync(path.join(gdir, 'g1'), { recursive: true });
+  fs.writeFileSync(path.join(gdir, 'prompt_history.jsonl'), jl([
+    { timestamp: at(40), session_id: 'g1', prompt: 'Add a photo wall' },
+    { timestamp: at(41), session_id: 'other', prompt: 'not this session' },
+  ]));
+  d.sessions = { a1: { id: 'a1', thread: th.id, agent: 'Antigravity', last: 3 }, g1: { id: 'g1', thread: th.id, agent: 'Grok Build', last: 4 } };
+  const henv = { ...env, HOME: home };
+  assert.deepEqual(linePrompts(d, th.id, henv).map(p => [p.session, p.text, p.tokens]), [
+    ['a1', 'Make the hero image bigger', 0], ['a1', '不对，还是太小', 0], ['g1', 'Add a photo wall', 0],
+  ]);
+  // Not known which agent (another machine asking): every reader is tried.
+  assert.deepEqual(sessionPrompts([{ id: 'g1', agent: '' }], henv).map(p => p.text), ['Add a photo wall']);
+
+  // A Gemini CLI session: no reader yet, said so; an agy session whose log is gone: "not there any more".
+  d.sessions = { x1: { id: 'x1', thread: th.id, agent: 'Gemini CLI', last: 5 }, a2: { id: 'a2', thread: th.id, agent: 'Antigravity', last: 6 } };
+  await assert.rejects(runRetro(d, th.id, { ask: async () => '{}', env: henv }),
+    /could be read: 1: retro cannot read Gemini CLI sessions yet; 1 on this machine: their transcripts are not there any more/);
 });

@@ -10,10 +10,11 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, toArrays, writeConfig } from './store.mjs';
+import { COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
+import { MAIN, roleText, setRole } from './roles.mjs';
 import { applyRetro, askAgent, retroRecord, runRetro } from './retro.mjs';
 import { AGENTS, deliverRow, focusTab, openTerminal, terminalCommand } from './agents.mjs';
 import { draftLessons, rememberLesson } from './lessons.mjs';
@@ -329,9 +330,13 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         if (!canStart(remote)) return send(res, 403, { error: remote ? 'Turn it on with trace-canvas phone --allow-start' : 'No terminal to open on this machine (macOS, or a Linux desktop)' });
         // A to-do handed to Codex or Gemini starts that agent; handTo would otherwise reassign it to Claude Code.
         const body = JSON.parse(await readBody(req)), todo = body.todo && readData().commits[String(body.todo)];
-        const to = todo && AGENTS[todo.assignee] ? todo.assignee : 'claude';
-        const args = { ref: String(body.todo || body.thread || ''), to, remote: to === 'claude' };
-        const busy = handTo(readData(), args).live[0];
+        // role: the person picked who takes it (the line has roles): that role's agent kind, and its role words for the new session.
+        const d0 = readData(), tid0 = todo ? threadIdOf(d0, todo) : String(body.thread || ''), want = String(body.role || '');
+        const had = want ? sessionList(d0).filter(x => x.thread === tid0 && x.role && x.role.name === want)[0] : null;
+        const kind = had && Object.keys(AGENTS).find(k => AGENTS[k].name === had.agent);
+        const to = todo && AGENTS[todo.assignee] ? todo.assignee : kind || 'claude';
+        const args = { ref: String(body.todo || body.thread || ''), to, remote: to === 'claude', ...(want ? { role: had ? roleText(had.role) : want } : {}) };
+        const live0 = handTo(readData(), args).live, busy = (want ? live0.filter(x => (d0.sessions[x.id] || {}).role && d0.sessions[x.id].role.name === want) : live0.filter(x => !(d0.sessions[x.id] || {}).role || MAIN.test(d0.sessions[x.id].role.name)))[0];
         if (busy) return send(res, 200, { busy: { id: busy.id, title: busy.title || '', status: busy.status || '' } });
         const r = mutate(d => handTo(d, args));
         const failed = await openTerminal(r.command);
@@ -358,6 +363,14 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
           try { done(JSON.parse(String(out).trim().split('\n').pop())); } catch { done({ error: String(e && e.message || out || 'sync gave no answer').split('\n')[0] }); }
         }));
         broadcast('change'); return send(res, 200, { ...r, ...(unreached.length ? { unreached } : {}) });
+      }
+      // A session's role on its line (name：what it does) and its mark; empty takes the role off.
+      if (req.method === 'POST' && p === '/api/role') {
+        const body = JSON.parse(await readBody(req)), sid = String(body.session || '');
+        if (!/^[\w-]+$/.test(sid)) return send(res, 400, { error: 'No such session' });
+        const role = mutate(d => setRole(d, sid, String(body.role || ''), { mark: String(body.mark || '') }));
+        broadcast('change'); broadcast('live');
+        return send(res, 200, { ok: true, role });
       }
       if (req.method === 'POST' && p === '/api/bind') {
         const body = JSON.parse(await readBody(req));

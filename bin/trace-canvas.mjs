@@ -95,20 +95,22 @@ Goals and to-dos
                                                    its closest records
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title (--undo reopens it)
-  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e] [--cwd folder]
-                                                   Assign it and print the command that starts the agent on it
+  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]
+                                                   Assign it and print the command that starts the agent on it (--role: the agent's role on the line)
   trace-canvas autopilot <line> [--stop] [--print]   Autopilot (beta): until you stop it, the line's agent works every open
                                                    to-do by the decision profile and asks only what it must
-  trace-canvas dispatch [line|to-do...] [--on machine] [--model m] [--effort e] [--cwd folder] [--all] [--print] [--json]
+  trace-canvas dispatch [line|to-do...] [--on machine] [--model m] [--effort e] [--cwd folder] [--role name] [--all] [--print] [--json]
                                                    Hand each line's new to-dos (or the to-dos named) to the agent working on it and wake it
                                                    (resume or start in a new terminal window; --print only prints)
                                                    --model, --effort: the agents started or resumed run on them (a running
                                                    session keeps its own: a new one takes its to-dos); an agent with no such flag is an error
                                                    --cwd: where new sessions start, this once (a session started there is the line's folder after)
+                                                   --role: the to-dos are for that role on the line (its session, or a new one given it)
 
 Live sessions
   trace-canvas live [--json]                                Running sessions: status, activity, thread
-  trace-canvas bind <thread> [--session id]        Put a running session on a thread (default: this one)
+  trace-canvas bind <thread> [--session id] [--role "name：what it does"]
+                                                   Put a running session on a thread (default: this one), in that role
   trace-canvas bind --unbind [--session id]        Back to its repository/branch line
   trace-canvas resume <thread>                     The line's sessions, newest first, each with the command that resumes it
   trace-canvas group <thread>... --name G | --clear   Put lines in a group (on the canvas they sit in one frame)
@@ -366,10 +368,10 @@ async function main() {
     }
     case 'hand': {
       const { handTo } = await import('../src/ops.mjs');
-      const to = str(flag('to', '')), thread = str(flag('thread', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', ''));
+      const to = str(flag('to', '')), thread = str(flag('thread', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', '')), role = str(flag('role', ''));
       const ref = argv.join(' ').trim();
-      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T] [--model m] [--effort e] [--cwd folder]'); process.exit(1); }
-      const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined, model, effort, cwd }));
+      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T] [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]'); process.exit(1); }
+      const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined, model, effort, cwd, role }));
       console.error(r.todo ? `"${r.todo.title}" is assigned to ${to}. Run this to start it:` : `Run this to start ${to} on "${r.thread.name}":`);
       console.log(r.command);
       break;
@@ -379,11 +381,11 @@ async function main() {
       // new session, each in a new terminal window (macOS, or a Linux desktop); a running Claude Code session is messaged by the agent
       // that called this (the skill), since only an agent can reach it.
       const { dispatch, awayCache } = await import('../src/ops.mjs');
-      const on = str(flag('on', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
+      const on = str(flag('on', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', '')), role = str(flag('role', '')), all = !!flag('all', false), json = !!flag('json', false), print = !!flag('print', false), run = !print; // with no terminal here, launchRow starts the agent in tmux, as for MCP and the page
       // --print only shows what would happen: nothing is assigned or saved.
       let rows = [];
       // Other machines are read over ssh in a dry run on a copy, never under the data lock (awayCache in src/ops.mjs).
-      const ask = { refs: argv.filter(Boolean), all, on, model, effort, cwd, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
+      const ask = { refs: argv.filter(Boolean), all, on, model, effort, cwd, role, self: process.env.CLAUDE_CODE_SESSION_ID || null, awayLive: awayCache() };
       try { dispatch(readData(), ask); } catch {} // a dry run that only reads other machines; the real one below reports any error
       mutate(d => { rows = dispatch(d, ask); return print ? false : rows; });
       await runRows(rows, { run, json });
@@ -690,14 +692,15 @@ async function main() {
       break;
     }
     case 'bind': {
-      const { bindLiveSession } = await import('../src/ops.mjs');
+      const { bindLiveSession } = await import('../src/ops.mjs'), { setRole } = await import('../src/roles.mjs');
       const { currentSessionId } = await import('../src/transcript.mjs');
       const unbind = !!flag('unbind', false), session = currentSessionId({ sessionId: str(flag('session', '')) || undefined, projectDir: process.cwd() });
       if (!session) { console.error('No session to bind; pass --session'); process.exit(1); }
       const thread = argv.join(' ').trim();
       if (!unbind && !thread) { console.error('Usage: trace-canvas bind <thread> [--session id]   or   trace-canvas bind --unbind'); process.exit(1); }
-      const t = mutate(d => bindLiveSession(d, { sessionId: session, thread: unbind ? null : thread }));
-      console.log(t ? `Session ${session} is on "${t.name}"` : `Session ${session} follows its repository/branch line again`);
+      const role = flag('role', null);
+      const t = mutate(d => { const t = bindLiveSession(d, { sessionId: session, thread: unbind ? null : thread }); if (t && role !== null) setRole(d, session, str(role)); return t; });
+      console.log(t ? `Session ${session} is on "${t.name}"${role !== null && str(role) ? ` as ${str(role)}` : ''}` : `Session ${session} follows its repository/branch line again`);
       break;
     }
     case 'install-hooks':

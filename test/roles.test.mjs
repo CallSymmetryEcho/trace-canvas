@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { emptyData, addCommit, createThread, machineName, mutate, readData } from '../src/store.mjs';
+import { dispatch, lineAgent, agentContext } from '../src/ops.mjs';
+import { MARKS, parseRole, pickMark, setRole } from '../src/roles.mjs';
+import { handleHook, sessionStartContext } from '../src/hook.mjs';
+
+const sandbox = () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-roles-'));
+  fs.mkdirSync(path.join(tmp, 'home', 'live'), { recursive: true });
+  return { tmp, env: { ...process.env, TRACE_CANVAS_HOME: path.join(tmp, 'home'), TRACE_CANVAS_DESKTOP_DIR: path.join(tmp, 'desk'), TRACE_CANVAS_LANG: 'en', TRACE_CANVAS_MACHINE: machineName() } };
+};
+
+test('a role is a name and what it does; its mark never clashes on the line, its forks and its parent, and stays with the role', () => {
+  assert.deepEqual(parseRole('网页：写产品网页'), { name: '网页', does: '写产品网页' });
+  assert.deepEqual(parseRole('blind review: read only'), { name: 'blind review', does: 'read only' });
+  assert.equal(parseRole('  '), null);
+  assert.equal(parseRole('a"b').name, 'a”b'); // it goes into a prompt between quotes
+  assert.equal(new Set(MARKS).size, 30);
+  const d = emptyData(), gift = createThread(d, { name: 'Gift' }).id, page = createThread(d, { name: 'Page', parent: gift }).id;
+  const marks = ['参考', '生图', '网页', '歌和CD', '剪辑'].map((n, i) => setRole(d, `s${i}`, n, { thread: i < 3 ? page : gift }).mark);
+  assert.equal(new Set(marks.map(m => m.split('/')[0])).size, 5); // five roles: five shapes
+  assert.equal(new Set(marks.map(m => m.split('/')[1])).size, 5); // and five colours
+  // The same role again (a new session for it, or elsewhere): the same mark; renamed: a new one; the person's pick holds.
+  assert.equal(setRole(d, 's9', '网页：接着写', { thread: page }).mark, marks[2]);
+  assert.equal(setRole(d, 's0', '参考', { thread: page }).mark, marks[0]);
+  assert.equal(setRole(d, 's0', '参考', { mark: 'star/slate' }).mark, 'star/slate');
+  assert.equal(pickMark(d, createThread(d, { name: 'Other' }).id, '网页'), marks[2]);
+  // 主力 is the main agent: no mark (drawn as today); empty takes the role off.
+  assert.equal(setRole(d, 's1', '主力').mark, undefined);
+  assert.equal(setRole(d, 's1', ''), null);
+  assert.equal(d.sessions.s1.role, undefined);
+});
+
+test('the main agent: handed the line first, then there by its folder, then merged in; never a session with a role', () => {
+  const { tmp, env } = sandbox(), now = Date.now(), d = emptyData();
+  const cv = createThread(d, { name: 'CV' }).id;
+  const s = (id, extra, ago) => { d.sessions[id] = { id, thread: cv, agent: 'Claude Code', cwd: tmp, last: now - ago, ...extra }; addCommit(d, { thread: cv, kind: 'agent', title: `work of ${id}`, session: id, ts: now - ago }); };
+  s('author', { bound: true }, 60e3);
+  s('reviewer', { mergedFrom: 'tx', mergedTo: cv }, 1e3); // merged in, worked a minute later: it took the author's to-dos on 12/10
+  assert.equal(lineAgent(d, cv, {}, agentContext(d, env)), 'author');
+  s('folder', {}, 2e3);
+  assert.equal(lineAgent(d, cv, {}, agentContext(d, env)), 'author');
+  delete d.sessions.author.bound;
+  assert.equal(lineAgent(d, cv, {}, agentContext(d, env)), 'folder'); // by its folder before merged in
+  d.sessions.folder.role = { name: '盲审', does: '只审不改', mark: 'square/blue' };
+  assert.equal(lineAgent(d, cv, {}, agentContext(d, env)), 'author'); // the reviewer with a role is never the main agent
+  assert.equal(lineAgent(d, cv, { role: '盲审' }, agentContext(d, env)), 'folder');
+  assert.equal(lineAgent(d, cv, { role: '生图' }, agentContext(d, env)), undefined); // nobody has it: a new session
+});
+
+test('dispatch: a to-do for a role goes to that role\'s session, or a new one given the role; the line\'s other to-dos to its main agent', () => {
+  const { tmp, env } = sandbox(), now = Date.now(), d = emptyData();
+  const page = createThread(d, { name: 'Page' }).id;
+  d.sessions.main = { id: 'main', thread: page, agent: 'Claude Code', bound: true, cwd: tmp, last: now - 5e3 };
+  d.sessions.web = { id: 'web', thread: page, agent: 'Antigravity', agentKey: 'agy', cwd: tmp, last: now - 1e3, role: { name: '网页', does: '写网页', mark: 'diamond/pink' } };
+  for (const id of ['main', 'web']) addCommit(d, { thread: page, kind: 'agent', title: id, session: id, ts: d.sessions[id].last });
+  const plain = addCommit(d, { thread: page, kind: 'task', title: 'Set the budget', ts: now }).id;
+  const forWeb = addCommit(d, { thread: page, kind: 'task', title: 'Add the photo wall', ts: now, extra: { role: '网页' } }).id;
+  const forArt = addCommit(d, { thread: page, kind: 'task', title: 'Warmer cover', ts: now, extra: { role: '生图' } }).id;
+  const rows = dispatch(d, { refs: ['Page'], awayLive: () => ({ sessions: [] }) }, env);
+  const of = id => rows.find(r => r.todos.some(c => c.id === id));
+  assert.equal(of(plain).session.id, 'main');
+  assert.equal(of(forWeb).session.id, 'web');
+  assert.equal(of(forWeb).agent, 'agy');
+  assert.match(of(forWeb).prompt, /\(thread \w+\), for the role "网页", are yours: 1\) Add the photo wall/);
+  assert.match(of(forWeb).prompt, /if that is not your role on this line, log a note "Not mine/);
+  assert.equal(of(forArt).action, 'start');
+  assert.match(of(forArt).command, /trace_bind with thread "\w+" and role "生图"/);
+  assert.doesNotMatch(of(plain).prompt, /for the role "/);
+  assert.match(of(plain).prompt, /or is for a role \(another agent on the line has it\)/);
+  // --role: the to-dos named are for that role from now on (its words go to the new session).
+  const later = addCommit(d, { thread: page, kind: 'task', title: 'Burn the CD', ts: now }).id;
+  const [row] = dispatch(d, { refs: [later], role: '歌和CD：做歌、查定制 CD', awayLive: () => ({ sessions: [] }) }, env);
+  assert.equal(d.commits[later].role, '歌和CD');
+  assert.match(row.command, /and role "歌和CD：做歌、查定制 CD"/);
+});
+
+test('a session handed a role in its hand-over prompt has it, and is told so when it starts; the others on the line see it', () => {
+  const { tmp, env } = sandbox();
+  const tid = mutate(d => createThread(d, { name: 'Page' }).id, env);
+  const prompt = `New to-dos on the Trace Canvas line "Page" (thread ${tid}), for the role "生图", are yours: 1) Warmer cover [c1]. First call the MCP tool trace_bind with thread "${tid}" and role "生图：生成封面和插图". Titles may be cut short here.`;
+  handleHook({ session_id: 'art1', _agent: 'codex', cwd: tmp, transcript_path: path.join(tmp, 'art1.jsonl'), hook_event_name: 'UserPromptSubmit', prompt, prompt_id: 'p1' }, env);
+  const r = readData(env).sessions.art1.role;
+  assert.equal(r.name, '生图');
+  assert.equal(r.does, '生成封面和插图');
+  assert.ok(MARKS.includes(r.mark));
+  mutate(d => { addCommit(d, { thread: tid, kind: 'task', title: 'Warmer cover', extra: { role: '生图' } }); addCommit(d, { thread: tid, kind: 'task', title: 'Set the budget' }); }, env);
+  const said = sessionStartContext({ session_id: 'art1', cwd: tmp }, env);
+  assert.match(said, /Your role on this line: 生图：生成封面和插图/);
+  assert.match(said, /- Warmer cover/);
+  assert.doesNotMatch(said, /Set the budget/);
+});

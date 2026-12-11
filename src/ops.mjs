@@ -8,6 +8,7 @@ import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCo
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
+import { MAIN, isMain, parseRole, roleText } from './roles.mjs';
 import { AGENTS, agentOf, isMachine, noteHanded, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
 import { NOT_PROJECT } from './places.mjs';
@@ -61,7 +62,7 @@ export function listTasks(d, { thread, includeDone = false, assignee, ids = null
     // autopilot: also a round lit on a line merged into this one (its to-dos are here, autopilotStop counts them here)
     return {
       id, name: th.name, ...(th.group ? { group: th.group } : {}), goal: goalOf(th), status: th.status || 'active', ...(id !== INBOX && Object.values(d.threads).some(t => t.autopilot && t.autopilot.session && leadsTo(d, t) === th) ? { autopilot: true } : {}), done: tasks.length - open.length, total: tasks.length, ...(review ? { toReview: review } : {}),
-      tasks: (includeDone || ids ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(!c.done && first.get(norm(c.title)) !== c.id ? { sameAs: first.get(norm(c.title)) } : {}), ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.on ? { on: c.on } : {}),
+      tasks: (includeDone || ids ? [...open, ...tasks.filter(c => c.done)] : open).map(c => ({ id: c.id, title: c.title, ...(!c.done && first.get(norm(c.title)) !== c.id ? { sameAs: first.get(norm(c.title)) } : {}), ...(ids ? { body: c.body || '', ...((c.links || []).length ? { links: c.links } : {}) } : {}), ...(c.assignee ? { assignee: c.assignee } : {}), ...(c.role ? { role: c.role } : {}), ...(c.on ? { on: c.on } : {}),
         ...(c.returned && !c.done ? { returned: c.returned.note || '(no reason given)', ...(c.returned.n > 1 ? { returns: c.returned.n } : {}) } : {}),
         ...(c.done ? { done: true, doneBy: c.doneBy || null, doneAt: c.doneAt ? new Date(c.doneAt).toISOString() : null, ...(c.toReview ? { toReview: true } : {}) } : {}) })),
     };
@@ -178,7 +179,9 @@ export function checkFolder(dir, machine, env = process.env) {
 // last line, startDetached) instead of a shell's "command not found" deep in a tmux error.
 const needThere = (key, m) => { const bin = agentOf(key).resume('x').split(' ')[0]; return `command -v ${bin} >/dev/null || { echo ${q(`${bin} was not found on ${m} (looked in the PATH, ~/.local/bin, ~/.gemini/bin, /opt/homebrew/bin, /usr/local/bin): install it there or put it on the PATH`)}; exit 127; }; `; };
 const noFolder = (th, m) => `"${th.name}" has no project folder on ${m} yet (no session of it there worked outside the home folder): started as before; give one once with --cwd <folder>, and the session started there is remembered`;
-export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null, model = '', effort = '', cwd = '', say = true }, env = process.env) {
+export function handTo(d, { ref, to, thread, remote = false, here = true, on = '', prompt: own = null, model = '', effort = '', cwd = '', say = true, role = '' }, env = process.env) {
+  // role: the new session's role on the line ("网页：写产品网页"); it gives it to itself with trace_bind, and the hooks from this prompt.
+  const r = parseRole(role), bind = r ? ` and role "${roleText(r)}"` : '';
   // say: false for a command only offered (option B of a busy row, a fallback inside another): no note on the line for it.
   // on: the machine the command runs on (here: false); its folder there is lineFolder's for that machine.
   const ag = Object.hasOwn(AGENTS, to) ? AGENTS[to] : null;
@@ -186,6 +189,7 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
   const f = runFlags(to, { model, effort }); // before anything is assigned: an agent that has no such flag throws
   let todo = null, tid = Object.hasOwn(d.commits, ref) && d.commits[ref].kind !== 'task' ? null : resolveThreadRef(d, ref);
   if (!tid || tid === INBOX) { todo = findTodo(d, { task: ref, thread }); tid = threadIdOf(d, todo); todo.assignee = to; }
+  if (todo && r) { if (MAIN.test(r.name)) delete todo.role; else todo.role = r.name; }
   // A merged line's work goes on on the line it leads to, as a record logged to it does (addCommit).
   if (tid !== INBOX && d.threads[tid]) tid = leadsTo(d, d.threads[tid]).id;
   const th = tid === INBOX ? null : d.threads[tid];
@@ -200,10 +204,10 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
   if (say && hint && !Object.values(d.commits).some(c => c.thread === tid && c.noFolderHint)) addCommit(d, { thread: tid, kind: 'note', title: hint, agent: AGENT, extra: { noFolderHint: true } });
   // A prompt of the caller's own (trace_fork's) still opens as a hand-over: the hooks know it by that (it is never a
   // to-do) and put the new session on the line from it, where TRACE_CANVAS_THREAD does not reach (Codex's shared daemon).
-  const prompt = own ? oneLine(isHandoff(own) ? own : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}". ${own}`)
+  const prompt = own ? oneLine(isHandoff(own) ? own : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}"${bind}. ${own}`)
     // A to-do handed over is that one to-do: the person picked it. A line handed over is all of the agent's to-dos on it.
-    : oneLine(todo ? `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}) for one to-do: ${brief(todo.title)} [${todo.id}]. First call the MCP tool trace_bind with thread "${tid}". Read the to-do in full with trace_tasks (ids ["${todo.id}"]) and the line with trace_read_thread for context (ideas logged on it are there). Do this one, tick it with trace_task_done and give the result, and log decisions and results with trace_log. The other to-dos on the line are not part of this hand-over.`
-      : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}". Then read the line with trace_read_thread (ideas logged on it are there) and call trace_tasks with mine: true for the goal and your to-dos, work through them, and tick each one with trace_task_done when it is done. Log decisions and results with trace_log.`);
+    : oneLine(todo ? `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}) for one to-do: ${brief(todo.title)} [${todo.id}]. First call the MCP tool trace_bind with thread "${tid}"${bind}. Read the to-do in full with trace_tasks (ids ["${todo.id}"]) and the line with trace_read_thread for context (ideas logged on it are there). Do this one, tick it with trace_task_done and give the result, and log decisions and results with trace_log. The other to-dos on the line are not part of this hand-over.`
+      : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}"${bind}. Then read the line with trace_read_thread (ideas logged on it are there) and call trace_tasks with mine: true for the goal and your to-dos, work through them, and tick each one with trace_task_done when it is done. Log decisions and results with trace_log.`);
   const run = remote && ag.remote ? ag.remote(oneLine(th.name), prompt, f) : ag.launch(prompt, f);
   return { thread: th, todo, live, ...(hint ? { hint } : {}), command: `${here ? '' : needThere(to, on || 'that machine')}${!dir ? '' : here ? `cd ${q(dir)} && ` : `${there}; `}TRACE_CANVAS_THREAD=${tid}${todo && !own ? ` TRACE_CANVAS_TODO=${todo.id}` : ''} ${run}` };
 }
@@ -226,7 +230,7 @@ export function agentContext(d, env = process.env, awayLive = remoteLiveSync) {
  * all ask, answered in one place (each used to answer it its own way, and each was patched apart from the others).
  * machine: only that machine's sessions; agent: only that kind (claude, codex…). Returns its id, or undefined: a new one.
  */
-export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agentContext(d)) {
+export function lineAgent(d, tid, { machine = '', agent = '', role = '' } = {}, ctx = agentContext(d)) {
   const { me, known, machineOf, runOf } = ctx, onLine = id => known.has(id) && known.get(id).thread === tid;
   if (!ctx.ranked.has(tid)) {
     const cs = Object.values(d.commits).filter(c => threadIdOf(d, c) === tid);
@@ -253,8 +257,17 @@ export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agent
   // A session on a machine whose name is no host name (setup takes any; data from elsewhere) cannot be reached from here.
   const pool = ctx.ranked.get(tid).filter(id => (!machine || machineOf(id) === machine) && (machineOf(id) === me || isMachine(machineOf(id))) && (!agent || known.get(id).agent === AGENTS[agent].name) && !known.get(id).gone
     // A stopped session here whose folder is gone cannot be resumed (cd fails): the to-dos get a new session, as handTo does.
-    && !(machineOf(id) === me && !runOf(id) && known.get(id).cwd && !fs.existsSync(known.get(id).cwd))), own = pool.filter(onLine), c = own.length ? own : pool;
-  return c.find(id => machineOf(id) === me && runOf(id)) || c.find(id => runOf(id)) || c.find(id => machineOf(id) === me) || c[0];
+    && !(machineOf(id) === me && !runOf(id) && known.get(id).cwd && !fs.existsSync(known.get(id).cwd))), best = c => c.find(id => machineOf(id) === me && runOf(id)) || c.find(id => runOf(id)) || c.find(id => machineOf(id) === me) || c[0];
+  // A role: only the sessions on this line that have it (none: a new session takes it).
+  const roleOf = id => known.get(id).role;
+  if (role && !MAIN.test(role)) return best(pool.filter(id => onLine(id) && roleOf(id) && roleOf(id).name === role));
+  // The main agent: never one with a role of its own (a blind reviewer). Then by how it came to the line: handed it
+  // (bound) first, then there by its folder, then moved here by a merge; the latest only within one of these. A blind
+  // reviewer merged in a minute after the CV's author worked took the author's to-dos (12/10).
+  const main = pool.filter(id => isMain(roleOf(id))), own = main.filter(onLine), c = own.length ? own : main;
+  const tier = id => (known.get(id).merged ? 2 : known.get(id).bound || roleOf(id) ? 0 : 1);
+  for (const k of [0, 1, 2]) { const got = best(c.filter(id => tier(id) === k)); if (got) return got; }
+  return undefined;
 }
 /**
  * Dispatch: hands each line's new to-dos to the agent that works on that line and says how to wake it.
@@ -275,7 +288,9 @@ export function lineAgent(d, tid, { machine = '', agent = '' } = {}, ctx = agent
  * Each row has the machine its to-dos are for (`on`) when there is one. awayLive(machine) gives another machine's running
  * sessions (over ssh by default).
  */
-export function dispatch(d, { refs = [], all = false, self = null, on = '', awayLive = remoteLiveSync, prompt: promptFor = null, ownSession = false, model = '', effort = '', cwd = '' } = {}, env = process.env) {
+export function dispatch(d, { refs = [], all = false, self = null, on = '', awayLive = remoteLiveSync, prompt: promptFor = null, ownSession = false, model = '', effort = '', cwd = '', role: roleArg = '' } = {}, env = process.env) {
+  // role: the to-dos dispatched are for that role ("网页：写产品网页"; its session, or a new one given it).
+  const given = parseRole(roleArg);
   // model, effort: the agents this starts or resumes run on them. A running session keeps the model it runs on, so with
   // either one given its to-dos go to a new session instead (the row's `instead`); an agent with no such flag throws.
   const want = !!(model || effort);
@@ -309,20 +324,26 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
   for (const c of Object.values(d.commits)) { const t = threadIdOf(d, c); if (!byLine.has(t)) byLine.set(t, []); byLine.get(t).push(c); }
   for (const tid of tids) {
     const th = d.threads[tid], cs = byLine.get(tid) || [];
-    const pick = (machine, agent) => lineAgent(d, tid, { machine, agent }, ctx);
+    const pick = (machine, agent, role) => lineAgent(d, tid, { machine, agent, role }, ctx);
     // The line's open to-dos nobody has, in one group per machine they are for (dispatch's `on`, else the to-do's own).
     const groups = new Map();
     for (const c of cs) if (isTodo(c) && !c.done && (named.has(c.id) || (lines.has(tid) && !c.assignee))) {
       // Autopilot: the whole line goes to one session (its prompt makes every to-do its own); it asks about what it cannot do there.
       // A to-do's machine that is no host name (synced, imported) is no machine: it made the whole dispatch throw. One the
       // person gave (on) is refused with its reason, below.
-      const g = ownSession ? '\t' : `${on || (isMachine(c.on) || (c.on && c.on === me) ? c.on : '')}\t${AGENTS[c.assignee] ? c.assignee : ''}`;
+      // A to-do for a role (c.role) goes to that role's session, one group per role.
+      if (given) { if (MAIN.test(given.name)) delete c.role; else c.role = given.name; }
+      const g = ownSession ? '\t\t' : `${on || (isMachine(c.on) || (c.on && c.on === me) ? c.on : '')}\t${AGENTS[c.assignee] ? c.assignee : ''}\t${c.role && !MAIN.test(c.role) ? c.role : ''}`;
       groups.set(g, [...(groups.get(g) || []), c]);
     }
     for (const [g, group] of groups) {
       // ownSession (Autopilot): the line's session only when it worked on nothing else, so it brings its memory of this
       // line and no other line's to-dos; one that also worked elsewhere (the caller, often) gets a new session instead.
-      const [machine, agent] = g.split('\t'), picked = pick(machine, agent), only = id => Object.values(d.commits).every(c => (c.fromSession || c.session) !== id || c.kind === 'note' || threadIdOf(d, c) === tid);
+      const [machine, agentWas, role] = g.split('\t'), picked = pick(machine, agentWas, role), only = id => Object.values(d.commits).every(c => (c.fromSession || c.session) !== id || c.kind === 'note' || threadIdOf(d, c) === tid);
+      // A role whose sessions are all gone: a new session of the same kind of agent, given the role as it was (its mark too).
+      const past = role ? [...known.values()].filter(x => x.thread === tid && x.role && x.role.name === role).sort((a, b) => b.last - a.last)[0] : null;
+      const agent = agentWas || (past && !picked ? Object.keys(AGENTS).find(k => AGENTS[k].name === past.agent) || '' : '');
+      const roleSays = role ? roleText(past ? past.role : given && given.name === role ? given : { name: role }) : '';
       const instead = want && picked && runOf(picked) ? picked : null;
       const sid = picked && !instead && (!ownSession || only(picked)) ? picked : null, s = sid && known.get(sid);
       const todos = group.filter(c => named.has(c.id) || all || !s || !c.agent || (c.fromSession && c.fromSession !== sid)).sort((a, b) => a.ts - b.ts);
@@ -342,8 +363,9 @@ export function dispatch(d, { refs = [], all = false, self = null, on = '', away
       // fresh: a new session, which is also told to bind (hooks bind it by this prompt; where they do not run, this does).
       // whole: the line was dispatched as a line, to its own agent. To-dos picked by name, or a group for one machine or one
       // kind of agent (two agents told to go on with the rest would both take the same to-do), are those and no more.
-      const whole = lines.has(tid) && (ownSession || g === '\t');
-      const say = fresh => oneLine(promptFor ? promptFor(th, tid, todos) : `${HEADS.todos} "${brief(th.name, 80)}" (thread ${tid}) are yours: ${shown.map((c, i) => `${i + 1}) ${brief(c.title)} [${c.id}]`).join('; ')}${todos.length > shown.length ? `; and ${todos.length - shown.length} more, assigned to you on the line` : ''}. ${fresh ? `First call the MCP tool trace_bind with thread "${tid}". ` : ''}Titles may be cut short here: read each in full with trace_tasks (ids: ${ids}) and do them in order; read the line with trace_read_thread for context. Tick each with trace_task_done (task: its id, result: what you did and where it is) when it is done; use trace_log (thread "${tid}") only for a decision you made or a question. ${whole ? `Then call trace_tasks with thread "${tid}" for the other open to-dos on the line and do the ones that are ready to be done and are yours or unassigned, reading each in full (ids) before you start it. Leave as it is a to-do that waits for the person, is to be discussed first, is shelved, or is assigned to another agent.` : 'Only these: the other to-dos on the line are not part of this.'} Ask before anything outward or hard to undo (publishing, email or messages to people, a force-push, deleting, permissions or credentials): get it ready, leave the to-do open and log its question with trace_log (kind "note", title "Question: <the question> [<its id>]"); the same for a to-do you cannot decide: do not guess, go on with the next.`);
+      const whole = lines.has(tid) && (ownSession || g === '\t\t');
+      const roles = cs.some(c => c.role) || [...known.values()].some(x => x.thread === tid && x.role); // the line has roles: said only then
+      const say = fresh => oneLine(promptFor ? promptFor(th, tid, todos) : `${HEADS.todos} "${brief(th.name, 80)}" (thread ${tid})${role ? `, for the role "${role}",` : ''} are yours: ${shown.map((c, i) => `${i + 1}) ${brief(c.title)} [${c.id}]`).join('; ')}${todos.length > shown.length ? `; and ${todos.length - shown.length} more, assigned to you on the line` : ''}. ${fresh ? `First call the MCP tool trace_bind with thread "${tid}"${roleSays ? ` and role "${roleSays}"` : ''}. ` : ''}${role ? `They are for the role "${role}" only: if that is not your role on this line, log a note "Not mine [<ids>]" with trace_log and stop. ` : ''}Titles may be cut short here: read each in full with trace_tasks (ids: ${ids}) and do them in order; read the line with trace_read_thread for context. Tick each with trace_task_done (task: its id, result: what you did and where it is) when it is done; use trace_log (thread "${tid}") only for a decision you made or a question. ${whole ? `Then call trace_tasks with thread "${tid}" for the other open to-dos on the line and do the ones that are ready to be done and are yours or unassigned, reading each in full (ids) before you start it. Leave as it is a to-do that waits for the person, is to be discussed first, is shelved, ${roles ? 'is assigned to another agent, or is for a role (another agent on the line has it)' : 'or is assigned to another agent'}.` : 'Only these: the other to-dos on the line are not part of this.'} Ask before anything outward or hard to undo (publishing, email or messages to people, a force-push, deleting, permissions or credentials): get it ready, leave the to-do open and log its question with trace_log (kind "note", title "Question: <the question> [<its id>]"); the same for a to-do you cannot decide: do not guess, go on with the next.`);
       const prompt = say(false);
       const row = { thread: { id: tid, name: th.name }, agent: key, todos: todos.map(c => ({ id: c.id, title: c.title })), ...(machine ? { on: machine } : {}), ...(assigned.length ? { assigned } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(instead ? { instead } : {}) };
       if (!s) {
@@ -470,7 +492,7 @@ export function sessionList(d, tid = null) {
     const th = table[id] ? threadById(d, e.thread) : d.threads[r.thread] || null;
     const cwd = [e.cwd, lineDir(th)].find(c => c && typeof c === 'string' && !/[\u0000-\u001f\u007f]/.test(c)) || '';
     const resume = [e.resume, r.resume].find(x => RESUME.test(x || '')) || (AGENTS[e.agentKey] ? AGENTS[e.agentKey].resume(id) : resumeLink(id));
-    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(aName) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
+    return { id, thread: th ? th.id : null, agent: e.agent || r.agent || AGENT, title: e.title || r.title || '', bound: !!e.bound, ...(e.mergedFrom ? { merged: true } : {}), ...(e.role && e.role.name ? { role: e.role } : {}), last: Math.max(e.last || 0, r.last || 0), machine: [e.machine, r.machine].find(aName) || '', cwd, resume, command: `${cwd ? `cd ${q(cwd)} && ` : ''}${resume}` };
   }).sort((a, b) => b.last - a.last);
   // A session with no machine noted takes the machine whose sessions share its home folder (/Users/x, /home/x): its
   // folder says where it ran, and a resume command built as if it were here would not find it.
@@ -489,7 +511,8 @@ export function liveSessions(d, env = process.env) {
   const desk = desktopSessions(env);
   const sessions = listLive(env).map(s => {
     const k = desk.get(s.id) || {};
-    return { ...s, ...sessionThread(d, s, env), title: s.title || k.title || '', parent: k.parent || null, desktopId: k.desktopId || null };
+    const role = d.sessions && d.sessions[s.id] && d.sessions[s.id].role;
+    return { ...s, ...sessionThread(d, s, env), title: s.title || k.title || '', parent: k.parent || null, desktopId: k.desktopId || null, ...(role ? { role } : {}) };
   });
   const seen = new Set(sessions.map(s => s.id)), others = [];
   for (const s of sessions) {

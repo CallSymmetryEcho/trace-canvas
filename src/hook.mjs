@@ -22,6 +22,7 @@ import { gitEvents, redirectTargets, BASH_WRITES, EDIT_TOOLS, GIT_COMMIT, GIT_PI
 import { tr } from './i18n.mjs';
 import { QA_MIN, appendQa } from './qa.mjs';
 const threadIdOfLocal = (d, c) => (c && c.thread && d.threads[c.thread] ? c.thread : 'inbox');
+import { setRole, roleText } from './roles.mjs';
 import { dropLive, readLive, running, terminalOf, updateLive, listLive as listLiveLocal } from './live.mjs';
 import { agentOf } from './agents.mjs';
 import { folderAdvice } from './ops.mjs'; // a cycle (ops imports this file): used only inside functions
@@ -270,6 +271,10 @@ export function handleHook(input, env = process.env) {
       const takes = took && threadById(d, took[1]);
       if (takes) { s.thread = takes.id; s.bound = true; touch(); }
       if (handoff) s.prompted = true;
+      // A hand-over that gives the session a role (dispatch or hand for a role): it has it from here, also when the agent
+      // does not pass it to trace_bind. A role it already has stays.
+      const given = handoff && !s.role && /trace_bind with thread "[\w-]+" and role "([^"]+)"/.exec(String(input.prompt || ''));
+      if (given) { touch(); setRole(d, sid, given[1]); }
       // An Autopilot round counts as running only once its prompt reaches a session: the switch lights here, not on the click.
       // Looked for in the raw prompt: pasted in with a word or two of the person's own, the paste is shortened in `prompt`.
       // Handed on in other words by another agent ("autopilot is on for twitq…, go on with its to-dos"): a message that
@@ -501,8 +506,11 @@ export function sessionStartContext(input, env = process.env) {
   if (tid) {
     const th = d.threads[tid];
     const todos = Object.values(d.commits).filter(c => threadIdOfLocal(d, c) === tid && c.kind === 'task' && !c.done && !(c.session && !c.highlight)).sort((a, b) => a.ts - b.ts);
-    const mine = todos.filter(c => c.assignee === key), free = todos.filter(c => !c.assignee);
+    // A session with a role takes the to-dos for that role; the main agent the rest.
+    const me = (d.sessions[sid] || {}).role, ours = c => (me && me.name !== '主力' ? c.role === me.name : !c.role);
+    const mine = todos.filter(c => ours(c) && (c.assignee === key || c.role)), free = todos.filter(c => ours(c) && !c.assignee && !c.role);
     out.push(`Trace Canvas: this session works on the line "${th.name}" (thread ${tid}).`);
+    if (me) out.push(`Your role on this line: ${roleText(me)}. To-dos for "${me.name}" are yours; leave the line's other to-dos to its main agent and the other roles.`);
     const goal = goalOf(th);
     if (goal) out.push(`Goal: ${goal}`);
     const away = folderAdvice(d, th, cwd, env);
@@ -521,7 +529,7 @@ export function sessionStartContext(input, env = process.env) {
     if (free.length) out.push(`${free.length} open to-do${free.length === 1 ? ' is' : 's are'} not assigned to anyone yet.`);
     }
     const others = listLiveLocal(env).filter(s => s.id !== sid && sessionThread(d, s, env).threadId === tid);
-    if (others.length) out.push(`Also working on this line now: ${others.map(s => `${s.agent || 'Claude Code'} (${s.status}${s.activity ? `: ${s.activity}` : ''})`).join('; ')}.`);
+    if (others.length) out.push(`Also working on this line now: ${others.map(s => `${(d.sessions[s.id] || {}).role ? `${roleText(d.sessions[s.id].role)} · ` : ''}${s.agent || 'Claude Code'} ${s.id.slice(0, 8)} (${s.status}${s.activity ? `: ${s.activity}` : ''})`).join('; ')}.`);
   }
   const places = whereHere(cfg, cwd).slice(0, 3);
   if (places.length) {

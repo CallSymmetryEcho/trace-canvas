@@ -12,6 +12,7 @@ import { agentEnv, agentKey, agentOf, isMachine } from './agents.mjs';
 import { sessionOfPid } from './live.mjs';
 import { bindLiveSession, captureSession, detachThread, forkThread, listTasks, listThreads, liveSessions, mergeDataset, mergeThreads, readThread, setTaskDone } from './ops.mjs';
 import { precedents } from './precedents.mjs';
+import { MAIN, parseRole, roleText, setRole } from './roles.mjs';
 import { retryAfterSync } from './sync.mjs';
 import { currentSessionId, describeSession, findTranscript, findTranscripts, parseTranscript } from './transcript.mjs';
 
@@ -111,7 +112,7 @@ const TOOLS = [
     name: 'trace_log',
     title: 'Log one record',
     description: 'Adds one record to a thread (created if the name is new) or to the inbox.',
-    inputSchema: { type: 'object', properties: { title: { type: 'string' }, kind: KIND, thread: { type: 'string' }, body: { type: 'string' }, links: { type: 'array', items: { type: 'string' }, description: 'URLs, and the full path of each file the person should read (a report you wrote, a figure): the page opens a linked file in its reader, also from another machine or a phone. A path only named in the body cannot be opened.' }, agent: { type: 'string' }, assignee: { type: 'string', enum: ['claude', 'codex', 'gemini', 'grok', 'agy'], description: 'Hand this to-do to an agent (kind defaults to task).' }, on: { type: 'string', description: 'The machine to do this to-do on (as the canvas names machines): dispatch gives it to the latest session on that machine for its line, or starts one there.' }, to: { type: 'string', description: 'A reply for one session, shown to it at the start of its next turn even when its process (and its messaging name) changed meanwhile: its session id, the from= of the cross-session message you answer (the socket path or pid, even if gone), or the id of a record it logged. Use it when SendMessage cannot reach the sender, or alongside it.' }, quest: { type: 'string', description: 'A Quest\'s id (from trace_quest): the record is a step of that Quest, shown inside its card instead of on the line, on the Quest\'s line.' } }, required: ['title'] },
+    inputSchema: { type: 'object', properties: { title: { type: 'string' }, kind: KIND, thread: { type: 'string' }, body: { type: 'string' }, links: { type: 'array', items: { type: 'string' }, description: 'URLs, and the full path of each file the person should read (a report you wrote, a figure): the page opens a linked file in its reader, also from another machine or a phone. A path only named in the body cannot be opened.' }, agent: { type: 'string' }, assignee: { type: 'string', enum: ['claude', 'codex', 'gemini', 'grok', 'agy'], description: 'Hand this to-do to an agent (kind defaults to task).' }, on: { type: 'string', description: 'The machine to do this to-do on (as the canvas names machines): dispatch gives it to the latest session on that machine for its line, or starts one there.' }, role: { type: 'string', description: 'For a to-do: the role on the line it is for (the role\'s name, e.g. "网页"), when several agents work on the line; dispatch gives it to the session with that role, or starts one with it.' }, to: { type: 'string', description: 'A reply for one session, shown to it at the start of its next turn even when its process (and its messaging name) changed meanwhile: its session id, the from= of the cross-session message you answer (the socket path or pid, even if gone), or the id of a record it logged. Use it when SendMessage cannot reach the sender, or alongside it.' }, quest: { type: 'string', description: 'A Quest\'s id (from trace_quest): the record is a step of that Quest, shown inside its card instead of on the line, on the Quest\'s line.' } }, required: ['title'] },
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   {
@@ -167,7 +168,7 @@ const TOOLS = [
     name: 'trace_bind',
     title: 'Put a session on a thread',
     description: 'Binds a running session to a thread, so the canvas shows it there and its records land on that line. With no session_id it binds the session that is calling. A thread name that does not exist yet creates the thread. unbind: true goes back to the repository/branch line.',
-    inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id or name.' }, session_id: { type: 'string' }, unbind: { type: 'boolean' } } },
+    inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id or name.' }, session_id: { type: 'string' }, unbind: { type: 'boolean' }, role: { type: 'string', description: 'Your role on this line when several agents work on it, as "name：what you do" (e.g. "盲审：只审不改"): the canvas draws you by it, and to-dos for that role come to you. "主力" or empty: the line\'s main agent.' } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
@@ -291,7 +292,7 @@ async function callTool(name, a = {}) {
         const thread = q ? q.thread : a.thread ? ensureThread(d, a.thread) : INBOX, kind = a.kind || (a.assignee ? 'task' : 'agent');
         const same = kind === 'task' && Object.values(d.commits).find(x => x.kind === 'task' && !x.done && threadIdOf(d, x) === thread && norm(x.title) === norm(a.title));
         if (same) { dup = true; return same; }
-        return addCommit(d, { thread, kind, title: a.title, body: a.body || '', links: fullLinks(a.links), agent: a.agent || agentOf(agentKey()).name, extra: { ...(a.assignee ? { assignee: a.assignee } : {}), ...(a.on ? { on: String(a.on) } : {}), ...(from ? { fromSession: from } : {}), ...(to ? { to } : {}), ...(q ? { quest: q.id } : {}) } });
+        return addCommit(d, { thread, kind, title: a.title, body: a.body || '', links: fullLinks(a.links), agent: a.agent || agentOf(agentKey()).name, extra: { ...(a.assignee ? { assignee: a.assignee } : {}), ...(a.on ? { on: String(a.on) } : {}), ...(a.role && parseRole(a.role) && !MAIN.test(parseRole(a.role).name) ? { role: parseRole(a.role).name } : {}), ...(from ? { fromSession: from } : {}), ...(to ? { to } : {}), ...(q ? { quest: q.id } : {}) } });
       });
       const where = c.thread === INBOX ? 'the inbox' : `"${readData().threads[c.thread].name}"`;
       // A reply for a session that sits idle in tmux here is not left to wait for the person's next message: one line is
@@ -396,9 +397,10 @@ async function callTool(name, a = {}) {
       const sessionId = currentSessionId({ sessionId: a.session_id, projectDir: projectDir() });
       if (!sessionId) throw new Error('No session to bind; pass session_id');
       if (!a.unbind && !String(a.thread || '').trim()) throw new Error('Pass thread, or unbind: true');
-      const t = mutate(d => bindLiveSession(d, { sessionId, thread: a.unbind ? null : a.thread, agent: agentKey() }));
+      const t = mutate(d => { const t = bindLiveSession(d, { sessionId, thread: a.unbind ? null : a.thread, agent: agentKey() }); if (t && a.role !== undefined) setRole(d, sessionId, String(a.role)); return t; });
+      const role = t && (readData().sessions[sessionId] || {}).role;
       const away = t ? (await import('./ops.mjs')).folderAdvice(readData(), t, projectDir()) : '';
-      return { text: t ? `Session ${sessionId} is on "${t.name}" now.${away ? `\n${away}` : ''}` : `Session ${sessionId} follows its repository/branch line again.`, data: { sessionId, thread: t ? { id: t.id, name: t.name } : null, ...(away ? { folder: away } : {}) } };
+      return { text: t ? `Session ${sessionId} is on "${t.name}" now${role ? `, as ${roleText(role)}${role.mark ? ` (drawn as ${role.mark})` : ''}: to-dos for "${role.name}" come to you; the line's other to-dos are its main agent's or other roles'` : ''}.${away ? `\n${away}` : ''}` : `Session ${sessionId} follows its repository/branch line again.`, data: { sessionId, thread: t ? { id: t.id, name: t.name } : null, ...(role ? { role } : {}), ...(away ? { folder: away } : {}) } };
     }
     case 'trace_precedents': {
       const d = readData(), tid = a.thread ? (threadById(d, a.thread) || {}).id || findThreadByName(d, a.thread) || '-' : undefined;

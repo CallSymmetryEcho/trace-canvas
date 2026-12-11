@@ -666,12 +666,30 @@ body.hist-peek #capture { display: none; }
 .g-row.g-live.st-idle { background: var(--surface-2); }
 .g-row.g-live .act { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34%; }
 .git-svg .tip { stroke: var(--surface); stroke-width: 2.5; }
+.git-svg .tip-ring { fill: none; stroke: none; stroke-width: 2; }
+.git-svg .tipg.st-working .tip-ring { stroke: var(--ok); animation: lpulse 1.6s ease-in-out infinite; }
+.git-svg .tipg.st-waiting .tip-ring { stroke: var(--warn); stroke-width: 2.5; }
+.git-svg .tipg.st-idle .tip { opacity: .5; }
+.role-ic { flex: none; vertical-align: -1px; }
+.role-tag { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; color: var(--rc); font-size: 12px; white-space: nowrap; }
+.role-tag b { font-weight: 600; }
+.role-edit { border: 0; background: none; padding: 0 4px 0 0; color: var(--faint); font: inherit; font-size: 12px; cursor: pointer; }
+.roles-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 4px 12px 0; font-size: 11.5px; color: var(--muted); }
+.roles-row > span { display: inline-flex; align-items: center; gap: 3px; opacity: .55; }
+.roles-row > span.is-on { opacity: 1; color: var(--ink); }
+.roles-row i, .role-pick i { font-style: normal; color: var(--faint); }
+.roles-row em { font-style: normal; color: var(--ok); }
+.role-pick { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.role-pick .btn { justify-content: flex-start; display: flex; gap: 6px; align-items: center; }
+.role-marks { display: grid; grid-template-columns: repeat(6, 34px); gap: 4px; }
+.role-marks button { width: 34px; height: 34px; border: 1px solid var(--line, #E4E7EB); border-radius: 8px; background: var(--surface); cursor: pointer; display: grid; place-items: center; }
+.role-marks button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink) inset; }
 .git-svg .tip.st-working { fill: var(--ok); animation: lpulse 1.6s ease-in-out infinite; }
 .git-svg .tip.st-waiting { fill: var(--warn); }
 .git-svg .tip.st-idle { fill: var(--faint); }
 .git-svg .lane-live { stroke-width: 2; stroke-dasharray: 3 4; fill: none; }
 .git-svg [data-sid] { cursor: pointer; }
-@media (prefers-reduced-motion: reduce), (hover: none) { .git-svg .tip.st-working { animation: none; } }
+@media (prefers-reduced-motion: reduce), (hover: none) { .git-svg .tip.st-working, .git-svg .tipg .tip-ring { animation: none; } }
 
 /* ---------- timeline ---------- */
 .tl-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
@@ -1430,7 +1448,7 @@ apOn: 'On: working through this line\'s to-dos', apWait: 'Waiting for the agent 
     dRecord: 'Record', dTitle: 'Title', dKind: 'Type', dThread: 'Thread', dDone: 'Done', rsPick: 'Choose files…', rsDrop: 'or drop files here; they are copied to this computer and their paths added above', rsUploading: n => `Uploading ${n} file${n === 1 ? '' : 's'}…`, rsWbFail: 'Could not load the workbench list.', rsRetry: 'Try again', rsNewHead: 'New Quest', rsNewP: 'One research question is enough; input files are optional.', rsQ: 'Research question (say which deliverables you want, if any)', rsQPh: 'e.g. After the light spot moves, does one bright region pass the midpoint, or does the old one fade while a new one brightens?', rsLine: 'Line', rsInputs: 'Input files (optional, one local path per line)', rsBench: 'Workbench', rsWhen: 'Save only: makes the card and freezes the question and inputs as version 1 (with their SHA-256); nothing runs. Save and run: freezes it, then runs it once in the chosen workbench. A version runs once; for a comparison, press Add an independent control on the card: it runs the same version and hash again, on its own.', rsWhenCard: 'Runs the frozen version once in the chosen workbench; its state, session and result come back here.', rsSaveRun: n => `Save and run once in ${n}`, rsSavePrep: n => `Save and prepare the ${n} package`, rsSaveOnly: 'Save only, do not run', rsModelIs: m => `Model: ${m}`, rsManualTag2: 'by hand', rsManualTag: 'entered by hand', rsUnavailable: 'unavailable', wbName_codex: 'Codex CLI', wbName_claude: 'Claude Code', 'wbName_claude-science': 'Claude Science', wbName_openscience: 'OpenScience native agent', wbWhere_codex: 'Runs codex exec in the background on this computer, on your Codex subscription; writes only its own run folder.', wbWhere_claude: 'Runs claude -p in the background on this computer, on your Claude subscription; edits files in its run folder, searches the web, runs python.', 'wbWhere_claude-science': 'The web workbench on this computer, by hand: the card prepares the package; you start the session in Claude Science and bring its link and export folder back to the card.', wbWhere_openscience: 'OpenScience\'s own research agent.', wbModelDefault_codex: 'Codex default', wbModelDefault_claude: 'Claude Code default (the run reports the actual model)', 'wbModelDefault_claude-science': 'chosen in Claude Science', wbModelDefault_openscience: '—', wbReason_nocmd: 'Its command is not on this computer.', wbReason_noapp: 'The app is not installed on this computer.', wbReason_openscience: 'Unavailable: no OpenScience command line here, and desktop 2.0.153 rejects 6.2 Astra and 6.2 Sol at model selection. To run Codex in its terminal, choose Codex CLI.', rsFrozen: (v, at, h, n) => `Version ${v} · frozen ${at} · package SHA-256 ${h}… · ${n} input${n === 1 ? '' : 's'}`, rsNoRuns: 'No run yet.', rsRunOnce: 'Run once', rsControl: 'Add an independent control', rsControlP: 'Runs the same version and hash again, independently: its own folder, session and result.', rsRefresh: 'Refresh', rsModeSingle: 'single run', rsModeControl: 'independent control', rsStatus_submitted: 'submitted, waiting for its session', rsStatus_running: 'running', rsStatus_waiting: 'waiting for you', rsStatus_stopped: 'stopped', rsStatus_failed: 'failed', rsStatus_delivered: 'delivered', rsWhere2: 'Where:', rsReqModel: 'Requested model:', rsActModel: 'Actual model:', rsStarted: 'Started:', rsEnded: 'Ended:', rsUsage: 'Usage:', rsDenied: 'Refused:', rsDeniedN: n => `${n} tool call${n === 1 ? '' : 's'} outside what this workbench allows (refused at once; the run went on without them)`, rsDir: 'Folder:', rsResult: 'Result, as written', rsProducts: 'Products', rsOpenSession: 'Open its session in a terminal', rsCopyTask: 'Copy the task', 'rsManualP_claude-science': 'In Claude Science: start a research session, paste the task, upload the files in the input folder below. When it is done, export its results and enter the session link and export folder here.', rsReturnSession: 'Session link', rsReturnFolder: 'Export folder (a path on this computer)', rsReturnP: 'The card lists the files in that folder and marks the run delivered (entered by hand).', rsReturn: 'Bring it back to the card', tRsSaved: 'Quest saved (version 1 frozen)', tRsStarted: n => `Run started in ${n}`, tRsPrepared: n => `${n} package ready: follow the steps on the card`, tRsSavedNoRun: e => `Card saved; the run did not start: ${e}`, tRsAgain: 'This one was already started; nothing sent twice', tRsNoChange: 'No change yet', tRsTaskCopied: 'Task copied', tRsReturned: 'Back on the card', rsErr_empty: 'Write the research question first', rsErr_already: 'This version already ran once; use Add an independent control to run it again', rsErr_changed: 'The package no longer matches its frozen hash; nothing ran', rsErr_nofolder: 'No such folder', rsErr_nosession: 'This run has no session yet', rsErr_notfile: f => `Input file not found: ${f}`, rsErr_big: 'Inputs are over 500 MB', rsErr_nobench: 'Unknown workbench', rsChip: 'Quest', questSteps: n => `Steps (${n})`, cmdQaOn: n => `keep Q&A notes on "${n}": talk that got a real answer goes into one file`, cmdQaOff: n => `stop keeping Q&A notes on "${n}"`, qaPick: 'Choose a line in the selector first', tQaOn: n => `"${n}" keeps Q&A notes now`, tQaOff: n => `"${n}" no longer keeps Q&A notes`, cmdQuest: 'one long piece of work as one card: its question, steps and answer', capPhQuest: 'Quest: write the question, Enter to go on  (Esc or Backspace to leave)', rsQuestion: 'Question', rsConclusion: 'Conclusion', rsMore: (r, p) => `Runs (${r}) and evidence (${p} points)`, rsRuns: 'Runs', rsHost: 'Host', rsExec: 'Ran in', rsModel: 'Model', rsRoute: 'Billing', rsSession: 'Session', rsInput: 'Input', rsReview: 'Checked', rsOpenRun: 'Open the run', rsVerdicts: 'What each run concluded', rsKnown: 'Known answer', rsTrace: 'Trace a point on a figure back to its evidence', rsFigure: 'Figure', rsRow: k => `Data row (${k})`, rsFrame: 'Raw frame', rsCode: 'Code', rsRerun: 'Rerun', rsRefs: 'Method papers', rsClaim: 'What this point supports', rsSupports: 'Supports: ', rsLimits: 'Does not show: ', rsWhere: 'Where:', rsUse: 'Carries over:', rsNotUse: 'Does not:', rsAccess: 'Read:', rsTodo: 'To fill in: ', rsNoRow: k => `no row matches ${k}`, rsNoField: f => `the row has no ${f}`, rsNoLine: 'the line is not in the file any more', rsOpenFile: 'Open the file', starOn: 'Mark as important (search ★ to find them all)', starOff: 'Important: click to unmark', openTmux: 'Open in a terminal (tmux)', dBody: 'Details', mdEdit: 'Edit', mdDone: 'Done', mdExpand: 'Read', mdRead: 'Read', mdErr_missing: 'This file is not on this computer: it may have been moved or renamed, or it is on another machine.', mdErr_big: 'This file is over 2 MB.', mdErr_unlinked: 'No record links this file.', mdErr_type: 'Only .md and .txt reports, and data or code files (.csv, .json, .py), open here.', mdView: 'View', mdErr_bigImg: 'This image is over 10 MB.', dBodyPh: 'Context, a summary of what the agent produced, next steps…',
     dLinks: 'Links or file paths, one per line', dLinksPh: 'https://…  or  ~/Documents/plan.md', dAgent: 'Source', dAgentPh: 'me / Claude Code…', dTime: 'Time',
     forkedFromRec: 'Forked from', mergedFromThread: 'Merged from thread', forkedHere: 'Forked from here:',
-    forkHere: 'Fork from here', viewThread: 'View thread', pdfTab: 'Open in a new tab', locate: 'Jump to', locateTip: 'Show this record in the Branches view', forkNamePh: 'Name of the new thread', createBranch: 'Create branch',
+    roles: 'Roles', rolesLive: n => `${n} running`, roleMain: 'main agent', roleAdd: '+ role', roleEdit: 'Its role on this line', roleHead: 'Role on this line', roleText: 'Name：what it does', rolePh: 'e.g. Review: reads, never edits', roleMark: 'Mark (none picked: one no other agent on the line has)', roleSave: 'Save', roleOff: 'No role (main agent)', tRoleSaved: 'Role saved', roleFor: 'Which agent on the line takes it', startWho: 'Who takes it?', forkHere: 'Fork from here', viewThread: 'View thread', pdfTab: 'Open in a new tab', locate: 'Jump to', locateTip: 'Show this record in the Branches view', forkNamePh: 'Name of the new thread', createBranch: 'Create branch',
     delRecordQ: 'Delete this record?', del: 'Delete',
     inboxDesc: 'Quick ideas land here first. Open a record and pick a thread for it, or let AI tidy-up sort them in one go.',
     threadLabel: 'Thread', threadName: 'Thread name', threadStatus: 'Status', threadColor: 'Line color', colorAria: c => `Color ${c}`,
@@ -1611,7 +1629,7 @@ apOn: '开着：正在做这条线的待办', apWait: '等 agent 接手：它的
     dRecord: '记录', dTitle: '标题', dKind: '类型', dThread: '所在线程', dDone: '已完成', rsPick: '选择文件…', rsDrop: '或把文件拖到这里；文件会拷到本机，路径自动填到上面', rsUploading: n => `正在上传 ${n} 个文件…`, rsWbFail: '工作台列表没有加载出来。', rsRetry: '重试', rsNewHead: '新建求索', rsNewP: '写一句研究问题就能建卡；输入文件可以不填。', rsQ: '研究问题（想要哪些交付可以直接写进来）', rsQPh: '例：移动光斑后，是单个亮区经过中点，还是旧区变暗、新区变亮？', rsLine: '放在哪条线', rsInputs: '输入文件（可不填，每行一个本机路径）', rsBench: '工作台', rsWhen: '「只保存」：建卡，把问题和输入冻结成第 1 版（记下 SHA-256），不运行。「保存并运行」：冻结后马上在所选工作台跑一次。同一版默认只跑一次；要对照，到卡上点「加独立对照」，它从同一版、同一哈希另起一次运行。', rsWhenCard: '用冻结的这一版在所选工作台跑一次，状态、会话和结果会回到这张卡上。', rsSaveRun: n => `保存并在 ${n} 运行一次`, rsSavePrep: n => `保存并准备 ${n} 任务包`, rsSaveOnly: '只保存，不运行', rsModelIs: m => `模型：${m}`, rsManualTag2: '人工操作', rsManualTag: '人工登记', rsUnavailable: '不可用', wbName_codex: 'Codex CLI', wbName_claude: 'Claude Code', 'wbName_claude-science': 'Claude Science', wbName_openscience: 'OpenScience 原生 agent', wbWhere_codex: '在本机后台运行 codex exec，用你的 Codex 订阅；只能写自己的运行目录。', wbWhere_claude: '在本机后台运行 claude -p，用你的 Claude 订阅；可改运行目录里的文件、联网检索、跑 python。', 'wbWhere_claude-science': '本机网页工作台，人工操作：卡片准备好任务包，你在 Claude Science 里发题，做完把会话链接和导出目录填回卡片。', wbWhere_openscience: 'OpenScience 自己的 research agent。', wbModelDefault_codex: 'Codex 默认', wbModelDefault_claude: 'Claude Code 默认（运行后回报实际模型）', 'wbModelDefault_claude-science': '在 Claude Science 里选', wbModelDefault_openscience: '—', wbReason_nocmd: '本机找不到它的命令。', wbReason_noapp: '本机没装这个应用。', wbReason_openscience: '不可用：本机没有 OpenScience 命令行；桌面版 2.0.153 的原生订阅入口在选模型时拒绝 6.2 Astra 和 6.2 Sol。要在它的终端里跑 Codex，请选 Codex CLI。', rsFrozen: (v, at, h, n) => `第 ${v} 版 · 冻结于 ${at} · 任务包 SHA-256 ${h}… · ${n} 个输入`, rsNoRuns: '还没有运行。', rsRunOnce: '运行一次', rsControl: '加独立对照', rsControlP: '从同一版、同一哈希另起一次独立运行：各自的目录、会话和结果分开。', rsRefresh: '刷新状态', rsModeSingle: '单跑', rsModeControl: '独立对照', rsStatus_submitted: '已提交，等会话开始', rsStatus_running: '运行中', rsStatus_waiting: '等人工操作', rsStatus_stopped: '已中断', rsStatus_failed: '失败', rsStatus_delivered: '已交付', rsWhere2: '运行位置：', rsReqModel: '请求模型：', rsActModel: '实际模型：', rsStarted: '开始：', rsEnded: '结束：', rsUsage: '用量：', rsDenied: '被拒：', rsDeniedN: n => `${n} 次工具调用超出这个工作台的放行范围（当场被拒，运行跳过它们继续）`, rsDir: '目录：', rsResult: '结果原文', rsProducts: '产物', rsOpenSession: '在终端打开这次会话', rsCopyTask: '复制任务书', 'rsManualP_claude-science': '在 Claude Science 里：新建研究会话，粘贴任务书，上传下面 input 目录里的文件。做完后导出结果，把会话链接和导出目录填在这里。', rsReturnSession: '会话链接', rsReturnFolder: '导出目录（本机路径）', rsReturnP: '卡片会列出这个目录里的文件，并把这次运行标为已交付（人工登记）。', rsReturn: '回卡', tRsSaved: '求索已保存（第 1 版已冻结）', tRsStarted: n => `已在 ${n} 发起运行`, tRsPrepared: n => `${n} 任务包已备好：按卡上的步骤操作`, tRsSavedNoRun: e => `卡已保存，运行没有发起：${e}`, tRsAgain: '这次提交已经发起过，没有重复派发', tRsNoChange: '暂时没有变化', tRsTaskCopied: '任务书已复制', tRsReturned: '已回卡', rsErr_empty: '先写研究问题', rsErr_already: '这一版已经跑过一次；要再跑请用「加独立对照」', rsErr_changed: '任务包和冻结时的哈希不一致，没有运行', rsErr_nofolder: '找不到这个目录', rsErr_nosession: '这次运行还没有会话', rsErr_notfile: f => `找不到输入文件：${f}`, rsErr_big: '输入超过 500 MB', rsErr_nobench: '没有这个工作台', rsChip: '求索', questSteps: n => `过程（${n} 步）`, cmdQaOn: n => `在「${n}」上开问答记录：只是讨论、回答有内容的一轮写进一个文件`, cmdQaOff: n => `关掉「${n}」的问答记录`, qaPick: '先在选择器里选一条线', tQaOn: n => `「${n}」开始记问答`, tQaOff: n => `「${n}」不再记问答`, cmdQuest: '一件长事一张卡，问题、过程和结论都在里面', capPhQuest: '求索：写下要追问的问题，回车继续  （Esc 或退格返回）', rsQuestion: '问题', rsConclusion: '结论', rsMore: (r, p) => `运行（${r}）与证据（${p} 个点）`, rsRuns: '运行', rsHost: '宿主', rsExec: '执行程序', rsModel: '模型', rsRoute: '计量', rsSession: '会话', rsInput: '输入', rsReview: '复核', rsOpenRun: '打开这次运行', rsVerdicts: '各次运行的判断', rsKnown: '盲底', rsTrace: '从图上的点回查证据', rsFigure: '图', rsRow: k => `数据行（${k}）`, rsFrame: '原始帧', rsCode: '代码', rsRerun: '复跑', rsRefs: '方法文献', rsClaim: '这个点支持什么', rsSupports: '支持：', rsLimits: '不能说明：', rsWhere: '原文位置：', rsUse: '可迁移：', rsNotUse: '不可迁移：', rsAccess: '读到：', rsTodo: '待补录：', rsNoRow: k => `表里没有 ${k} 这一行`, rsNoField: f => `这一行没有 ${f}`, rsNoLine: '文件里已找不到这一行', rsOpenFile: '打开文件', starOn: '标为重要（搜索 ★ 找出全部）', starOff: '已标为重要：点一下取消', openTmux: '在终端里打开（tmux）', dBody: '详情', mdEdit: '编辑', mdDone: '完成', mdExpand: '放大阅读', mdRead: '阅读', mdErr_missing: '这台电脑上找不到这个文件：可能已被移动或改名，或者在另一台机器上。', mdErr_big: '文件超过 2 MB。', mdErr_unlinked: '没有记录链接这个文件。', mdErr_type: '这里只能打开 .md、.txt 报告和数据、代码文件（.csv、.json、.py）。', mdView: '查看', mdErr_bigImg: '这张图超过 10 MB。', dBodyPh: '背景、agent 的输出摘要、下一步要做什么…',
     dLinks: '链接或文件路径，每行一个', dLinksPh: 'https://…  或  ~/Documents/方案.md', dAgent: '来源', dAgentPh: '自己 / Claude Code…', dTime: '时间',
     forkedFromRec: '分叉自', mergedFromThread: '合并自线程', forkedHere: '从这里分出了',
-    forkHere: '从这里分叉', viewThread: '查看线程', pdfTab: '在新标签打开', locate: '跳到', locateTip: '在分支视图里定位到这条记录', forkNamePh: '新线程名称', createBranch: '创建分支',
+    roles: '分工', rolesLive: n => `${n} 个在动`, roleMain: '主力', roleAdd: '+ 角色', roleEdit: '它在这条线上的角色', roleHead: '这条线上的角色', roleText: '名字：干什么', rolePh: '例：盲审：只审不改', roleMark: '图标（不选：自动挑一个同线没人用的）', roleSave: '保存', roleOff: '不要角色（当主力）', tRoleSaved: '角色已保存', roleFor: '派给线上哪个 agent', startWho: '派给谁？', forkHere: '从这里分叉', viewThread: '查看线程', pdfTab: '在新标签打开', locate: '跳到', locateTip: '在分支视图里定位到这条记录', forkNamePh: '新线程名称', createBranch: '创建分支',
     delRecordQ: '删除这条记录？', del: '删除',
     inboxDesc: '随手的想法先落在这里。打开一条记录，在「所在线程」里把它归进去，或者用「AI 梳理」一次性归类。',
     threadLabel: '线程', threadName: '线程名称', threadStatus: '状态', threadColor: '线路颜色', colorAria: c => `颜色 ${c}`,
@@ -1827,7 +1845,27 @@ const ACTOR_ICON = {
   human: '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="4" r="2.3" fill="currentColor"/><path d="M1.8 11c0-2.6 1.9-4.2 4.2-4.2s4.2 1.6 4.2 4.2z" fill="currentColor"/></svg>',
   agent: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .8l1.3 3.9L11.2 6 7.3 7.3 6 11.2 4.7 7.3.8 6l3.9-1.3z" fill="currentColor"/></svg>',
 };
-const actorMark = (c, color) => { const a = actorOf(c); return `<span class="actor a-${a}" style="--c:${color}" title="${esc(a === 'human' ? t('actorHuman') : (c.agent || t('actorAgent')))}">${ACTOR_ICON[a]}</span>`; };
+// Roles (src/roles.mjs): several agents on a line, each drawn by its mark, a shape and a colour. No role, or 主力: the
+// line's main agent, drawn as before (a dot in the line's colour). States are rings round the mark, not its colour.
+const ROLE_PATH = { circle: '<circle r="7.5"/>', square: '<rect x="-6.5" y="-6.5" width="13" height="13" rx="1.5"/>', triangle: '<path d="M0-8 8 6.5H-8z"/>', diamond: '<path d="M0-8.5 8.5 0 0 8.5-8.5 0z"/>', hexagon: '<path d="M-4-7.5h8L8.5 0 4 7.5h-8L-8.5 0z"/>', star: '<path d="M0-8.5 2.3-2.8 8.5-2.6 3.6 1.2 5.3 7.4 0 3.8-5.3 7.4-3.6 1.2-8.5-2.6-2.3-2.8z"/>' };
+const ROLE_COLOR = { blue: '#2F6FDE', purple: '#8A4FD8', pink: '#D6336C', teal: '#0B8A9E', brown: '#8B5E34', slate: '#5C6675' };
+const ROLE_MARKS = Array.from({ length: 30 }, (_, i) => `${['square', 'triangle', 'diamond', 'hexagon', 'star'][i % 5]}/${Object.keys(ROLE_COLOR)[i % 6]}`); // as MARKS in src/roles.mjs
+const isMainRole = r => !r || /^(主力|main)$/i.test(r.name);
+let roleMap = null, roleMapOf = null;
+const roleOfSid = id => {
+  if (roleMapOf !== S.sessions) { roleMapOf = S.sessions; roleMap = new Map(); for (const x of S.sessions || []) if (x.role) roleMap.set(x.id, x.role); }
+  return (id && (roleMap.get(id) || ((S.live || []).find(x => x.id === id) || {}).role)) || null;
+};
+const markOf = (r, color) => { const [sh, co] = String((r && r.mark) || '').split('/'); return ROLE_PATH[sh] && ROLE_COLOR[co] ? [sh, ROLE_COLOR[co]] : ['circle', color]; };
+const roleIcon = (r, color, size = 12) => { const [sh, c] = markOf(r, color); return `<svg class="role-ic" width="${size}" height="${size}" viewBox="-10 -10 20 20" aria-hidden="true"><g fill="${c}">${ROLE_PATH[sh]}</g></svg>`; };
+const roleTag = (r, color) => (r ? `<span class="role-tag" style="--rc:${markOf(r, color)[1]}" title="${esc(r.does ? `${r.name}：${r.does}` : r.name)}">${roleIcon(r, color)}<b>${esc(r.name)}</b></span>` : '');
+// The roles on a line: its sessions' (the latest of each name), main agent first when it has one.
+function lineRoles(tid) {
+  const seen = new Map();
+  for (const x of (S.sessions || []).filter(x => x.thread === tid && x.role && !isMainRole(x.role)).sort((a, b) => (b.last || 0) - (a.last || 0))) if (!seen.has(x.role.name)) seen.set(x.role.name, x);
+  return [...seen.values()];
+}
+const actorMark = (c, color) => { const r = roleOfSid(c.fromSession || c.session); if (r && !isMainRole(r)) return `<span class="actor a-agent" title="${esc(`${r.name} · ${c.agent || t('actorAgent')}`)}">${roleIcon(r, color, 11)}</span>`; const a = actorOf(c); return `<span class="actor a-${a}" style="--c:${color}" title="${esc(a === 'human' ? t('actorHuman') : (c.agent || t('actorAgent')))}">${ACTOR_ICON[a]}</span>`; };
 function byThread() {
   const m = new Map();
   // A Quest's steps are drawn inside its card, not along the line (to-dos stay on the line).
@@ -2072,7 +2110,7 @@ function renderLive() {
   bar.hidden = false;
   const fold = ls.get('tc.liveFold', false); bar.classList.toggle('is-fold', fold);
   bar.innerHTML = `<button class="live-fold" data-fold aria-expanded="${!fold}"><span class="live-label">${esc(t('liveLabel'))}</span><span class="live-count">${esc(t('liveCount', list.length, waiting))}</span><span aria-hidden="true">${fold ? '▸' : '▾'}</span></button>`
-    + (fold ? [] : list).map(s => `<button class="live-chip st-${esc(s.status)} ${s.id === selS ? 'is-sel' : ''}" data-sid="${esc(s.id)}" title="${esc(`${stLabel(s.status)} · ${s.activity || ''}`)}"><span class="ldot"></span><b>${s.away ? `${esc(s.machine)} · ` : ''}${esc(liveTitle(s))}</b>${s.activity ? `<span class="act">${esc(s.activity)}</span>` : ''}</button>`).join('');
+    + (fold ? [] : list).map(s => `<button class="live-chip st-${esc(s.status)} ${s.id === selS ? 'is-sel' : ''}" data-sid="${esc(s.id)}" title="${esc(`${stLabel(s.status)} · ${s.activity || ''}`)}"><span class="ldot"></span>${s.role ? roleIcon(s.role, (getThread(s.threadId) || {}).color || 'var(--faint)', 11) : ''}<b>${s.role ? `${esc(s.role.name)} · ` : ''}${s.away ? `${esc(s.machine)} · ` : ''}${esc(liveTitle(s))}</b>${s.activity ? `<span class="act">${esc(s.activity)}</span>` : ''}</button>`).join('');
 }
 $('#live-bar').addEventListener('click', e => { if (e.target.closest('[data-fold]')) { ls.set('tc.liveFold', !ls.get('tc.liveFold', false)); renderLive(); return; } const b = e.target.closest('[data-sid]'); if (b) select({ type: 'live', id: b.dataset.sid }); });
 function liveBadge(tid) {
@@ -3036,6 +3074,15 @@ function apTickHTML(th, cs) {
   const now = cs.find(c => isTodo(c) && !c.done && c.ts > since);
   return `<div class="ap-tick"><span>${esc(now ? t('apTick', now.title) : t('apTickIdle'))}</span></div>`;
 }
+// A line with roles: one row on its card, the main agent and each role, lit while it runs; and how many run now.
+function rolesRow(th) {
+  const roles = lineRoles(th.id);
+  if (!roles.length) return '';
+  const live = liveOn(th.id), on = id => live.some(l => l.id === id);
+  const main = (S.sessions || []).filter(x => x.thread === th.id && isMainRole(x.role)).sort((a, b) => on(b.id) - on(a.id) || (b.last || 0) - (a.last || 0))[0];
+  const item = (x, r) => `<span class="${on(x.id) ? 'is-on' : ''}" title="${esc(`${r ? (r.does ? `${r.name}：${r.does}` : r.name) : t('roleMain')} · ${x.agent || ''} ${x.id.slice(0, 8)}`)}">${roleIcon(r, th.color, 11)}${esc(r ? r.name : t('roleMain'))} <i>${esc(x.agent || '')}</i></span>`;
+  return `<div class="roles-row"><b>${esc(t('roles'))}</b>${main ? item(main, null) : ''}${roles.map(x => item(x, x.role)).join('')}${live.length ? `<em>${esc(t('rolesLive', live.length))}</em>` : ''}</div>`;
+}
 function cardHTML(th, cs, selT) {
   const isInbox = th.id === INBOX;
   const recent = cs.slice(-4).reverse();
@@ -3056,6 +3103,7 @@ function cardHTML(th, cs, selT) {
     <div class="card-head">${apRun(th) ? AP_RING : ''}${isFolded(th) ? `<span class="grp-tog" data-park-tog="1" title="${esc(t(peeking ? 'peekClose' : th.status === 'done' ? 'peekOpen' : 'peekOpenParked'))}">${peeking ? '▾' : '▸'}</span>` : ''}<span class="roundel"></span><span class="card-name">${esc(th.name)}</span>${liveBadge(th.id)}${chip}</div>
     ${shut ? '' : apTickHTML(th, cs)}${apRun(th) ? AP_RING : ''}
     <ol class="strip" style="--ph:${phase(2800)}">${items}</ol>
+    ${shut || isInbox ? '' : rolesRow(th)}
     <div class="card-foot"><span>${esc(t('countRecords', cs.length))}${agents ? esc(t('countAgent', agents)) : ''}${S.showMerged && mergedIn(th.id).length ? ` <button class="mi-tog" data-merged-tog="1" aria-expanded="${S.mergedOpen.has(th.id)}" title="${esc(t(S.mergedOpen.has(th.id) ? 'mergedClose' : 'mergedOpen'))}">${esc(t('mergedInCount', mergedIn(th.id).length))} · ${esc(t(S.mergedOpen.has(th.id) ? 'mergedFold' : 'mergedUnfold'))} ${S.mergedOpen.has(th.id) ? '▾' : '▸'}</button>` : ''}</span><span>${last ? esc(t('updated', fmtRel(last.ts))) : ''}</span></div>
   </div>`;
 }
@@ -3459,7 +3507,8 @@ function renderGit() {
   }
   const off = tid => (selT && tid !== selT ? ' off' : '');
   const off2 = (a, b) => (selT && a !== selT && b !== selT ? ' off' : ''); // a fork or merge stays bright if either end is the chosen line
-  tips.forEach((s, i) => { svg += `<g data-sid="${esc(s.id)}" class="${off(s.threadId)}"><circle class="tip st-${esc(s.status)}" cx="${lx(lane.get(s.threadId))}" cy="${ry(i)}" r="7.5"/></g>`; });
+  // Each running session's mark (its role's shape and colour; the main agent a dot in the line's colour), its state a ring.
+  tips.forEach((s, i) => { const [sh, c] = markOf(s.role, getThread(s.threadId).color); svg += `<g data-sid="${esc(s.id)}" class="tipg st-${esc(s.status)} ${off(s.threadId)}" transform="translate(${lx(lane.get(s.threadId))} ${ry(i)})"><circle class="tip-ring" r="11"/><g class="tip" style="fill:${c}">${ROLE_PATH[sh]}</g></g>`; });
   for (const th of S.threads.values()) {
     if (!th.forkOf || !lane.has(th.id)) continue;
     const fc = S.commits.get(th.forkOf);
@@ -3504,8 +3553,8 @@ function renderGit() {
   const tipRows = tips.map(s => {
     const th = getThread(s.threadId);
     return `<div class="g-row g-live st-${esc(s.status)} ${s.id === selS ? 'is-sel' : ''}" data-sid="${esc(s.id)}" style="padding-left:${gw + 6}px">
-      <span class="actor a-agent" style="--c:${th.color}">${ACTOR_ICON.agent}</span>
-      <span class="g-title"><b>${esc(liveTitle(s))}</b></span>
+      ${s.role ? `<span class="actor a-agent">${roleIcon(s.role, th.color, 13)}</span>` : `<span class="actor a-agent" style="--c:${th.color}">${ACTOR_ICON.agent}</span>`}
+      ${roleTag(s.role, th.color)}<span class="g-title"><b>${esc(liveTitle(s))}</b></span>
       ${s.activity ? `<span class="act">${esc(s.activity)}</span>` : ''}
 ${machineTag(s.away && s.machine)}
       <span class="kind-tag">${esc(stLabel(s.status))}</span>
@@ -4462,7 +4511,7 @@ function sessionItem(s, l, latest = '') {
   const jump = (away ? (l ? jumpTo(l, 'btn btn-primary') : '') : jumpTo({ ...l, ...s, desktopId: s.desktopId || (l && l.desktopId), tty: l && l.tty }, 'btn btn-primary'))
     || (!l && SERVER && !S.remote ? `<button class="btn btn-primary" data-act="resume-term" data-sid="${esc(s.id)}" title="${esc(cmd)}">${esc(t(gone ? 'startFresh' : away ? 'resumeThere' : 'resumeHere', s.machine))}</button>` : '');
   const sub = [l && stLabel(st), s.agent || (l && l.agent) || 'Claude Code', away && s.machine, s.id.slice(0, 8), s.last && fmtRel(s.last), gone && t('convGone')].filter(Boolean).join(' · ');
-  return `<li class="st-${esc(st)}${l ? ' is-live' : ''}${gone ? ' is-gone' : ''}"${l ? ` data-act="goto-live" data-sid="${esc(s.id)}"` : ''}><span class="ldot"></span><span class="s-name">${latest ? `<span class="s-latest">${esc(t('latestOn', latest))}</span>` : ''}${esc(s.title || (l ? liveTitle(l) : s.id))}</span><span class="act">${esc(sub)}</span><span class="s-acts">${jump}<button class="btn" data-act="copy-cmd" data-cmd="${esc(cmd)}" title="${esc(cmd)}">${esc(t(gone ? 'copyFresh' : 'copyResume'))}</button></span></li>`;
+  return `<li class="st-${esc(st)}${l ? ' is-live' : ''}${gone ? ' is-gone' : ''}"${l ? ` data-act="goto-live" data-sid="${esc(s.id)}"` : ''}><span class="ldot"></span><span class="s-name">${latest ? `<span class="s-latest">${esc(t('latestOn', latest))}</span>` : ''}${!S.readOnly && SERVER ? `<button class="role-edit" data-role-edit="${esc(s.id)}" title="${esc(t('roleEdit'))}">${s.role ? roleTag(s.role, 'var(--faint)') : esc(t('roleAdd'))}</button>` : roleTag(s.role, 'var(--faint)')}${esc(s.title || (l ? liveTitle(l) : s.id))}</span><span class="act">${esc(sub)}</span><span class="s-acts">${jump}<button class="btn" data-act="copy-cmd" data-cmd="${esc(cmd)}" title="${esc(cmd)}">${esc(t(gone ? 'copyFresh' : 'copyResume'))}</button></span></li>`;
 }
 // The session an agent logged this record in: its chat, or the command that resumes it.
 function fromView(c) {
@@ -4623,6 +4672,7 @@ detail.addEventListener('change', e => {
     return;
   }
   if (s.type !== 'commit') return;
+  if (el.dataset.roleOf) { patchDoc('commits', el.dataset.roleOf, { role: el.value || null }, 0); el.blur(); return; }
   if (el.dataset.who) { patchDoc('commits', el.dataset.who, { assignee: el.value || null }, 0); el.blur(); return; }
   if (el.id === 'rs-wb') { S.ui.rsWb = el.value; return; }
   if (el.id === 'd-kind') patchDoc('commits', s.id, { kind: el.value }, 0);
@@ -5538,7 +5588,7 @@ function handClick(e) {
   return false;
 }
 // Who does an open to-do, and the buttons that hand it over: in Goals' rows and in the to-do's own panel.
-function handActs(c) { return `<select class="gl-who" data-who="${esc(c.id)}" title="${esc(t('goalsWho'))}"><option value="">${esc(t('goalsAnyone'))}</option>${Object.entries(AGENT_NAMES).map(([k, n]) => `<option value="${k}" ${c.assignee === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${c.assignee ? `<button class="btn gl-hand" data-hand="${esc(c.id)}">${esc(t('goalsHand'))}</button>${S.mode === 'server' && S.start && !S.remote ? `<button class="btn gl-hand" data-hand-open="${esc(c.id)}">${esc(t('openInTerminal'))}</button>` : ''}` : ''}${S.start && tidOf(c) !== INBOX ? `<button class="btn gl-hand" data-start="${esc(c.id)}" title="${esc(t('startTitle'))}">${esc(t('start'))}</button>` : ''}`; }
+function handActs(c) { const roles = lineRoles(tidOf(c)); return `${roles.length ? `<select class="gl-who" data-role-of="${esc(c.id)}" title="${esc(t('roleFor'))}"><option value="">→ ${esc(t('roleMain'))}</option>${roles.map(x => `<option value="${esc(x.role.name)}" ${c.role === x.role.name ? 'selected' : ''}>→ ${esc(x.role.name)}</option>`).join('')}${c.role && !roles.some(x => x.role.name === c.role) ? `<option value="${esc(c.role)}" selected>→ ${esc(c.role)}</option>` : ''}</select>` : ''}<select class="gl-who" data-who="${esc(c.id)}" title="${esc(t('goalsWho'))}"><option value="">${esc(t('goalsAnyone'))}</option>${Object.entries(AGENT_NAMES).map(([k, n]) => `<option value="${k}" ${c.assignee === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${c.assignee ? `<button class="btn gl-hand" data-hand="${esc(c.id)}">${esc(t('goalsHand'))}</button>${S.mode === 'server' && S.start && !S.remote ? `<button class="btn gl-hand" data-hand-open="${esc(c.id)}">${esc(t('openInTerminal'))}</button>` : ''}` : ''}${S.start && tidOf(c) !== INBOX ? `<button class="btn gl-hand" data-start="${esc(c.id)}" title="${esc(t('startTitle'))}">${esc(t('start'))}</button>` : ''}`; }
 // One line, as the server writes it (oneLine and brief in src/ops.mjs): a newline in a name would end the prompt's first line.
 const flat = s => String(s || '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
 function handCommand(c) {
@@ -5620,6 +5670,7 @@ sheetBody.addEventListener('click', e => {
 sheetBody.addEventListener('change', e => {
   if (S.sheet !== 'goals') return;
   const el = e.target;
+  if (el.dataset.roleOf && canWrite()) { patchDoc('commits', el.dataset.roleOf, { role: el.value || null }, 0); setTimeout(renderGoals, 0); return; }
   if (el.dataset.who && canWrite()) { patchDoc('commits', el.dataset.who, { assignee: el.value || null }, 0); setTimeout(renderGoals, 0); return; }
   if (el.dataset.task && canWrite()) {
     patchDoc('commits', el.dataset.task, el.checked ? { done: true, doneBy: 'human', doneAt: Date.now(), toReview: null } : { done: false, doneBy: null, doneAt: null, toReview: null }, 0);
@@ -5769,10 +5820,40 @@ const apEvo = th => apRun(th) && !!th.autopilot.evolve; // the fourth step
 function apSeen(th) { if (apRun(th) && th.autopilot.on > Date.now() - 5000 && S.apSeen !== th.autopilot.on) { S.apSeen = th.autopilot.on; setTimeout(() => apBurst(th.id)); } }
 const apD = tid => S.apBurst && S.apBurst.tid === tid ? S.apBurst.at - Date.now() : null; // ms into the sweep, negative
 function startOn(ref) {
+  // A line with roles: the person picks who takes it (the main agent first); a to-do already for a role goes to it.
+  const todo = ref.todo && S.commits.get(ref.todo), tid = todo ? tidOf(todo) : ref.thread, roles = tid ? lineRoles(tid) : [];
+  if (ref.role === undefined && todo && todo.role) ref = { ...ref, role: todo.role };
+  if (ref.role === undefined && roles.length) {
+    setSheet(t('startWho'), `<div class="role-pick">${[{ name: '', label: t('roleMain'), r: null }, ...roles.map(x => ({ name: x.role.name, label: x.role.does ? `${x.role.name}：${x.role.does}` : x.role.name, r: x.role, agent: x.agent }))].map(o => `<button class="btn" data-start-role="${esc(o.name)}">${roleIcon(o.r, getThread(tid).color, 14)} ${esc(o.label)}${o.agent ? ` <i>${esc(o.agent)}</i>` : ''}</button>`).join('')}</div>`, '');
+    startPick = ref;
+    return;
+  }
   fetch('/api/start', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Trace-Canvas': '1' }, body: JSON.stringify(ref) })
     .then(r => r.json()).catch(() => ({ error: t('syncOfflineTitle') }))
     .then(r => r.busy ? toast(t('tStartBusy', r.busy.title), { label: t('startShow'), run: () => { closeSheet(); select({ type: 'live', id: r.busy.id }); } })
       : toast(r.error || t('tStarted', r.name)));
+}
+let startPick = null;
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-start-role]');
+  if (b && startPick) { const ref = { ...startPick, role: b.dataset.startRole }; startPick = null; closeSheet(); startOn(ref); return; }
+  const ed = e.target.closest('[data-role-edit]');
+  if (ed) { e.stopPropagation(); e.preventDefault(); roleEditor(ed.dataset.roleEdit); return; }
+  const m = e.target.closest('[data-role-mark]');
+  if (m) { for (const x of document.querySelectorAll('[data-role-mark]')) x.setAttribute('aria-pressed', x === m); return; }
+  const sv = e.target.closest('[data-role-save]');
+  if (sv) {
+    const text = sv.dataset.roleSave === 'off' ? '' : (document.getElementById('role-text') || {}).value || '', mark = (document.querySelector('[data-role-mark][aria-pressed="true"]') || { dataset: {} }).dataset.roleMark || '';
+    postJSON('/api/role', { session: sv.dataset.sid, role: text, mark }).then(r => { closeSheet(); toast(r.error || t('tRoleSaved')); });
+  }
+}, true);
+// A session's role on its line: one line "name：what it does" and its mark, picked from the 30 (empty: picked for it).
+function roleEditor(sid) {
+  const x = (S.sessions || []).find(y => y.id === sid) || (S.live || []).find(y => y.id === sid) || { id: sid }, r = x.role, th = getThread(x.thread || x.threadId) || {};
+  setSheet(t('roleHead'), `<p style="margin:0 0 8px;color:var(--muted)">${esc(`${x.agent || ''} ${sid.slice(0, 8)}`)}</p>
+    <label class="fld"><span>${esc(t('roleText'))}</span><input id="role-text" value="${esc(r ? (r.does ? `${r.name}：${r.does}` : r.name) : '')}" placeholder="${esc(t('rolePh'))}"></label>
+    <div class="fld"><span>${esc(t('roleMark'))}</span><div class="role-marks">${ROLE_MARKS.map(m => `<button data-role-mark="${m}" aria-pressed="${!!r && r.mark === m}" aria-label="${m}">${roleIcon({ mark: m }, th.color, 20)}</button>`).join('')}</div></div>`,
+    `${r ? `<button class="btn" data-role-save="off" data-sid="${esc(sid)}">${esc(t('roleOff'))}</button>` : ''}<button class="btn btn-primary" data-role-save="1" data-sid="${esc(sid)}">${esc(t('roleSave'))}</button>`);
 }
 function parseLooseJSON(text) {
   const s = String(text || '').trim();

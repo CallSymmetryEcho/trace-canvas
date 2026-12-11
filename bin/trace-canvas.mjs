@@ -692,15 +692,17 @@ async function main() {
       break;
     }
     case 'bind': {
-      const { bindLiveSession } = await import('../src/ops.mjs'), { setRole } = await import('../src/roles.mjs');
+      const { bindLiveSession } = await import('../src/ops.mjs'), { setRole, roleText, MARKS } = await import('../src/roles.mjs');
       const { currentSessionId } = await import('../src/transcript.mjs');
       const unbind = !!flag('unbind', false), session = currentSessionId({ sessionId: str(flag('session', '')) || undefined, projectDir: process.cwd() });
       if (!session) { console.error('No session to bind; pass --session'); process.exit(1); }
+      const role = flag('role', null), mark = str(flag('mark', '')); // read before the line's name: flag() takes them out of argv
+      if (mark && !MARKS.includes(mark)) { console.error(`--mark is one of: ${MARKS.join(' ')}`); process.exit(1); }
       const thread = argv.join(' ').trim();
-      if (!unbind && !thread) { console.error('Usage: trace-canvas bind <thread> [--session id]   or   trace-canvas bind --unbind'); process.exit(1); }
-      const role = flag('role', null);
-      const t = mutate(d => { const t = bindLiveSession(d, { sessionId: session, thread: unbind ? null : thread }); if (t && role !== null) setRole(d, session, str(role)); return t; });
-      console.log(t ? `Session ${session} is on "${t.name}"${role !== null && str(role) ? ` as ${str(role)}` : ''}` : `Session ${session} follows its repository/branch line again`);
+      if (!unbind && !thread) { console.error('Usage: trace-canvas bind <thread> [--session id] [--role "name：what it does"] [--mark shape/colour]   or   trace-canvas bind --unbind'); process.exit(1); }
+      const t = mutate(d => { const t = bindLiveSession(d, { sessionId: session, thread: unbind ? null : thread }); if (t && (role !== null || mark)) setRole(d, session, role !== null ? str(role) : roleText((d.sessions[session] || {}).role), { mark }); return t; });
+      const r = t && (readData().sessions[session] || {}).role;
+      console.log(t ? `Session ${session} is on "${t.name}"${r ? ` as ${roleText(r)}${r.mark ? ` (${r.mark})` : ''}` : ''}` : `Session ${session} follows its repository/branch line again`);
       break;
     }
     case 'install-hooks':

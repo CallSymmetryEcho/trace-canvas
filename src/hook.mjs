@@ -423,6 +423,7 @@ export function bindSession(d, sid, tid, env = process.env) {
   s.thread = tid || null;
   s.bound = !!tid;
   delete s.mergedFrom; delete s.mergedTo; // put here by hand: undoing an earlier merge no longer takes it back
+  if (s.role && s.role.mark && tid) setRole(d, sid, roleText(s.role)); // its mark may clash on the line it came to: picked again then
 }
 
 // The line a session is on: bound by hand, else where the hooks last put it, else its repo/branch line.

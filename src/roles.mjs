@@ -30,9 +30,11 @@ function family(d, tid) {
 /** The mark a role takes on a line: the one it has elsewhere when free here; else the first whose shape and colour are
  * both unused in the line's family; else the first pair unused; else they repeat. A session of the same role does not
  * count as taking it (the role resumed in a new session keeps its mark). */
+// The marks other roles hold in the line's family (another session of the same role does not count).
+const others = (d, sid) => Object.entries(d.sessions || {}).filter(([id, s]) => id !== sid && s.role && s.role.mark);
+const usedIn = (d, tid, name, sid) => { const fam = family(d, tid); return others(d, sid).filter(([, s]) => fam.has(s.thread) && s.role.name !== name).map(([, s]) => s.role.mark); };
 export function pickMark(d, tid, name, sid = '') {
-  const fam = family(d, tid), all = Object.entries(d.sessions || {}).filter(([id, s]) => id !== sid && s.role && s.role.mark);
-  const used = all.filter(([, s]) => fam.has(s.thread) && s.role.name !== name).map(([, s]) => s.role.mark);
+  const all = others(d, sid), used = usedIn(d, tid, name, sid);
   const same = all.find(([, s]) => s.role.name === name && isMark(s.role.mark) && !used.includes(s.role.mark));
   if (same) return same[1].role.mark;
   const part = (m, k) => m.split('/')[k], free = m => !used.includes(m);
@@ -46,6 +48,7 @@ export function setRole(d, sid, text, { mark = '', thread = '' } = {}) {
   const r = parseRole(text);
   if (!r) { delete s.role; return null; }
   if (MAIN.test(r.name)) return (s.role = r);
-  const keep = s.role && s.role.name === r.name && isMark(s.role.mark) ? s.role.mark : '';
-  return (s.role = { ...r, mark: isMark(mark) ? mark : keep || pickMark(d, s.thread || thread, r.name, sid) });
+  // Its mark stays while no other role in the line's family holds it (moved to another line, it may clash there).
+  const tid = s.thread || thread, keep = s.role && s.role.name === r.name && isMark(s.role.mark) && !usedIn(d, tid, r.name, sid).includes(s.role.mark) ? s.role.mark : '';
+  return (s.role = { ...r, mark: isMark(mark) ? mark : keep || pickMark(d, tid, r.name, sid) });
 }

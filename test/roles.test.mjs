@@ -6,7 +6,7 @@ import path from 'node:path';
 import { emptyData, addCommit, createThread, machineName, mutate, readData } from '../src/store.mjs';
 import { dispatch, lineAgent, agentContext } from '../src/ops.mjs';
 import { MARKS, parseRole, pickMark, setRole } from '../src/roles.mjs';
-import { handleHook, sessionStartContext } from '../src/hook.mjs';
+import { bindSession, handleHook, sessionStartContext } from '../src/hook.mjs';
 
 const sandbox = () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-roles-'));
@@ -93,4 +93,38 @@ test('a session handed a role in its hand-over prompt has it, and is told so whe
   assert.match(said, /Your role on this line: 生图：生成封面和插图/);
   assert.match(said, /- Warmer cover/);
   assert.doesNotMatch(said, /Set the budget/);
+});
+
+test('the command line: bind --role is not taken into the line\'s name; hand and dispatch --role read theirs too; --mark sets the mark', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'trace-canvas.mjs');
+  const { tmp, env } = sandbox(), run = (...a) => execFileSync(process.execPath, [BIN, ...a], { env, cwd: tmp, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const tid = mutate(d => createThread(d, { name: 'Gift' }).id, env);
+  const out = run('bind', tid, '--session', 'g1', '--role', '歌和CD：做歌、查定制 CD');
+  assert.match(out, /is on "Gift" as 歌和CD：做歌、查定制 CD \(\w+\/\w+\)/);
+  const d = readData(env);
+  assert.equal(Object.keys(d.threads).length, 1); // no line named "<id> --role …"
+  assert.equal(d.sessions.g1.thread, tid);
+  assert.match(run('bind', tid, '--session', 'g1', '--mark', 'star/slate'), /\(star\/slate\)/);
+  assert.equal(readData(env).sessions.g1.role.name, '歌和CD'); // the mark alone leaves the role as it was
+  assert.throws(() => run('bind', tid, '--session', 'g1', '--mark', 'moon/gold'), /--mark is one of/);
+  mutate(d => addCommit(d, { thread: tid, kind: 'task', title: 'Burn the CD' }), env);
+  assert.match(run('hand', 'Burn the CD', '--to', 'agy', '--role', '网页：写网页'), /and role "网页：写网页"/);
+  assert.equal(Object.keys(readData(env).threads).length, 1);
+  mutate(d => addCommit(d, { thread: tid, kind: 'task', title: 'Warmer cover' }), env);
+  assert.match(run('dispatch', 'Gift', '--role', '生图', '--print'), /for the role "生图"/);
+});
+
+test('a role moved to a line where its mark is taken gets another; the marks there are set right by binding again', () => {
+  const d = emptyData(), gift = createThread(d, { name: 'Gift' }).id, page = createThread(d, { name: 'Page', parent: gift }).id, stray = createThread(d, { name: 'Stray' }).id;
+  // As on 12/11: each given its role while on a line of its own, so all three got the first mark.
+  for (const [sid, role] of [['a', '歌和CD'], ['b', '骨架'], ['c', '复查']]) { d.sessions[sid] = { id: sid, thread: createThread(d, { name: sid }).id }; setRole(d, sid, role); }
+  assert.deepEqual(new Set(['a', 'b', 'c'].map(x => d.sessions[x].role.mark)).size, 1);
+  for (const [sid, t] of [['a', gift], ['b', page], ['c', page]]) bindSession(d, sid, t);
+  assert.equal(new Set(['a', 'b', 'c'].map(x => d.sessions[x].role.mark)).size, 3);
+  // One with no clash keeps its mark when bound again.
+  const m = d.sessions.c.role.mark;
+  bindSession(d, 'c', page);
+  assert.equal(d.sessions.c.role.mark, m);
+  void stray;
 });

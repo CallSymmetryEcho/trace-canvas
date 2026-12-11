@@ -168,7 +168,7 @@ const TOOLS = [
     name: 'trace_bind',
     title: 'Put a session on a thread',
     description: 'Binds a running session to a thread, so the canvas shows it there and its records land on that line. With no session_id it binds the session that is calling. A thread name that does not exist yet creates the thread. unbind: true goes back to the repository/branch line.',
-    inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id or name.' }, session_id: { type: 'string' }, unbind: { type: 'boolean' }, role: { type: 'string', description: 'Your role on this line when several agents work on it, as "name：what you do" (e.g. "盲审：只审不改"): the canvas draws you by it, and to-dos for that role come to you. "主力" or empty: the line\'s main agent.' } } },
+    inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id or name.' }, session_id: { type: 'string' }, unbind: { type: 'boolean' }, role: { type: 'string', description: 'Your role on this line when several agents work on it, as "name：what you do" (e.g. "盲审：只审不改"): the canvas draws you by it, and to-dos for that role come to you. "主力" or empty: the line\'s main agent.' }, mark: { type: 'string', description: 'Only to change how the canvas draws your role: shape/colour, e.g. "diamond/pink" (shapes square, triangle, diamond, hexagon, star; colours blue, purple, pink, teal, brown, slate). Left out: one no other role on the line has.' } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
@@ -397,7 +397,7 @@ async function callTool(name, a = {}) {
       const sessionId = currentSessionId({ sessionId: a.session_id, projectDir: projectDir() });
       if (!sessionId) throw new Error('No session to bind; pass session_id');
       if (!a.unbind && !String(a.thread || '').trim()) throw new Error('Pass thread, or unbind: true');
-      const t = mutate(d => { const t = bindLiveSession(d, { sessionId, thread: a.unbind ? null : a.thread, agent: agentKey() }); if (t && a.role !== undefined) setRole(d, sessionId, String(a.role)); return t; });
+      const t = mutate(d => { const t = bindLiveSession(d, { sessionId, thread: a.unbind ? null : a.thread, agent: agentKey() }); if (t && (a.role !== undefined || a.mark)) setRole(d, sessionId, a.role !== undefined ? String(a.role) : roleText((d.sessions[sessionId] || {}).role), { mark: String(a.mark || '') }); return t; });
       const role = t && (readData().sessions[sessionId] || {}).role;
       const away = t ? (await import('./ops.mjs')).folderAdvice(readData(), t, projectDir()) : '';
       return { text: t ? `Session ${sessionId} is on "${t.name}" now${role ? `, as ${roleText(role)}${role.mark ? ` (drawn as ${role.mark})` : ''}: to-dos for "${role.name}" come to you; the line's other to-dos are its main agent's or other roles'` : ''}.${away ? `\n${away}` : ''}` : `Session ${sessionId} follows its repository/branch line again.`, data: { sessionId, thread: t ? { id: t.id, name: t.name } : null, ...(role ? { role } : {}), ...(away ? { folder: away } : {}) } };

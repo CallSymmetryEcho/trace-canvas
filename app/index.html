@@ -1899,6 +1899,25 @@ const roleOfSid = id => {
   if (roleMapOf !== S.sessions) { roleMapOf = S.sessions; roleMap = new Map(); for (const x of S.sessions || []) if (x.role) roleMap.set(x.id, x.role); }
   return (id && (roleMap.get(id) || ((S.live || []).find(x => x.id === id) || {}).role)) || null;
 };
+// A role is drawn on a line by the mark it has there: its own, unless it comes from another line (a visiting
+// coordinator, say) and a role of this line holds that mark already; then the first free one (visitors by name, so
+// every view of the line draws them alike).
+let marksMap = null, marksOf = null, marksN = -1;
+function marksOn(tid) {
+  if (marksOf !== S.sessions || marksN !== S.commits.size || !marksMap) { marksOf = S.sessions; marksN = S.commits.size; marksMap = new Map(); }
+  if (marksMap.has(tid)) return marksMap.get(tid);
+  const m = new Map(), taken = new Set(), visitors = new Map();
+  for (const x of lineRoles(tid)) if (!m.has(x.role.name)) { m.set(x.role.name, x.role.mark); taken.add(x.role.mark); }
+  for (const c of S.commits.values()) if (c.thread === tid) { const r = roleOfSid(c.fromSession || c.session); if (r && !isMainRole(r) && !m.has(r.name)) visitors.set(r.name, r.mark); }
+  const part = (x, k) => String(x || '').split('/')[k];
+  for (const [name, mark] of [...visitors].sort(([a], [b]) => a < b ? -1 : 1)) {
+    const mk = mark && !taken.has(mark) ? mark : ROLE_MARKS.find(x => !taken.has(x) && ![...taken].some(u => part(u, 0) === part(x, 0) || part(u, 1) === part(x, 1))) || ROLE_MARKS.find(x => !taken.has(x)) || mark;
+    m.set(name, mk); taken.add(mk);
+  }
+  marksMap.set(tid, m);
+  return m;
+}
+const roleHere = (r, tid) => (r && tid && !isMainRole(r) && marksOn(tid).get(r.name) && marksOn(tid).get(r.name) !== r.mark ? { ...r, mark: marksOn(tid).get(r.name) } : r);
 const markOf = (r, color) => { const [sh, co] = String((r && r.mark) || '').split('/'); return ROLE_PATH[sh] && ROLE_COLOR[co] ? [sh, ROLE_COLOR[co]] : ['circle', color]; };
 const roleIcon = (r, color, size = 12) => { const [sh, c] = markOf(r, color); return `<svg class="role-ic" width="${size}" height="${size}" viewBox="-10 -10 20 20" aria-hidden="true"><g fill="${c}">${ROLE_PATH[sh]}</g></svg>`; };
 const roleTag = (r, color) => (r ? `<span class="role-tag" style="--rc:${markOf(r, color)[1]}" title="${esc(r.does ? `${r.name}：${r.does}` : r.name)}">${roleIcon(r, color)}<b>${esc(r.name)}</b></span>` : '');
@@ -1908,7 +1927,7 @@ function lineRoles(tid) {
   for (const x of (S.sessions || []).filter(x => x.thread === tid && x.role && !isMainRole(x.role)).sort((a, b) => (b.last || 0) - (a.last || 0))) if (!seen.has(x.role.name)) seen.set(x.role.name, x);
   return [...seen.values()];
 }
-const actorMark = (c, color) => { const r = roleOfSid(c.fromSession || c.session); if (r && !isMainRole(r)) return `<span class="actor a-agent" title="${esc(`${r.name} · ${c.agent || t('actorAgent')}`)}">${roleIcon(r, color, 11)}</span>`; const a = actorOf(c); return `<span class="actor a-${a}" style="--c:${color}" title="${esc(a === 'human' ? t('actorHuman') : (c.agent || t('actorAgent')))}">${ACTOR_ICON[a]}</span>`; };
+const actorMark = (c, color) => { const r = roleHere(roleOfSid(c.fromSession || c.session), c.thread); if (r && !isMainRole(r)) return `<span class="actor a-agent" title="${esc(`${r.name} · ${c.agent || t('actorAgent')}`)}">${roleIcon(r, color, 11)}</span>`; const a = actorOf(c); return `<span class="actor a-${a}" style="--c:${color}" title="${esc(a === 'human' ? t('actorHuman') : (c.agent || t('actorAgent')))}">${ACTOR_ICON[a]}</span>`; };
 function byThread() {
   const m = new Map();
   // A Quest's steps are drawn inside its card, not along the line (to-dos stay on the line).
@@ -2153,7 +2172,7 @@ function renderLive() {
   bar.hidden = false;
   const fold = ls.get('tc.liveFold', false); bar.classList.toggle('is-fold', fold);
   bar.innerHTML = `<button class="live-fold" data-fold aria-expanded="${!fold}"><span class="live-label">${esc(t('liveLabel'))}</span><span class="live-count">${esc(t('liveCount', list.length, waiting))}</span><span aria-hidden="true">${fold ? '▸' : '▾'}</span></button>`
-    + (fold ? [] : list).map(s => `<button class="live-chip st-${esc(s.status)} ${s.id === selS ? 'is-sel' : ''}" data-sid="${esc(s.id)}" title="${esc(`${stLabel(s.status)} · ${s.activity || ''}`)}"><span class="ldot"></span>${s.role ? roleIcon(s.role, (getThread(s.threadId) || {}).color || 'var(--faint)', 11) : ''}<b>${s.role ? `${esc(s.role.name)} · ` : ''}${s.away ? `${esc(s.machine)} · ` : ''}${esc(liveTitle(s))}</b>${s.activity ? `<span class="act">${esc(s.activity)}</span>` : ''}</button>`).join('');
+    + (fold ? [] : list).map(s => `<button class="live-chip st-${esc(s.status)} ${s.id === selS ? 'is-sel' : ''}" data-sid="${esc(s.id)}" title="${esc(`${stLabel(s.status)} · ${s.activity || ''}`)}"><span class="ldot"></span>${s.role ? roleIcon(roleHere(s.role, s.threadId), (getThread(s.threadId) || {}).color || 'var(--faint)', 11) : ''}<b>${s.role ? `${esc(s.role.name)} · ` : ''}${s.away ? `${esc(s.machine)} · ` : ''}${esc(liveTitle(s))}</b>${s.activity ? `<span class="act">${esc(s.activity)}</span>` : ''}</button>`).join('');
 }
 $('#live-bar').addEventListener('click', e => { if (e.target.closest('[data-fold]')) { ls.set('tc.liveFold', !ls.get('tc.liveFold', false)); renderLive(); return; } const b = e.target.closest('[data-sid]'); if (b) select({ type: 'live', id: b.dataset.sid }); });
 function liveBadge(tid) {
@@ -3512,7 +3531,9 @@ function agentStrands(tid, records) {
   const used = new Set(ordered.map(l => l.role?.mark).filter(Boolean));
   for (const lane of ordered) if (lane !== lead) {
     lane.label = lane.name;
-    if (!lane.role?.mark) {
+    const here = marksOn(tid).get(lane.name);
+    if (here && !used.has(here) && lane.role?.mark !== here) { lane.role = { ...(lane.role || { name: lane.name }), mark: here }; used.add(here); }
+    else if (!lane.role?.mark) {
       const colors = new Set([...used].map(m => ROLE_COLOR[m.split('/')[1]]?.toLowerCase()));
       colors.add(String(getThread(tid).color || '').toLowerCase());
       const mark = ROLE_MARKS.find(m => !colors.has(ROLE_COLOR[m.split('/')[1]].toLowerCase())) || ROLE_MARKS.find(m => !used.has(m)) || ROLE_MARKS[used.size % ROLE_MARKS.length];
@@ -3775,8 +3796,8 @@ function renderGit() {
   const tipRows = tips.map(s => {
     const th = getThread(s.threadId);
     return `<div class="g-row g-live st-${esc(s.status)} ${s.id === selS ? 'is-sel' : ''}" data-sid="${esc(s.id)}" style="padding-left:${gw + 6}px">
-      ${s.role ? `<span class="actor a-agent">${roleIcon(s.role, th.color, 13)}</span>` : `<span class="actor a-agent" style="--c:${th.color}">${ACTOR_ICON.agent}</span>`}
-      ${roleTag(s.role, th.color)}<span class="g-title"><b>${esc(liveTitle(s))}</b></span>
+      ${s.role ? `<span class="actor a-agent">${roleIcon(roleHere(s.role, s.threadId), th.color, 13)}</span>` : `<span class="actor a-agent" style="--c:${th.color}">${ACTOR_ICON.agent}</span>`}
+      ${roleTag(roleHere(s.role, s.threadId), th.color)}<span class="g-title"><b>${esc(liveTitle(s))}</b></span>
       ${s.activity ? `<span class="act">${esc(s.activity)}</span>` : ''}
 ${machineTag(s.away && s.machine)}
       <span class="kind-tag">${esc(stLabel(s.status))}</span>

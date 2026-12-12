@@ -148,3 +148,17 @@ test('crossed: a to-do ticked by an agent of another role (or by the main agent,
   setTaskDone(d, { task: wrong.id, done: false });
   assert.equal('doneRole' in wrong, false, 'reopened: forgotten');
 });
+
+test('trace_log: a record (not a to-do) carries the role its logger has then; a to-do does not, unless given', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'trace-canvas.mjs');
+  const { tmp, env } = sandbox();
+  const tid = mutate(d => { const t = createThread(d, { name: 'Audit' }); d.sessions.rev1 = { id: 'rev1', thread: t.id }; setRole(d, 'rev1', '盲审：只审不改'); return t.id; }, env);
+  const log = args => execFileSync(process.execPath, [BIN, 'mcp'], { env: { ...env, CLAUDE_CODE_SESSION_ID: 'rev1' }, cwd: tmp, encoding: 'utf8', input: [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } }, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'trace_log', arguments: { thread: tid, ...args } } }].map(m => JSON.stringify(m)).join('\n') + '\n' });
+  log({ title: 'Review of draft 1', kind: 'agent' });
+  log({ title: 'Check the numbers again', kind: 'task' });
+  const cs = Object.values(readData(env).commits);
+  const rec = cs.find(c => c.title === 'Review of draft 1'), todo = cs.find(c => c.title === 'Check the numbers again');
+  assert.equal(rec.role, '盲审'); assert.equal(rec.fromSession, 'rev1');
+  assert.equal(todo.role, undefined, 'a to-do\'s role says who it is for: not set from who logged it');
+});

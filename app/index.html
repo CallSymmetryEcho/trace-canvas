@@ -1400,7 +1400,7 @@ const I18N = {
     focusNoGroups: 'No groups yet. Select lines on the canvas and press Group, or fill in a group in a line\'s panel.', groupUngroup: 'Ungroup',
     threadGroup: 'Group', threadGroupPh: 'None', multiGroup: 'Group', multiGroupPh: 'Group name', tGroupNeedName: 'Type a group name first',
     tGrouped: (n, g) => `${n} line${n === 1 ? '' : 's'} in "${g}"`, tUngrouped: 'Group dissolved; the lines stay', tGroupRenamed: (n, g) => `${n} line${n === 1 ? '' : 's'} now in “${g}”`, groupJoinQ: (g, n) => `There is a group “${g}” already. Put these ${n} line${n === 1 ? '' : 's'} into it?`, groupJoin: 'Join it',
-    menuSync: 'Sync with other machines', menuAway: on => `Other machines' sessions: ${on ? 'shown' : 'off'}`, menuUpdate: n => `Update to the newest version (${n} new)`, tUpdating: 'Updating… the page reloads in a moment', tUpdateFail: e => `Not updated: ${e}`, tUpdateHere: 'Run trace-canvas update on the computer that runs the canvas', menuAwayGit: on => `Other machines' changes: ${on ? 'read over ssh' : 'off'}`, tAwayGit: on => on ? 'A commit made on another machine, with no clone here, is read from that machine over ssh' : 'Other machines\' changes are no longer read over ssh', tAway: on => on ? 'The live bar now shows sessions running on your other machines (read over ssh every 15 s)' : 'Other machines\' sessions are off', menuPhone: 'Open on your phone', menuBranchScreen: 'Full screen: branches only', bsExit: 'Exit full screen', phoneTitle: 'Open on your phone',
+    menuSync: 'Sync with other machines', menuAway: on => `Other machines' sessions: ${on ? 'shown' : 'off'}`, menuUpdate: n => `Update to the newest version (${n} new)`, tUpdating: 'Updating… the page reloads in a moment', tUpdateFail: e => `Not updated: ${e}`, tUpdateHere: 'Run trace-canvas update on the computer that runs the canvas', menuAwayGit: on => `Other machines' changes: ${on ? 'read over ssh' : 'off'}`, tAwayGit: on => on ? 'A commit made on another machine, with no clone here, is read from that machine over ssh' : 'Other machines\' changes are no longer read over ssh', tAway: on => on ? 'The live bar now shows sessions running on your other machines (read over ssh every 15 s)' : 'Other machines\' sessions are off', menuPhone: 'Open on your phone', menuBranchScreen: 'Full screen: branches only', strandsOn: 'One strand per agent', strandsOff: 'Fold the agents back into one line', strandsTip: 'In Branches, draw each agent on this line (by its role, else its session) as a strand of its own', strandsFold: n => `Fold ${n}`, bsExit: 'Exit full screen', phoneTitle: 'Open on your phone',
     phoneIntro: 'Scan this with the phone camera. The phone needs Tailscale, signed in to the same account as this computer. The address carries a key: keep it to yourself.',
     phoneAfter: 'On the phone you can read every line, add ideas and to-dos with the box at the bottom (pick a line, or start with #line name), and copy a prompt for an agent from a line\'s panel.',
     start: '▶ Start', startTitle: 'Start a Claude Code session on this line on your computer, with Remote Control on, so you can follow and approve it in the Claude app', startShow: 'Show it',
@@ -1582,7 +1582,7 @@ kind can be agent, idea, task, decision or note. Use a short thread name and kee
     focusNoGroups: '还没有分组。在画布上选中几条线点「编组」，或者在线面板里填写分组。', groupUngroup: '解散分组',
     threadGroup: '分组', threadGroupPh: '无', multiGroup: '编组', multiGroupPh: '分组名称', tGroupNeedName: '先填分组名称',
     tGrouped: (n, g) => `${n} 条线已放进「${g}」`, tUngrouped: '分组已解散，线都还在', tGroupRenamed: (n, g) => `${n} 条线现在在「${g}」`, groupJoinQ: (g, n) => `已经有「${g}」这个组。把这 ${n} 条线并进去？`, groupJoin: '并入',
-    menuSync: '和其他电脑同步', menuAway: on => `其他电脑的会话：${on ? '显示中' : '已关闭'}`, menuUpdate: n => `更新到最新版（${n} 个新改动）`, tUpdating: '正在更新，页面一会儿会自己刷新', tUpdateFail: e => `没有更新：${e}`, tUpdateHere: '在运行画布的那台电脑上执行 trace-canvas update', menuAwayGit: on => `其他电脑的提交改动：${on ? '通过 ssh 读取' : '已关闭'}`, tAwayGit: on => on ? '这台电脑上没有克隆的提交，会通过 ssh 到它所在的电脑上读改动' : '不再通过 ssh 读其他电脑的提交改动', tAway: on => on ? '实时栏会显示其他电脑上正在跑的会话（每 15 秒通过 ssh 读一次）' : '已关闭其他电脑的会话', menuPhone: '在手机上打开', menuBranchScreen: '全屏只看分支', bsExit: '退出全屏', phoneTitle: '在手机上打开',
+    menuSync: '和其他电脑同步', menuAway: on => `其他电脑的会话：${on ? '显示中' : '已关闭'}`, menuUpdate: n => `更新到最新版（${n} 个新改动）`, tUpdating: '正在更新，页面一会儿会自己刷新', tUpdateFail: e => `没有更新：${e}`, tUpdateHere: '在运行画布的那台电脑上执行 trace-canvas update', menuAwayGit: on => `其他电脑的提交改动：${on ? '通过 ssh 读取' : '已关闭'}`, tAwayGit: on => on ? '这台电脑上没有克隆的提交，会通过 ssh 到它所在的电脑上读改动' : '不再通过 ssh 读其他电脑的提交改动', tAway: on => on ? '实时栏会显示其他电脑上正在跑的会话（每 15 秒通过 ssh 读一次）' : '已关闭其他电脑的会话', menuPhone: '在手机上打开', menuBranchScreen: '全屏只看分支', strandsOn: '每个 agent 一股', strandsOff: '折叠回一根线', strandsTip: '在分支图里把这条线上的每个 agent（按角色，没有就按会话）画成单独的一股', strandsFold: n => `折叠 ${n}`, bsExit: '退出全屏', phoneTitle: '在手机上打开',
     phoneIntro: '用手机相机扫这个二维码。手机要装 Tailscale，并登录和这台电脑相同的账号。地址里带着密钥，不要发给别人。',
     phoneAfter: '在手机上可以看每条线，用底部的输入框加想法和待办（选一条线，或者以 #线名 开头），也可以在线的面板里复制一段给 agent 的提示。',
     start: '▶ 开始', startTitle: '在电脑上为这条线开一个 Claude Code 会话（开着 Remote Control），在 Claude app 里就能跟进和批准', startShow: '查看',
@@ -1787,7 +1787,7 @@ const COLS = ['threads', 'commits', 'edges'];
 const S = {
   threads: new Map(), commits: new Map(), edges: new Map(),
   view: 'canvas', sel: null, ui: {}, q: '',
-  kinds: new Set(ls.get('tc.kinds', [])), lanesOpen: ls.get('tc.lanesOpen', false), gitLevel: ls.get('tc.gitLevel', 0), // record kinds picked in the Branches legend; empty = all
+  kinds: new Set(ls.get('tc.kinds', [])), lanesOpen: ls.get('tc.lanesOpen', false), strands: ls.get('tc.strands', []), /* lines drawn one strand per agent in Branches */ gitLevel: ls.get('tc.gitLevel', 0), // record kinds picked in the Branches legend; empty = all
   glDraft: {}, glEdit: null, // Goals page: half-typed to-dos per line; the to-do id (or goal:<line>) being edited
   hideDone: ls.get('tc.hideDone', false), showMerged: ls.get('tc.showMerged', true),
   cam: { x: 40, y: 40, z: 1 }, fitted: false,
@@ -3425,25 +3425,79 @@ function gitLanes(ids, info, parentOf, groupOf) {
   return { lane: new Map([...colOf].map(([id, c]) => [id, cols.indexOf(c)])), n: cols.length };
 }
 // </lanes>
+// Strands (the line's panel → "One strand per agent"): a line several agents work on, drawn as one strand per agent and
+// folded back into one line. Only the drawing changes: a strand is a line made up here (id "<line>~<key>") from the
+// line's records, forked off it at its last record before the strand's first. Which strand a record is on:
+// - a record a session logged (session, or fromSession for the MCP tools): that session's role, else that session when
+//   it is on this line; a session on another line (the coordinator) or no session (the person, older records): the trunk;
+// - a to-do: the role it is for, else the role that ticked it, else the one strand of its assignee's kind;
+// - forks and merges: the trunk.
+// Folded (the default), renderGit runs as before: nothing here is used.
+const tidOfAll = tidOf, threadAll = getThread;
+function setStrands(tid, on) { const s = new Set(S.strands || []); if (on) s.add(tid); else s.delete(tid); S.strands = [...s]; ls.set('tc.strands', S.strands); if (on) setView('git'); render(); }
+function strandsOf(open) {
+  const of = new Map(), vt = new Map(), tip = new Map(), kids = new Map();
+  if (!open.size) return { of, vt, tip, kids };
+  const all = byThread(), ses = new Map((S.sessions || []).map(x => [x.id, x]));
+  for (const x of S.live || []) if (!ses.has(x.id)) ses.set(x.id, { id: x.id, agent: x.agent, thread: x.threadId, role: x.role });
+  for (const tid of open) {
+    const th = S.threads.get(tid), cs = all.get(tid);
+    if (!th || !cs) continue;
+    const names = new Map(), sKey = s => (s.role && !isMainRole(s.role) ? 'r:' + s.role.name : s.thread === tid ? 's:' + s.id : '');
+    const note = (k, name, role) => { if (k && !names.has(k)) names.set(k, { name, role }); return k; };
+    const bySession = c => { const s = ses.get(c.session || c.fromSession); if (!s) return ''; const k = sKey(s); return note(k, k.startsWith('r:') ? s.role.name : isMainRole(s.role) && s.role ? t('roleMain') : `${s.agent || 'agent'} ${s.id.slice(0, 6)}`, k.startsWith('r:') ? s.role : null); };
+    const keys = new Map();
+    for (const c of cs) {
+      if (c.kind === 'fork' || c.kind === 'merge') continue;
+      if (c.kind === 'task') { const r = c.role && !/^(主力|main)$/i.test(c.role) ? c.role : c.doneRole || ''; if (r) keys.set(c.id, note('r:' + r, r, ((S.sessions || []).find(x => x.thread === tid && x.role && x.role.name === r) || {}).role || null)); continue; }
+      // A record keeps the role its logger had then (trace_log stores it); else the session's role now.
+      const k = c.role && !/^(主力|main)$/i.test(c.role) ? note('r:' + c.role, c.role, ((S.sessions || []).find(x => x.thread === tid && x.role && x.role.name === c.role) || {}).role || null) : bySession(c); if (k) keys.set(c.id, k);
+    }
+    // A to-do with only an assignee: the one strand of that agent's kind, when there is one.
+    for (const c of cs) if (c.kind === 'task' && !keys.has(c.id) && c.assignee) {
+      const ks = [...new Set([...keys].filter(([id]) => { const o = S.commits.get(id), s = o && ses.get(o.session || o.fromSession); return s && agentKeyOf(s.agent) === c.assignee; }).map(([, k]) => k))];
+      if (ks.length === 1) keys.set(c.id, ks[0]);
+    }
+    if (new Set(keys.values()).size < 2) continue; // one agent: nothing to split
+    const list = [];
+    for (const [k, { name, role }] of names) {
+      const mine = cs.filter(c => keys.get(c.id) === k);
+      if (!mine.length) continue;
+      const id = tid + '~' + k, before = cs.filter(c => !keys.has(c.id) && c.ts < mine[0].ts).pop();
+      vt.set(id, { id, name: `${th.name} · ${name}`, color: role ? markOf(role, th.color)[1] : th.color, status: th.status, group: th.group, parent: tid, strandOf: tid, ...(before ? { forkOf: before.id } : {}) });
+      for (const c of mine) of.set(c.id, id);
+      list.push(id);
+    }
+    kids.set(tid, list);
+    // A running session's mark sits on its strand.
+    for (const x of S.live || []) if (x.threadId === tid) { const s = ses.get(x.id), k = s && sKey(s); if (k && vt.has(tid + '~' + k)) tip.set(x.id, tid + '~' + k); }
+  }
+  return { of, vt, tip, kids };
+}
 function renderGit() {
+  const ST = strandsOf(new Set((S.strands || []).filter(id => S.threads.has(id))));
+  // Inside the Branches view a strand is a line of its own; clicks and "the chosen line" still go to the real line.
+  const tidOf = c => ST.of.get(c.id) || tidOfAll(c), getThread = id => ST.vt.get(id) || threadAll(id), realT = id => (ST.vt.get(id) || {}).strandOf || id;
   const by = byThread();
+  if (ST.vt.size) for (const [tid, ids] of ST.kids) { by.set(tid, (by.get(tid) || []).filter(c => !ST.of.has(c.id))); for (const id of ids) by.set(id, [...S.commits.values()].filter(c => ST.of.get(c.id) === id).sort((a, b) => a.ts - b.ts)); }
   // Jump to (locate): the record's line is drawn whatever its state (folded, merged in, archived, outside the focus)
   // and its row is kept whatever the kind filter and the zoom level, until something else is picked.
   const spot = S.gitSpot && S.commits.get(S.gitSpot), spotT = spot ? tidOf(spot) : null;
   const visible = new Set(viewLines(th => !isFolded(th) && mergedShown(th)).map(th => th.id));
   if (spotT) visible.add(spotT);
+  for (const [tid, ids] of ST.kids) if (visible.has(tid)) ids.forEach(id => visible.add(id));
   // The kind filter drops rows here (forks and merges stay so lines keep their shape); search only dims.
   const kindOk = c => !S.kinds.size || S.kinds.has(c.kind) || c.kind === 'fork' || c.kind === 'merge' || c === spot;
   const lvl = S.gitLevel, inView = [...S.commits.values()].filter(c => visible.has(tidOf(c)) && kindOk(c));
   const list = inView.sort((a, b) => b.ts - a.ts), isBead = c => !gitKeep(c, lvl);
   // Live tips: sessions working on a visible line right now take the top rows, above its newest record.
-  const tips = S.live.filter(s => s.threadId && visible.has(s.threadId));
+  const tips = S.live.filter(s => s.threadId && visible.has(s.threadId)).map(s => (ST.tip.has(s.id) ? { ...s, threadId: ST.tip.get(s.id) } : s));
   const body = $('#git-body'), legend = $('#git-legend'), gz = $('#g-zoom');
   gz.style.setProperty('--i', lvl); gz.classList.remove('is-drag');
   for (const b of gz.querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.glevel === lvl);
   if (!list.length && !tips.length) { body.innerHTML = ''; legend.innerHTML = ''; return; }
   const tipLines = new Set(tips.map(s => s.threadId));
-  const laneOrder = [INBOX, ...orderedThreads().map(th => th.id)].filter(id => visible.has(id) && (by.has(id) || tipLines.has(id)));
+  const laneOrder = [INBOX, ...orderedThreads().flatMap(th => [th.id, ...(ST.kids.get(th.id) || [])])].filter(id => visible.has(id) && ((by.get(id) || []).length || tipLines.has(id)));
   const row = new Map(list.map((c, i) => [c.id, i + tips.length]));
   // Rows each line takes up: it runs over every row inside its own time span (so it stays whole when the kind
   // filter hides its records), plus its live tips, the row its fork curve leaves from, the row its merge curve
@@ -3495,8 +3549,10 @@ function renderGit() {
   const selT = selThreadId();
   const selC = S.sel && S.sel.type === 'commit' ? S.sel.id : null;
   legend.classList.toggle('open', !!S.lanesOpen);
-  const chipIds = laneOrder.filter(id => getThread(id).status !== 'merged' && !isHidden(getThread(id)));
-  legend.innerHTML = `<span class="legend-label">${esc(t('legend'))}</span><span class="lane-chips">` + chipIds.map(id => {
+  const chipIds = laneOrder.filter(id => !ST.vt.has(id) && getThread(id).status !== 'merged' && !isHidden(getThread(id)));
+  // An unfolded line: a chip that folds it back.
+  const foldChips = [...ST.kids.keys()].filter(id => laneOrder.includes(id) || (ST.kids.get(id) || []).some(v => laneOrder.includes(v))).map(id => `<button class="lane-chip" data-strands-fold="${esc(id)}" style="--c:${threadAll(id).color}"><i></i>${esc(t('strandsFold', threadAll(id).name))}</button>`).join('');
+  legend.innerHTML = `<span class="legend-label">${esc(t('legend'))}</span><span class="lane-chips">` + foldChips + chipIds.map(id => {
     const th = getThread(id);
     return `<button class="lane-chip ${selT === id ? 'is-sel' : ''}" data-tid="${esc(id)}" style="--c:${th.color}"><i></i>${esc(th.name)}<span class="mono" style="color:var(--faint);font-size:11px">${(by.get(id) || []).length}</span></button>`;
   }).join('') + `</span><button class="lane-chip lane-more" data-lanes-toggle>${esc(S.lanesOpen ? t('lanesLess') : t('lanesAll', chipIds.length))}</button><span class="legend-label" style="margin-left:10px">${esc(t('legendKinds'))}</span>` + USER_KINDS.map(k => `<button class="lane-chip kind-chip ${S.kinds.has(k) ? 'is-sel' : ''}" data-kind="${k}" title="${esc(kindLabel(k))}" aria-label="${esc(kindLabel(k))}" aria-pressed="${S.kinds.has(k)}">${mini(k, 'var(--ink)', false)}<span>${esc(kindLabel(k))}</span></button>`).join('') + `<span class="legend-actors">${ACTOR_ICON.human ? `<span class="actor a-human">${ACTOR_ICON.human}</span>${esc(t('actorHuman'))}` : ''}<span class="actor a-agent" style="margin-left:8px">${ACTOR_ICON.agent}</span>${esc(t('actorAgent'))}</span>`;
@@ -3506,7 +3562,7 @@ function renderGit() {
     const { span, myTips, ys } = info.get(id);
     const x = lx(lane.get(id));
     // Each line is one group with a wide invisible stroke to click (no wider than the gap, so a click can't land on the neighbour).
-    svg += `<g class="ln${selT ? (selT === id ? ' on' : ' off') : ''}" data-tid="${esc(id)}">`;
+    svg += `<g class="ln${selT ? (selT === realT(id) ? ' on' : ' off') : ''}" data-tid="${esc(realT(id))}">`;
     if (ys.length) svg += `<line class="lane-hit" x1="${x}" y1="${ry(Math.min(...ys)) - 8}" x2="${x}" y2="${ry(Math.max(...ys)) + 8}" stroke-width="${Math.min(14, LW - 2)}"><title>${esc(th.name)}</title></line>`;
     if (span.length) {
       const top = span[0], bot = span[span.length - 1];
@@ -3516,11 +3572,11 @@ function renderGit() {
     } else if (myTips.length > 1) svg += `<line class="lane-live" x1="${x}" y1="${ry(Math.min(...myTips))}" x2="${x}" y2="${ry(Math.max(...myTips))}" style="stroke:${th.color}"/>`;
     svg += '</g>';
   }
-  const off = tid => (selT && tid !== selT ? ' off' : '');
-  const off2 = (a, b) => (selT && a !== selT && b !== selT ? ' off' : ''); // a fork or merge stays bright if either end is the chosen line
+  const off = tid => (selT && realT(tid) !== selT ? ' off' : '');
+  const off2 = (a, b) => (selT && realT(a) !== selT && realT(b) !== selT ? ' off' : ''); // a fork or merge stays bright if either end is the chosen line
   // Each running session's mark (its role's shape and colour; the main agent a dot in the line's colour), its state a ring.
   tips.forEach((s, i) => { const [sh, c] = markOf(s.role, getThread(s.threadId).color); svg += `<g data-sid="${esc(s.id)}" class="tipg st-${esc(s.status)} ${off(s.threadId)}" transform="translate(${lx(lane.get(s.threadId))} ${ry(i)})"><circle class="tip-ring" r="11"/><g class="tip" style="fill:${c}">${ROLE_PATH[sh]}</g></g>`; });
-  for (const th of S.threads.values()) {
+  for (const th of [...S.threads.values(), ...ST.vt.values()]) {
     if (!th.forkOf || !lane.has(th.id)) continue;
     const fc = S.commits.get(th.forkOf);
     if (!fc || !row.has(fc.id) || !lane.has(tidOf(fc))) continue;
@@ -3576,8 +3632,8 @@ ${machineTag(s.away && s.machine)}
   const rows = tipRows + list.map((c, i) => {
     const th = getThread(tidOf(c));
     if (isBead(c)) { const r = runs.get(i); return r ? `<div class="g-row g-mini" style="height:${r.h}px;padding-left:${gw + 6}px">${r.n >= 5 ? `<span class="g-more mono">+${r.n}</span>` : ''}</div>` : ''; } // one spacer for the whole stretch
-    if (gitSub(c, lvl)) return `<div class="g-row g-sub ${selT && tidOf(c) !== selT ? 'is-other' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-cid="${esc(c.id)}" style="height:${SUB}px;padding-left:${gw + 6}px"><span class="g-check">✓</span><span class="g-title">${esc(c.title)}</span><span class="g-ago">${fmtShort(c.ts)}</span></div>`;
-    return `<div class="g-row k-${c.kind} ${c.done ? 'done' : ''} ${selT && tidOf(c) !== selT ? 'is-other' : ''} ${c.id === selC ? 'is-sel' : ''} ${c.id === S.gitSpot ? 'is-spot' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-cid="${esc(c.id)}" style="padding-left:${gw + 6}px">
+    if (gitSub(c, lvl)) return `<div class="g-row g-sub ${selT && realT(tidOf(c)) !== selT ? 'is-other' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-cid="${esc(c.id)}" style="height:${SUB}px;padding-left:${gw + 6}px"><span class="g-check">✓</span><span class="g-title">${esc(c.title)}</span><span class="g-ago">${fmtShort(c.ts)}</span></div>`;
+    return `<div class="g-row k-${c.kind} ${c.done ? 'done' : ''} ${selT && realT(tidOf(c)) !== selT ? 'is-other' : ''} ${c.id === selC ? 'is-sel' : ''} ${c.id === S.gitSpot ? 'is-spot' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-cid="${esc(c.id)}" style="padding-left:${gw + 6}px">
       ${c.kind === 'fork' || c.kind === 'merge' ? '<span class="actor"></span>' : actorMark(c, th.color)}
       <span class="g-title">${starMark(c)}${esc(c.title)}</span>
       ${c.agent ? `<span class="agent-tag">${esc(c.agent)}</span>` : ''}${machineTag(c.machine)}
@@ -3615,6 +3671,7 @@ $('#git-scroll').addEventListener('click', e => {
   }
   const sl = e.target.closest('[data-git-slide]');
   if (sl) { const pane = $('#git-body .git-pane'); pane.scrollBy({ left: +sl.dataset.gitSlide * pane.clientWidth * 0.8, behavior: CALM.matches ? 'auto' : 'smooth' }); return; }
+  const sf = e.target.closest('[data-strands-fold]'); if (sf) { setStrands(sf.dataset.strandsFold, false); return; }
   if (e.target.closest('[data-lanes-toggle]')) { S.lanesOpen = !S.lanesOpen; ls.set('tc.lanesOpen', S.lanesOpen); render(); return; }
   const kc = e.target.closest('[data-kind]');
   if (kc) { const k = kc.dataset.kind; S.kinds.has(k) ? S.kinds.delete(k) : S.kinds.add(k); ls.set('tc.kinds', [...S.kinds]); render(); return; }
@@ -4585,6 +4642,7 @@ function threadDetail(th) {
       </div>`}
       ${mergedCells(th.id)}
       ${lineSessions(th.id)}
+      ${!isInbox && (S.strands || []).includes(th.id) ? `<button class="btn" data-act="strands" data-on="0">${esc(t('strandsOff'))}</button>` : !isInbox && strandsOf(new Set([th.id])).kids.has(th.id) ? `<button class="btn" data-act="strands" data-on="1" title="${esc(t('strandsTip'))}">${esc(t('strandsOn'))}</button>` : ''}
       <div class="sec-label">${esc(t('stations'))}</div>
       ${items ? `<ol class="d-strip" style="--c:${th.color}">${items}</ol>` : `<p style="margin:0;color:var(--faint)">${esc(t('noRecordsYet'))}</p>`}
       ${cs.length > 40 ? `<p style="margin:0;color:var(--faint);font-size:12px">${esc(t('only40'))}</p>` : ''}
@@ -4711,6 +4769,7 @@ detail.addEventListener('click', e => {
     case 'goto-commit': select({ type: 'commit', id: b.dataset.cid }); break;
     // Jump to: the Branches view, at this record's row. On a phone the record page (and Goals under it) closes so the
     // graph shows; on a computer the panel stays beside it.
+    case 'strands': setStrands(selThreadId(), b.dataset.on === '1'); break;
     case 'locate':
       S.gitSpot = b.dataset.cid; S.gitSpotGo = true;
       if (S.sheet) closeSheet();

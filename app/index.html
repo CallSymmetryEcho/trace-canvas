@@ -4984,7 +4984,7 @@ qSug.addEventListener('mousedown', e => { e.preventDefault(); pickQ(qRows[(e.tar
 // screen where the browser lets it (not an iPhone's Safari) and keeps the screen on where it may (a wake lock needs
 // https or localhost; over plain http on the home network the phone's own auto-lock applies).
 let bsLock = null;
-const bsWake = async () => { try { if (S.branchScreen && navigator.wakeLock && !document.hidden) bsLock = await navigator.wakeLock.request('screen'); } catch { bsLock = null; } };
+const bsWake = async () => { try { if (S.branchScreen && navigator.wakeLock && !document.hidden) bsLock = await navigator.wakeLock.request('screen'); } catch { bsLock = null; } }; // refused (low battery, not allowed): the phone's own auto-lock applies
 function branchScreen(on) {
   if (!!S.branchScreen === on) return;
   S.branchScreen = on;
@@ -4994,12 +4994,12 @@ function branchScreen(on) {
     if (S.sheet) closeSheet();
     if (S.history) openHistory(false);
     setView('git'); // an open panel stays as it is under this screen: closing it here would go back in history, out of the screen
-    try { history.pushState({ tcBranchScreen: 1 }, ''); } catch {}
-    const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    try { history.pushState({ tcBranchScreen: 1 }, ''); } catch {} // a sandboxed frame may refuse: then only the button and Esc end it
+    const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {}); // refused (an iPhone, no tap behind it): the screen still fills the page
     bsWake();
   } else {
-    if (bsLock) { bsLock.release().catch(() => {}); bsLock = null; }
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (bsLock) { bsLock.release().catch(() => {}); bsLock = null; } // released already (the page was hidden): nothing to do
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); // left already (the browser's own Esc)
     if (history.state && history.state.tcBranchScreen) history.back();
     render();
   }

@@ -18,7 +18,7 @@ import { MAIN, roleText, setRole } from './roles.mjs';
 import { applyRetro, askAgent, retroRecord, runRetro } from './retro.mjs';
 import { AGENTS, deliverRow, focusTab, openTerminal, terminalCommand } from './agents.mjs';
 import { draftLessons, rememberLesson } from './lessons.mjs';
-import { askSync, otherMachines, remoteLive } from './remote.mjs';
+import { askSync, otherMachines, remoteLive, withRoles } from './remote.mjs';
 import { repoHead, staleAgainst } from './version.mjs';
 import { commitDiff, commitInfo, explainCommit, pullFile, readLinkedImage, readLinkedMd } from './git-view.mjs';
 import { autopilotSig, syncSoon, syncStatus } from './sync.mjs';
@@ -171,7 +171,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         for (const s of all) if (s.threadId) n[s.threadId] = (n[s.threadId] || 0) + 1;
         const ctx = agentContext(d, process.env, m => ({ sessions: (away.find(x => x.machine === m) || { sessions: [] }).sessions }));
         const lineAgents = Object.fromEntries(Object.keys(n).filter(t => n[t] > 1).map(t => [t, lineAgent(d, t, {}, ctx)]).filter(x => x[1]));
-        return send(res, 200, { ...l, away, lineAgents });
+        return send(res, 200, { ...l, away: withRoles(d, away), lineAgents });
       }
       // A report a record links (a local .md file), for the reader. Only files some record links, so the page
       // cannot be used to read anything else on the computer.

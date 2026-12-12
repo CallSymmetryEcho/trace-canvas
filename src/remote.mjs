@@ -58,3 +58,6 @@ export function remotePrompts(machine, ids) {
     return { error: String((e.stderr && String(e.stderr).trim()) || e.message || e).split('\n').filter(Boolean).pop().slice(0, 160) };
   }
 }
+
+/** Another machine's running sessions with their roles: `live --json` there does not send them, the synced sessions here have them. */
+export const withRoles = (d, away) => away.map(m => ({ ...m, sessions: m.sessions.map(s => { const r = s.role || (d.sessions?.[s.id] || {}).role; return r ? { ...s, role: r } : s; }) }));

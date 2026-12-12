@@ -300,3 +300,29 @@ test('a line is found by its name in full- or half-width form and with any run o
   for (const [a, b] of [['实验①', '实验1'], ['第Ⅱ部分', '第II部分'], ['H₂O 测定', 'H2O 测定']]) assert.notEqual(ensureThread(d, a), ensureThread(d, b), b);
   assert.equal(ensureThread(d, '论文\u3000天气'), ensureThread(d, '论文 天气'));
 });
+
+test('another machine\'s running sessions come to the page with the roles synced here (its rows show their marks)', async () => {
+  process.env.TRACE_CANVAS_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-srv-away-role-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-ssh-')), keep = process.env.PATH;
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\necho '[{"id":"s1","status":"idle"},{"id":"s2","status":"idle"}]'\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${keep}`;
+  const role = { name: '盲审', does: '只审不改', mark: 'triangle/purple' };
+  const d = emptyData(); d.sessions = { s1: { machine: 'lab-pc', role } };
+  fs.writeFileSync(path.join(process.env.TRACE_CANVAS_HOME, 'data.json'), JSON.stringify(d));
+  writeConfig({ ...readConfig(), awayLive: true, machine: 'here' });
+  const { startServer } = await import('../src/server.mjs');
+  const { server, url } = await startServer({ port: 0 });
+  const http = await import('node:http');
+  const sse = http.get(url + 'api/events', r => r.on('data', () => {}));
+  sse.on('error', () => {}); // ended by destroy() below
+  try {
+    let away = [];
+    for (let i = 0; i < 30 && !away.length; i++) { await new Promise(r => setTimeout(r, 100)); away = (await (await fetch(url + 'api/live')).json()).away; }
+    assert.deepEqual(away[0].sessions.map(s => s.role ? s.role.mark : null), ['triangle/purple', null]);
+  } finally {
+    process.env.PATH = keep;
+    sse.destroy();
+    server.closeAllConnections && server.closeAllConnections(); server.close();
+    fs.unwatchFile(path.join(process.env.TRACE_CANVAS_HOME, 'data.json'));
+  }
+});

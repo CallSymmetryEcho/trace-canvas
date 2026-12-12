@@ -262,7 +262,7 @@ body.history-open .hist-btn span { display: inline; }
 .hist-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .history { --h-glass: color-mix(in srgb, var(--surface) 32%, transparent); --h-edge: color-mix(in srgb, #fff 62%, transparent); --h-hi: rgba(255,255,255,.8); --h-sheen: rgba(255,255,255,.5);
   --h-shadow: 0 1px 1px rgba(20,24,28,.04), 0 18px 40px -8px rgba(20,24,28,.18);
-  position: fixed; left: 0; right: 0; bottom: 0; top: var(--top-h, 56px); z-index: 48; overflow: auto; overscroll-behavior: contain;
+  position: fixed; left: 0; right: 0; bottom: 0; top: var(--top-h, 56px); z-index: 35; overflow: auto; overscroll-behavior: contain;
   background: var(--bg) radial-gradient(circle, color-mix(in srgb, var(--ink) 13%, transparent) 1.2px, transparent 1.6px) 0 0 / 22px 22px; }
 :root[data-theme="dark"] .history { --h-glass: color-mix(in srgb, var(--surface) 40%, transparent); --h-edge: rgba(255,255,255,.12); --h-hi: rgba(255,255,255,.12); --h-sheen: rgba(255,255,255,.07); --h-shadow: 0 1px 1px rgba(0,0,0,.3), 0 18px 44px -8px rgba(0,0,0,.55); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .history { --h-glass: color-mix(in srgb, var(--surface) 40%, transparent); --h-edge: rgba(255,255,255,.12); --h-hi: rgba(255,255,255,.12); --h-sheen: rgba(255,255,255,.07); --h-shadow: 0 1px 1px rgba(0,0,0,.3), 0 18px 44px -8px rgba(0,0,0,.55); } }
@@ -517,18 +517,25 @@ body.history-open .hist-btn span { display: inline; }
 .strand-label { height: 30px; font-size: 13px; padding-left: 9px; }
 .strand-label span, .strand-owner b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strand-label svg { flex: none; }
+@media(max-width:760px) { .strand-label span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.12; } }
 .strand-label:nth-child(2) { font-weight: 700; }
 .strand-axis svg { display: block; } .strand-track [data-cid] { cursor: pointer; }
 .strand-times { justify-content: space-between; padding: 0 8px; font: 10px var(--f-mono); color: var(--muted); }
 .strand-owner { max-width: 150px; flex: none; }
-@media(max-width:760px) { .strand-sheet { padding: 8px 14px; } .strand-plot { grid-template-columns: 76px minmax(0,1fr); } .strand-owner { max-width: 72px; } .strand-label { gap: 3px; padding-left: 5px; font-size: 12px; } }
+@media(max-width:760px) { .strand-sheet { padding: 8px 14px; } .strand-plot { grid-template-columns: 104px minmax(0,1fr); } .strand-owner { max-width: 72px; } .strand-label { gap: 3px; padding-left: 5px; font-size: 12px; } }
+/* Each track unfolds from the trunk. The labels keep their size and the records below lay out once. */
 @media(prefers-reduced-motion:no-preference) {
-  .strand-panel.opening, .strand-panel.closing { animation: strand-space .46s cubic-bezier(.22,.8,.28,1) both; }
-  .opening .strand-plot, .closing .strand-plot { transform-origin: 50% 20px; animation: strand-fan .46s cubic-bezier(.22,.8,.28,1) both; }
-  .strand-panel.closing, .closing .strand-plot { animation-direction: reverse; animation-duration: .32s; }
+  .strand-panel.queued .strand-track { transform-origin: 0 15px; transform: scaleY(0); }
+  .strand-panel.queued .strand-label { opacity: 0; }
+  .opening .strand-track, .closing .strand-track { transform-origin: 0 15px; animation: strand-fan 400ms cubic-bezier(.22,.7,.3,1) var(--lag) both; }
+  .opening .strand-label, .closing .strand-label { animation: strand-ink 360ms ease both; }
+  .closing .strand-track, .closing .strand-label { animation-direction: reverse; animation-duration: 260ms; }
 }
-@keyframes strand-space { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
-@keyframes strand-fan { from { transform: scaleY(.025); opacity: .5; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes strand-fan { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes strand-ink { from { opacity: 0; } to { opacity: 1; } }
+.strand-ring { width: 10px; height: 10px; margin: 1px; flex: none; border: 1.5px solid var(--muted); border-radius: 50%; }
+.strand-more { min-height: 32px; }
+.strand-owner + .agent-tag { display: none; }
 .git-scroll { position: absolute; inset: 0; overflow: auto; }
 .git-legend {
   position: sticky; top: 0; z-index: 3; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
@@ -607,9 +614,9 @@ body.hist-peek #capture { display: none; }
 .git-svg [data-cid] { cursor: pointer; }
 /* Choosing a line (click it, or its chip) brings it forward and fades the rest. */
 .git-svg .lane-hit { stroke: transparent; pointer-events: stroke; cursor: pointer; }
-.git-svg .ln:hover .lane, .git-svg .ln.on .lane { stroke-width: 5; }
-.git-svg .off { opacity: .18; }
-.g-row.is-other { opacity: .45; }
+.git-svg .ln:hover .lane, .line-picked .git-svg .ln.on .lane { stroke-width: 5; }
+.line-picked .git-svg .off { opacity: .18; }
+.line-picked .g-row.is-other { opacity: .45; }
 .g-row {
   /* border-box: the row is exactly ROW tall with its border, so each title stays level with its station */
   display: flex; align-items: center; gap: 10px; height: 44px; box-sizing: border-box; border-bottom: 1px solid var(--rule-soft);
@@ -852,7 +859,7 @@ body.read-page .sheet { width: min(860px, 100%); }
 .capture {
   display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: flex-end;
   padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
-  background: var(--surface); border-top: 1px solid var(--rule); position: relative; z-index: 48;
+  background: var(--surface); border-top: 1px solid var(--rule); position: relative; z-index: 35;
 }
 .cap-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .cap-thread { position: relative; display: inline-flex; align-items: center; }
@@ -1425,7 +1432,7 @@ const I18N = {
     focusNoGroups: 'No groups yet. Select lines on the canvas and press Group, or fill in a group in a line\'s panel.', groupUngroup: 'Ungroup',
     threadGroup: 'Group', threadGroupPh: 'None', multiGroup: 'Group', multiGroupPh: 'Group name', tGroupNeedName: 'Type a group name first',
     tGrouped: (n, g) => `${n} line${n === 1 ? '' : 's'} in "${g}"`, tUngrouped: 'Group dissolved; the lines stay', tGroupRenamed: (n, g) => `${n} line${n === 1 ? '' : 's'} now in “${g}”`, groupJoinQ: (g, n) => `There is a group “${g}” already. Put these ${n} line${n === 1 ? '' : 's'} into it?`, groupJoin: 'Join it',
-    menuSync: 'Sync with other machines', menuAway: on => `Other machines' sessions: ${on ? 'shown' : 'off'}`, menuUpdate: n => `Update to the newest version (${n} new)`, tUpdating: 'Updating… the page reloads in a moment', tUpdateFail: e => `Not updated: ${e}`, tUpdateHere: 'Run trace-canvas update on the computer that runs the canvas', menuAwayGit: on => `Other machines' changes: ${on ? 'read over ssh' : 'off'}`, tAwayGit: on => on ? 'A commit made on another machine, with no clone here, is read from that machine over ssh' : 'Other machines\' changes are no longer read over ssh', tAway: on => on ? 'The live bar now shows sessions running on your other machines (read over ssh every 15 s)' : 'Other machines\' sessions are off', menuPhone: 'Open on your phone', menuBranchScreen: 'Full screen: branches only', strandAgents: n => `${n} agents`, strandTrunk: 'Trunk', strandClose: 'Fold strands', strandsOn: 'Expand agents by time', strandsOff: 'Fold the agents back into one line', strandsTip: 'In Branches, draw each agent on this line (by its role, else its session) as a strand of its own', bsExit: 'Exit full screen', phoneTitle: 'Open on your phone',
+    menuSync: 'Sync with other machines', menuAway: on => `Other machines' sessions: ${on ? 'shown' : 'off'}`, menuUpdate: n => `Update to the newest version (${n} new)`, tUpdating: 'Updating… the page reloads in a moment', tUpdateFail: e => `Not updated: ${e}`, tUpdateHere: 'Run trace-canvas update on the computer that runs the canvas', menuAwayGit: on => `Other machines' changes: ${on ? 'read over ssh' : 'off'}`, tAwayGit: on => on ? 'A commit made on another machine, with no clone here, is read from that machine over ssh' : 'Other machines\' changes are no longer read over ssh', tAway: on => on ? 'The live bar now shows sessions running on your other machines (read over ssh every 15 s)' : 'Other machines\' sessions are off', menuPhone: 'Open on your phone', menuBranchScreen: 'Full screen: branches only', strandAgents: n => `${n} agent strands`, strandIndex: n => 'Record ' + n, strandMore: n => '+' + n + ' more', strandFewer: 'Show fewer', strandTrunk: 'Trunk', strandClose: 'Fold strands', strandsOn: 'Expand agents by time', strandsOff: 'Fold the agents back into one line', strandsTip: 'In Branches, draw each agent on this line (by its role, else its session) as a strand of its own', bsExit: 'Exit full screen', phoneTitle: 'Open on your phone',
     phoneIntro: 'Scan this with the phone camera. The phone needs Tailscale, signed in to the same account as this computer. The address carries a key: keep it to yourself.',
     phoneAfter: 'On the phone you can read every line, add ideas and to-dos with the box at the bottom (pick a line, or start with #line name), and copy a prompt for an agent from a line\'s panel.',
     start: '▶ Start', startTitle: 'Start a Claude Code session on this line on your computer, with Remote Control on, so you can follow and approve it in the Claude app', startShow: 'Show it',
@@ -1607,7 +1614,7 @@ kind can be agent, idea, task, decision or note. Use a short thread name and kee
     focusNoGroups: '还没有分组。在画布上选中几条线点「编组」，或者在线面板里填写分组。', groupUngroup: '解散分组',
     threadGroup: '分组', threadGroupPh: '无', multiGroup: '编组', multiGroupPh: '分组名称', tGroupNeedName: '先填分组名称',
     tGrouped: (n, g) => `${n} 条线已放进「${g}」`, tUngrouped: '分组已解散，线都还在', tGroupRenamed: (n, g) => `${n} 条线现在在「${g}」`, groupJoinQ: (g, n) => `已经有「${g}」这个组。把这 ${n} 条线并进去？`, groupJoin: '并入',
-    menuSync: '和其他电脑同步', menuAway: on => `其他电脑的会话：${on ? '显示中' : '已关闭'}`, menuUpdate: n => `更新到最新版（${n} 个新改动）`, tUpdating: '正在更新，页面一会儿会自己刷新', tUpdateFail: e => `没有更新：${e}`, tUpdateHere: '在运行画布的那台电脑上执行 trace-canvas update', menuAwayGit: on => `其他电脑的提交改动：${on ? '通过 ssh 读取' : '已关闭'}`, tAwayGit: on => on ? '这台电脑上没有克隆的提交，会通过 ssh 到它所在的电脑上读改动' : '不再通过 ssh 读其他电脑的提交改动', tAway: on => on ? '实时栏会显示其他电脑上正在跑的会话（每 15 秒通过 ssh 读一次）' : '已关闭其他电脑的会话', menuPhone: '在手机上打开', menuBranchScreen: '全屏只看分支', strandAgents: n => `${n} 位 agent`, strandTrunk: '主线', strandClose: '收起分股', strandsOn: '按时间展开 agent', strandsOff: '折叠回一根线', strandsTip: '在分支图里把这条线上的每个 agent（按角色，没有就按会话）画成单独的一股', bsExit: '退出全屏', phoneTitle: '在手机上打开',
+    menuSync: '和其他电脑同步', menuAway: on => `其他电脑的会话：${on ? '显示中' : '已关闭'}`, menuUpdate: n => `更新到最新版（${n} 个新改动）`, tUpdating: '正在更新，页面一会儿会自己刷新', tUpdateFail: e => `没有更新：${e}`, tUpdateHere: '在运行画布的那台电脑上执行 trace-canvas update', menuAwayGit: on => `其他电脑的提交改动：${on ? '通过 ssh 读取' : '已关闭'}`, tAwayGit: on => on ? '这台电脑上没有克隆的提交，会通过 ssh 到它所在的电脑上读改动' : '不再通过 ssh 读其他电脑的提交改动', tAway: on => on ? '实时栏会显示其他电脑上正在跑的会话（每 15 秒通过 ssh 读一次）' : '已关闭其他电脑的会话', menuPhone: '在手机上打开', menuBranchScreen: '全屏只看分支', strandAgents: n => `${n} 条分股`, strandIndex: n => '第 ' + n + ' 条', strandMore: n => '另有 ' + n + ' 股', strandFewer: '收起其余分股', strandTrunk: '主线', strandClose: '收起分股', strandsOn: '按时间展开 agent', strandsOff: '折叠回一根线', strandsTip: '在分支图里把这条线上的每个 agent（按角色，没有就按会话）画成单独的一股', bsExit: '退出全屏', phoneTitle: '在手机上打开',
     phoneIntro: '用手机相机扫这个二维码。手机要装 Tailscale，并登录和这台电脑相同的账号。地址里带着密钥，不要发给别人。',
     phoneAfter: '在手机上可以看每条线，用底部的输入框加想法和待办（选一条线，或者以 #线名 开头），也可以在线的面板里复制一段给 agent 的提示。',
     start: '▶ 开始', startTitle: '在电脑上为这条线开一个 Claude Code 会话（开着 Remote Control），在 Claude app 里就能跟进和批准', startShow: '查看',
@@ -3458,9 +3465,10 @@ function agentStrands(tid, records) {
   const roles = new Map([...sessions.values()].filter(s => s.role).map(s => [s.role.name, s.role]));
   const lanes = new Map(), owner = new Map(), byAgent = new Map(), counts = new Map();
   const laneFor = (role, session) => {
-    const named = role && !isMainRole(role), key = named ? 'r:' + role.name : session && 's:' + session.id;
+    const named = role && !isMainRole(role), agent = session?.agent || 'Agent';
+    const key = named ? 'r:' + role.name : session && (role ? 'main' : 'a:' + (agentKeyOf(agent) || agent.toLowerCase()));
     if (!key) return null;
-    if (!lanes.has(key)) lanes.set(key, { role, name: named ? role.name : (session.agent || 'Agent') + ' ' + session.id.slice(0, 6), records: [], score: 0, main: !!role && !named });
+    if (!lanes.has(key)) lanes.set(key, { role, name: named ? role.name : agent, records: [], score: 0, main: !!role && !named });
     return lanes.get(key);
   };
   for (const c of records) {
@@ -3468,7 +3476,7 @@ function agentStrands(tid, records) {
     const s = sessions.get(c.fromSession || c.session);
     const role = c.role ? roles.get(c.role) || { name: c.role } : s?.role;
     // A visiting coordinator's role on its own line is not a role on this one.
-    if (!s && known.has(c.fromSession || c.session)) continue;
+    if (!s && known.has(c.fromSession || c.session) && (!c.role || isMainRole(role))) continue;
     const lane = laneFor(role, s);
     if (!lane) continue;
     owner.set(c.id, lane);
@@ -3505,45 +3513,71 @@ function agentStrands(tid, records) {
   for (const lane of ordered) if (lane !== lead) {
     lane.label = lane.name;
     if (!lane.role?.mark) {
-      const mark = ROLE_MARKS.find(m => !used.has(m)) || ROLE_MARKS[used.size % ROLE_MARKS.length];
+      const colors = new Set([...used].map(m => ROLE_COLOR[m.split('/')[1]]?.toLowerCase()));
+      colors.add(String(getThread(tid).color || '').toLowerCase());
+      const mark = ROLE_MARKS.find(m => !colors.has(ROLE_COLOR[m.split('/')[1]].toLowerCase())) || ROLE_MARKS.find(m => !used.has(m)) || ROLE_MARKS[used.size % ROLE_MARKS.length];
       lane.role = { name: lane.name, mark }; used.add(mark);
     }
   }
-  return { lanes: [trunk, lead, ...ordered.filter(lane => lane !== lead)], owner, records };
+  return { lanes: [trunk, lead, ...ordered.filter(lane => lane !== lead).sort((a, b) => b.records.length - a.records.length)], owner, records };
 }
 
-let strandChange = null;
+let refreshGitStrand, strandChange;
 function setStrands(tid, on) {
   const ids = new Set(S.strands);
   if (on) ids.add(tid); else ids.delete(tid);
   S.strands = [...ids]; ls.set('tc.strands', S.strands);
   strandChange = { tid, on };
-  if (on) setView('git');
-  if (S.sel) select(null);
-  render();
+  if (S.sel?.type === 'thread') {
+    const back = PHONE.matches && history.state?.tcPanel;
+    S.sel = null; S.ui = {}; trail.length = 0;
+    detail.hidden = true; renderDetail();
+    if (back) history.back(); // popstate sees the panel already closed
+    $('#git-scroll').classList.remove('line-picked');
+    $('#git-legend [data-tid].is-sel')?.classList.remove('is-sel');
+  }
+  if (S.view === 'git' && refreshGitStrand) refreshGitStrand(tid);
+  else setView('git');
+}
+
+function strandOwnerTag(model, c, th) {
+  if (!model) return '';
+  const owner = model.owner.get(c.id) || model.lanes[0];
+  return `<span class="role-tag strand-owner" title="${esc(owner.label)}">${roleIcon(owner.role, th.color)}<b>${esc(owner.label)}</b></span>`;
 }
 
 // The horizontal axis follows the order of records, so a burst of work in one minute still has distinct stations.
-function strandChart(th, model, width, kindOk) {
-  const { lanes, records } = model, w = Math.max(60, width), h = lanes.length * 30;
+function strandChart(th, model, width, kindOk, showAll) {
+  const { records } = model, extra = PHONE.matches ? Math.max(0, model.lanes.length - 5) : 0;
+  const lanes = extra && !showAll ? model.lanes.slice(0, 5) : model.lanes;
+  const w = Math.max(60, width), h = lanes.length * 30;
   const x = new Map(records.map((c, i) => [c.id, 48 + (w - 60) * i / Math.max(1, records.length - 1)]));
   let labels = '', tracks = '';
   for (const [i, lane] of lanes.entries()) {
-    const y = 15 + i * 30, role = lane.role, color = markOf(role, th.color)[1];
+    const y = 15 + i * 30, role = lane.role, color = i ? markOf(role, th.color)[1] : 'var(--muted)';
     const start = lane.records.length ? x.get(lane.records[0].id) : 48;
     const end = lane.records.length ? x.get(lane.records.at(-1).id) : w - 12;
     // The lead spans its helpers, even when a helper logs the first or last record.
     const parentY = i === 1 ? 15 : 45, join = i === 1 ? 27 : start;
     const path = i === 0 ? `M4 ${y} H${w-8}` : `M${join-20} ${parentY} C${join-7} ${parentY} ${join-13} ${y} ${join} ${y} H${i === 1 ? w-9 : Math.min(w-5,end+5)}`;
-    labels += `<div class="strand-label" title="${esc(lane.label)}">${roleIcon(role, th.color)}<span>${esc(lane.label)}</span></div>`;
-    tracks += `<g class="strand-track" data-depth="${i < 2 ? i : 2}"><path d="${path}" stroke="${color}" stroke-width="${i === 1 ? 3.8 : i ? 1.55 : 2}" fill="none" stroke-linecap="round"/>`;
-    for (const c of lane.records) if (kindOk(c) && gitKeep(c, S.gitLevel)) {
-      const cx = x.get(c.id);
-      tracks += `<g data-cid="${esc(c.id)}"><title>${esc(fmtAbs(c.ts) + ' · ' + c.title)}</title><circle cx="${cx}" cy="${y}" r="8" fill="transparent"/>${glyph(c.kind, color, cx, y, i === 1 ? 5 : 4, { done: c.done, dim: filtering() && !matches(c) })}</g>`;
+    labels += `<div class="strand-label" title="${esc(lane.label)}">${i ? roleIcon(role, th.color) : '<i class="strand-ring"></i>'}<span>${esc(lane.label)}</span></div>`;
+    tracks += `<g class="strand-track" style="--lag:${Math.min(i, 4) * 18}ms" data-depth="${i < 2 ? i : 2}"><path d="${path}" stroke="${color}" stroke-width="${i === 1 ? 3.8 : i ? 1.55 : 2}" fill="none" stroke-linecap="round"/>`;
+    const stops = lane.records.filter(c => kindOk(c) && gitKeep(c, S.gitLevel));
+    for (let j = 0; j < stops.length;) {
+      const c = stops[j++], cx = x.get(c.id);
+      let count = 1;
+      while (j < stops.length && x.get(stops[j].id) - cx < 18) { count++; j++; }
+      if (count > 1) {
+        // The records remain individually selectable below; a dense bead has no ambiguous tap target.
+        tracks += `<circle class="strand-bead" cx="${cx}" cy="${y}" r="2.6" fill="${color}"><title>${esc(t('countRecords', count))}</title></circle>`;
+      } else {
+        tracks += `<g data-cid="${esc(c.id)}"><title>${esc(fmtAbs(c.ts) + ' · ' + c.title)}</title><circle cx="${cx}" cy="${y}" r="8" fill="transparent"/>${glyph(c.kind, color, cx, y, i === 1 ? 5 : 4, { done: c.done, dim: filtering() && !matches(c) })}</g>`;
+      }
     }
     tracks += '</g>';
   }
-  return `<div class="strand-clip"><section class="strand-sheet"><div class="strand-head"><strong>${esc(th.name)}</strong><small>${esc(t('strandAgents', lanes.length-1))}</small><button class="btn" aria-expanded="true" data-strands-fold="${esc(th.id)}">${esc(t('strandClose'))}</button></div><div class="strand-plot"><div>${labels}</div><div class="strand-axis"><svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" aria-label="${esc(th.name)}">${tracks}</svg><div class="strand-times"><time>${fmtAbs(records[0].ts)}</time><time>${fmtAbs(records.at(-1).ts)}</time></div></div></div></section></div>`;
+  const more = extra ? `<button class="linkish strand-more" data-strands-more="${esc(th.id)}" aria-expanded="${showAll}">${esc(showAll ? t('strandFewer') : t('strandMore', extra))}</button>` : '';
+  return `<div class="strand-clip"><section class="strand-sheet"><div class="strand-head"><strong>${esc(th.name)}</strong><small>${esc(t('strandAgents', model.lanes.length-1))}</small><button class="btn" aria-expanded="true" data-strands-fold="${esc(th.id)}">${esc(t('strandClose'))}</button></div><div class="strand-plot"><div>${labels}</div><div class="strand-axis"><svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" aria-label="${esc(th.name)}">${tracks}</svg><div class="strand-times"><span>${esc(t('strandIndex', 1))}</span><span>${esc(t('strandIndex', records.length))}</span></div></div></div>${more}</section></div>`;
 }
 
 function renderStrands(models, kindOk) {
@@ -3553,28 +3587,30 @@ function renderStrands(models, kindOk) {
     if (models.has(panel.dataset.line) || panel.inert) continue;
     if (change?.tid === panel.dataset.line && !CALM.matches) {
       panel.inert = true;
-      panel.classList.remove('opening');
+      panel.classList.remove('queued', 'opening');
       void panel.offsetHeight; // restart even when closed during the opening frames
       panel.classList.add('closing');
       const finish = () => { if (panel.inert) panel.remove(); };
-      panel.getAnimations()[0]?.finished.then(finish, finish);
-      if (!panel.getAnimations().length) finish();
+      Promise.allSettled(panel.getAnimations({subtree:true}).map(a => a.finished)).then(finish);
     } else panel.remove();
   }
   const phone = PHONE.matches;
-  const width = Math.min(host.clientWidth, 1040) - (phone ? 28 + 76 : 48 + 152);
+  const width = Math.min(host.clientWidth, 1040) - (phone ? 28 + 104 : 48 + 152);
   for (const [tid, model] of models) {
     let panel = host.querySelector(`[data-line="${CSS.escape(tid)}"]`);
     if (!panel) { panel = document.createElement('div'); panel.className = 'strand-panel'; panel.dataset.line = tid; host.append(panel); }
     if (panel.inert) { panel.inert = false; panel.classList.remove('closing'); void panel.offsetHeight; }
-    const html = strandChart(getThread(tid), model, width, kindOk);
+    const html = strandChart(getThread(tid), model, width, kindOk, panel.dataset.all === 'true');
     if (panel.chart !== html) { panel.innerHTML = html; panel.chart = html; }
     if (change?.on && change.tid === tid) {
       if (!CALM.matches) {
-        panel.classList.add('opening');
-        // A live refresh can replace the stations later. Only a person's toggle plays the fan.
-        const opened = () => panel.classList.remove('opening');
-        panel.getAnimations()[0]?.finished.then(opened, opened);
+        panel.classList.add('queued');
+        // When coming from Canvas, finish building the branch graph before starting the clock.
+        requestAnimationFrame(() => {
+          if (!panel.isConnected || panel.inert || !panel.classList.replace('queued', 'opening')) return;
+          const opened = () => panel.classList.remove('opening');
+          Promise.allSettled(panel.getAnimations({subtree:true}).map(a => a.finished)).then(opened);
+        });
       }
       panel.scrollIntoView({ block: 'nearest' });
       panel.querySelector('button').focus({ preventScroll: true });
@@ -3602,7 +3638,18 @@ function renderGit() {
     const model = agentStrands(tid, by.get(tid));
     if (model) models.set(tid, model);
   }
-  const foldFocus = strandChange && !strandChange.on && strandChange.tid;
+  // A toggle changes this overview and its labels only. Reuse the rendered graph, its filters and lane order.
+  refreshGitStrand = (tid, chartOnly = false) => {
+    const th = getThread(tid), model = S.strands.includes(tid) && visible.has(tid) && by.has(tid) && agentStrands(tid, by.get(tid));
+    if (model) models.set(tid, model); else models.delete(tid);
+    renderStrands(models, kindOk);
+    if (chartOnly) return;
+    for (const row of body.querySelectorAll(`[data-owner-line="${CSS.escape(tid)}"]`)) {
+      row.querySelector('.strand-owner')?.remove();
+      if (model) row.querySelector('.g-title').insertAdjacentHTML('afterend', strandOwnerTag(model, S.commits.get(row.dataset.cid), th));
+    }
+    if (!model) legend.querySelector(`[data-tid="${CSS.escape(tid)}"]`)?.focus({ preventScroll: true });
+  };
   renderStrands(models, kindOk);
   if (!list.length && !tips.length) { body.innerHTML = ''; legend.innerHTML = ''; return; }
   const tipLines = new Set(tips.map(s => s.threadId));
@@ -3656,6 +3703,7 @@ function renderGit() {
   const lx = i => PADX + i * LW, ry = i => (i < 0 ? i * ROW + ROW / 2 : yAt[i] + hs[i] / 2);
   const gwAll = PADX * 2 + (nCols - 1) * LW, gw = Math.min(gwAll, PANE); // gw: the window's width, what the rows leave free
   const selT = selThreadId();
+  $('#git-scroll').classList.toggle('line-picked', !!selT);
   const selC = S.sel && S.sel.type === 'commit' ? S.sel.id : null;
   legend.classList.toggle('open', !!S.lanesOpen);
   const chipIds = laneOrder.filter(id => getThread(id).status !== 'merged' && !isHidden(getThread(id)));
@@ -3663,7 +3711,6 @@ function renderGit() {
     const th = getThread(id);
     return `<button class="lane-chip ${selT === id ? 'is-sel' : ''}" data-tid="${esc(id)}" style="--c:${th.color}"><i></i>${esc(th.name)}<span class="mono" style="color:var(--faint);font-size:11px">${(by.get(id) || []).length}</span></button>`;
   }).join('') + `</span><button class="lane-chip lane-more" data-lanes-toggle>${esc(S.lanesOpen ? t('lanesLess') : t('lanesAll', chipIds.length))}</button><span class="legend-label" style="margin-left:10px">${esc(t('legendKinds'))}</span>` + USER_KINDS.map(k => `<button class="lane-chip kind-chip ${S.kinds.has(k) ? 'is-sel' : ''}" data-kind="${k}" title="${esc(kindLabel(k))}" aria-label="${esc(kindLabel(k))}" aria-pressed="${S.kinds.has(k)}">${mini(k, 'var(--ink)', false)}<span>${esc(kindLabel(k))}</span></button>`).join('') + `<span class="legend-actors">${ACTOR_ICON.human ? `<span class="actor a-human">${ACTOR_ICON.human}</span>${esc(t('actorHuman'))}` : ''}<span class="actor a-agent" style="margin-left:8px">${ACTOR_ICON.agent}</span>${esc(t('actorAgent'))}</span>`;
-  if (foldFocus) legend.querySelector(`[data-tid="${CSS.escape(foldFocus)}"]`)?.focus({ preventScroll: true });
   let svg = '';
   for (const id of laneOrder) {
     const th = getThread(id);
@@ -3740,13 +3787,12 @@ ${machineTag(s.away && s.machine)}
   const rows = tipRows + list.map((c, i) => {
     const th = getThread(tidOf(c));
     if (isBead(c)) { const r = runs.get(i); return r ? `<div class="g-row g-mini" style="height:${r.h}px;padding-left:${gw + 6}px">${r.n >= 5 ? `<span class="g-more mono">+${r.n}</span>` : ''}</div>` : ''; } // one spacer for the whole stretch
-    const model = models.get(th.id), owner = model && (model.owner.get(c.id) || model.lanes[0]);
-    const tag = owner ? `<span class="role-tag strand-owner" title="${esc(owner.label)}">${roleIcon(owner.role, th.color)}<b>${esc(owner.label)}</b></span>` : '';
-    if (gitSub(c, lvl)) return `<div class="g-row g-sub ${selT && tidOf(c) !== selT ? 'is-other' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-cid="${esc(c.id)}" style="height:${SUB}px;padding-left:${gw + 6}px"><span class="g-check">✓</span><span class="g-title">${esc(c.title)}</span>${tag}<span class="g-ago">${fmtShort(c.ts)}</span></div>`;
-    return `<div class="g-row k-${c.kind} ${c.done ? 'done' : ''} ${selT && tidOf(c) !== selT ? 'is-other' : ''} ${c.id === selC ? 'is-sel' : ''} ${c.id === S.gitSpot ? 'is-spot' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-cid="${esc(c.id)}" style="padding-left:${gw + 6}px">
+    const tag = strandOwnerTag(models.get(th.id), c, th);
+    if (gitSub(c, lvl)) return `<div class="g-row g-sub ${selT && tidOf(c) !== selT ? 'is-other' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-owner-line="${esc(th.id)}" data-cid="${esc(c.id)}" style="height:${SUB}px;padding-left:${gw + 6}px"><span class="g-check">✓</span><span class="g-title">${esc(c.title)}</span>${tag}<span class="g-ago">${fmtShort(c.ts)}</span></div>`;
+    return `<div class="g-row k-${c.kind} ${c.done ? 'done' : ''} ${selT && tidOf(c) !== selT ? 'is-other' : ''} ${c.id === selC ? 'is-sel' : ''} ${c.id === S.gitSpot ? 'is-spot' : ''} ${filtering() && !matches(c) ? 'is-dim' : ''}" tabindex="0" data-kb data-owner-line="${esc(th.id)}" data-cid="${esc(c.id)}" style="padding-left:${gw + 6}px">
       ${c.kind === 'fork' || c.kind === 'merge' ? '<span class="actor"></span>' : actorMark(c, th.color)}
       <span class="g-title">${starMark(c)}${esc(c.title)}</span>
-      ${tag}${!owner && c.agent ? `<span class="agent-tag">${esc(c.agent)}</span>` : ''}${machineTag(c.machine)}
+      ${tag}${c.agent ? `<span class="agent-tag">${esc(c.agent)}</span>` : ''}${machineTag(c.machine)}
       <span class="kind-tag">${esc(kindLabel(c.kind))}</span>
       <span class="pill" style="--c:${th.color}"><i></i><span>${esc(th.name)}</span></span>
       <span class="g-time">${fmtAbs(c.ts)}</span><span class="g-ago">${fmtShort(c.ts)}</span>
@@ -3781,6 +3827,14 @@ $('#git-scroll').addEventListener('click', e => {
   }
   const sl = e.target.closest('[data-git-slide]');
   if (sl) { const pane = $('#git-body .git-pane'); pane.scrollBy({ left: +sl.dataset.gitSlide * pane.clientWidth * 0.8, behavior: CALM.matches ? 'auto' : 'smooth' }); return; }
+  const moreStrands = e.target.closest('[data-strands-more]');
+  if (moreStrands) {
+    const panel = moreStrands.closest('.strand-panel');
+    panel.dataset.all = String(panel.dataset.all !== 'true');
+    refreshGitStrand(moreStrands.dataset.strandsMore, true);
+    panel.querySelector('[data-strands-more]')?.focus({preventScroll:true});
+    return;
+  }
   const sf = e.target.closest('[data-strands-fold]'); if (sf) { setStrands(sf.dataset.strandsFold, false); return; }
   if (e.target.closest('[data-lanes-toggle]')) { S.lanesOpen = !S.lanesOpen; ls.set('tc.lanesOpen', S.lanesOpen); render(); return; }
   const kc = e.target.closest('[data-kind]');
@@ -3986,7 +4040,8 @@ let lastKey = '', lastHTML = '', detailHold = false;
 // The panel holds still from a tap's pointerdown until its click has landed (a phone sends the click
 // a moment after pointerup): a live update in between would replace the button under the finger.
 detail.addEventListener('pointerdown', () => { detailHold = true; });
-const releaseDetail = () => { if (detailHold) setTimeout(() => { detailHold = false; render(); }, 350); };
+const refreshOpenDetail = () => { if (S.sel) renderDetail(); };
+const releaseDetail = () => { if (detailHold) setTimeout(() => { detailHold = false; refreshOpenDetail(); }, 350); };
 window.addEventListener('pointerup', releaseDetail, true);
 window.addEventListener('pointercancel', releaseDetail, true);
 addEventListener('keydown', e => {
@@ -4860,7 +4915,7 @@ detail.addEventListener('change', e => {
   else if (el.id === 'd-ts') { const n = new Date(el.value).getTime(); if (!isNaN(n)) patchDoc('commits', s.id, { ts: n }, 0); }
   el.blur();
 });
-detail.addEventListener('focusout', () => setTimeout(render, 0));
+detail.addEventListener('focusout', () => setTimeout(refreshOpenDetail, 0));
 detail.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('rs-more')) S.ui.rsOpen = e.target.open; }, true);
 detail.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'd-fork-name' && !e.isComposing) { e.preventDefault(); forkFrom(S.sel.id, e.target.value); }

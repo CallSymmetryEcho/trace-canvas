@@ -21,5 +21,10 @@ mutate(d => {
   for (const [n, title, sid] of [[1, 'Desk peer note', 'peer0000'], [3, 'Desk decision', 'coor0000'], [4, 'Desk summary', 'coor0000']]) {
     addCommit(d, { thread: desk.id, kind: 'agent', title, ts: at(n), extra: { fromSession: sid } });
   }
+  for (let n = 0; n < 16; n++) {
+    const id = 'resumed-' + n;
+    d.sessions[id] = { id, agent: 'Codex', thread: desk.id, machine: 'verify', last: now };
+    addCommit(d, { thread: desk.id, kind: 'agent', title: 'Desk session ' + n, ts: at(5) + n, extra: { fromSession: id } });
+  }
   addCommit(d, { thread: desk.id, kind: 'note', title: 'Desk note', ts: at(2), agent: 'dawn' });
 });

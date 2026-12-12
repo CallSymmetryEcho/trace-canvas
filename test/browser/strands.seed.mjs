@@ -17,5 +17,9 @@ mutate(d => {
   log(7, 'Draft 2', { fromSession: 'writ0000' });
   log(8, 'Review of draft 2', { fromSession: 'revi0000' });
   log(9, 'Merge the numbers', { session: 'main0000' });
+  d.sessions.peer0000 = { id: 'peer0000', agent: 'Codex', thread: desk.id, machine: 'verify', last: now };
+  for (const [n, title, sid] of [[1, 'Desk peer note', 'peer0000'], [3, 'Desk decision', 'coor0000'], [4, 'Desk summary', 'coor0000']]) {
+    addCommit(d, { thread: desk.id, kind: 'agent', title, ts: at(n), extra: { fromSession: sid } });
+  }
   addCommit(d, { thread: desk.id, kind: 'note', title: 'Desk note', ts: at(2), agent: 'dawn' });
 });

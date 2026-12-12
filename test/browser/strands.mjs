@@ -1,6 +1,4 @@
-// Browser regression (npm run test:browser): a line several agents work on opens into one strand per agent (by role,
-// else session) from its panel, and folds back. The person's and the coordinator's records stay on the trunk. Folded,
-// the graph is as before (SHOTS: screenshots to compare with an older build).
+// The chronological strand overview opens from the line panel and folds back to the original graph.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const [url] = process.argv.slice(2), CDP = process.env.CDP_PORT || 9333, shots = process.env.SHOTS || '';
@@ -28,21 +26,41 @@ const has = await ev(`!!document.querySelector('[data-act="strands"]')`);
 if (!has && process.env.FOLDED_ONLY) { console.log('PASSED (folded only)'); process.exit(0); }
 assert.ok(has, 'the panel offers one strand per agent');
 await shot('2-panel');
-await ev(`document.querySelector('[data-act="strands"]').click()`); await wait(800);
+await ev(`document.querySelector('[data-act="strands"]').click()`);
+await ev(`new Promise(r => requestAnimationFrame(() => r()))`);
+assert.ok(await ev(`document.querySelector('.strand-panel.opening')?.getAnimations().some(a => a.playState === 'running')`), 'open fans out');
+await wait(800);
 await ev(`document.querySelector('[data-act="close"]') && document.querySelector('[data-act="close"]').click()`); await wait(600);
-const open = await ev(cols); console.log('strands', JSON.stringify(open));
-const x = t => open[t];
-assert.equal(x('Draft 1'), x('Draft 2'), 'the writer\'s records share a strand');
-assert.equal(x('Write the report'), x('Draft 1'), 'a to-do for a role is on its strand');
-assert.equal(x('Review of draft 1'), x('Review of draft 2'), 'the reviewer\'s too');
-assert.notEqual(x('Draft 1'), x('Review of draft 1'), 'each role its own strand');
-assert.equal(x('Plan the audit'), x('Merge the numbers'), 'the main agent\'s session is a strand');
-assert.equal(x('Bin: audit the year'), x('Coordinator: carry on'), 'the person and the coordinator stay on the trunk');
-assert.equal(new Set([x('Bin: audit the year'), x('Plan the audit'), x('Draft 1'), x('Review of draft 1')]).size, 4, 'trunk + 3 strands');
-assert.ok(await ev(`!!document.querySelector('[data-strands-fold]')`), 'a chip folds it back');
+const tracks = await ev(`[...document.querySelectorAll('.strand-track')].map(g => [...g.querySelectorAll('[data-cid] title')].map(n => n.textContent.split(' · ').at(-1)))`);
+assert.deepEqual(tracks, [
+  ['Bin: audit the year', 'Coordinator: carry on'],
+  ['Plan the audit', 'Merge the numbers'],
+  ['Write the report', 'Draft 1', 'Draft 2'],
+  ['Review of draft 1', 'Review of draft 2'],
+], 'trunk, explicit lead, then supporting roles, each ordered by time');
+assert.deepEqual(await ev(cols), folded, 'the vertical list stays in chronological order and keeps its columns');
+assert.match(await ev(`document.querySelector('.strand-label:nth-child(2)').textContent.trim()`), /^(主力|main agent)$/);
+assert.equal(await ev(`document.querySelectorAll('.strand-owner').length`), 9, 'rows on this line identify their role');
+assert.equal(await ev(`document.documentElement.scrollWidth <= innerWidth`), true, 'fits phone width');
 await shot('3-strands');
-await ev(`document.querySelector('[data-strands-fold]').click()`); await wait(800);
+const close = `document.querySelector('[data-strands-fold]').click()`;
+const open = `document.querySelector('[data-act="strands"]').click()`;
+const panel = `[...document.querySelectorAll('#git-legend .lane-chip')].find(b => b.textContent.startsWith('Audit')).click()`;
+await ev(close);
+await ev(`new Promise(r => requestAnimationFrame(() => r()))`);
+assert.ok(await ev(`document.querySelector('.strand-panel.closing')?.getAnimations().some(a => a.playState === 'running')`), 'fold plays before removal');
+await wait(650);
+assert.equal(await ev(`document.querySelectorAll('.strand-panel').length`), 0);
 assert.deepEqual(await ev(cols), folded, 'folded back: as it was');
+await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+await ev(panel); await wait(250); await ev(open); await wait(250);
+assert.equal(await ev(`document.querySelector('.strand-panel').getAnimations({subtree:true}).length`), 0);
+await ev(close); await wait(100);
+assert.equal(await ev(`document.querySelectorAll('.strand-panel').length`), 0);
 await shot('4-folded-again');
+await ev(`[...document.querySelectorAll('#git-legend .lane-chip')].find(b => b.textContent.startsWith('Desk')).click()`);
+await wait(200); await ev(open); await wait(250);
+assert.ok((await ev(`document.querySelector('.strand-label:nth-child(2)').textContent`)).includes('coor00'), 'without a main role the session with more records leads');
+assert.deepEqual(await ev(`[...document.querySelectorAll('.strand-track:nth-child(2) [data-cid] title')].map(n => n.textContent.split(' · ').at(-1))`), ['Desk decision', 'Desk summary']);
 await fetch('http://127.0.0.1:' + CDP + '/json/close/' + v.id);
 console.log('PASSED'); process.exit(0);

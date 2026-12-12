@@ -646,6 +646,14 @@ body.hist-peek #capture { display: none; }
 .pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind-tag { flex: none; font-size: 11px; color: var(--faint); border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; }
 .agent-tag { flex: none; font-size: 11px; color: var(--muted); background: var(--surface-2); border-radius: 4px; padding: 1px 6px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Full screen, branches only (More → Full screen: branches only): a status screen to keep in view, e.g. a phone stood
+   up while talking to an agent through the glasses. Only the branch graph and its legend show; it updates as records come. */
+body.branch-screen header.top, body.branch-screen #focus-banner, body.branch-screen #live-bar, body.branch-screen #capture,
+body.branch-screen #detail, body.branch-screen #g-zoom, body.branch-screen #history, body.branch-screen #empty { display: none !important; }
+body.branch-screen #view-git { position: fixed; inset: 0; z-index: 40; background: var(--bg); padding-top: env(safe-area-inset-top); }
+body.branch-screen #git-scroll { height: 100%; }
+.bs-exit { position: fixed; z-index: 41; bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid var(--line, #8884); background: var(--panel, var(--bg)); color: var(--muted, inherit); opacity: .85; }
 #more-btn.has-update, #more-btn.has-sync-fail { position: relative; }
 #more-btn.has-sync-fail::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 #sync-item.has-dot::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: 2px; }
@@ -1233,6 +1241,7 @@ button.gl-prog[aria-pressed="true"] { color: var(--ink); background: var(--surfa
         <div class="menu-row stack" id="detach-row" hidden><span data-i18n="menuDetach">New agents</span><span class="chips"><button data-menu="detach" id="detach-item" data-i18n="chipDetach">Run in the background (tmux)</button></span></div>
         <div class="menu-row stack" id="machines-row" hidden><span data-i18n="menuMachines">Other computers</span><span class="chips"><button data-menu="sync" id="sync-item" hidden data-i18n="chipSync" data-i18n-title="menuSync">Sync now</button><button data-menu="away" id="away-item" hidden data-i18n="chipAway">Show their sessions</button><button data-menu="away-git" id="away-git-item" hidden data-i18n="chipAwayGit">Read their changes over ssh</button></span></div>
         <button data-menu="phone" id="phone-item" hidden data-i18n="menuPhone">Open on your phone</button>
+        <button data-menu="branch-screen" data-i18n="menuBranchScreen">Full screen: branches only</button>
         <hr>
         <button data-menu="focus" data-i18n="menuFocus">Focus and fold groups…</button>
         <button data-menu="agent" data-i18n="menuAgent">Connect an AI agent</button>
@@ -1338,6 +1347,7 @@ button.gl-prog[aria-pressed="true"] { color: var(--ink); background: var(--surfa
       <div class="sheet-foot" id="sheet-foot" hidden></div>
     </div>
   </div>
+  <button class="bs-exit" id="bs-exit" hidden data-i18n="bsExit">Exit full screen</button>
   <div class="toast" id="toast" role="status" hidden></div>
   <datalist id="group-list"></datalist>
   <datalist id="agent-list"><option value="Claude"></option><option value="Claude Code"></option><option value="ChatGPT"></option><option value="Codex"></option><option value="Cursor"></option></datalist>
@@ -1390,7 +1400,7 @@ const I18N = {
     focusNoGroups: 'No groups yet. Select lines on the canvas and press Group, or fill in a group in a line\'s panel.', groupUngroup: 'Ungroup',
     threadGroup: 'Group', threadGroupPh: 'None', multiGroup: 'Group', multiGroupPh: 'Group name', tGroupNeedName: 'Type a group name first',
     tGrouped: (n, g) => `${n} line${n === 1 ? '' : 's'} in "${g}"`, tUngrouped: 'Group dissolved; the lines stay', tGroupRenamed: (n, g) => `${n} line${n === 1 ? '' : 's'} now in “${g}”`, groupJoinQ: (g, n) => `There is a group “${g}” already. Put these ${n} line${n === 1 ? '' : 's'} into it?`, groupJoin: 'Join it',
-    menuSync: 'Sync with other machines', menuAway: on => `Other machines' sessions: ${on ? 'shown' : 'off'}`, menuUpdate: n => `Update to the newest version (${n} new)`, tUpdating: 'Updating… the page reloads in a moment', tUpdateFail: e => `Not updated: ${e}`, tUpdateHere: 'Run trace-canvas update on the computer that runs the canvas', menuAwayGit: on => `Other machines' changes: ${on ? 'read over ssh' : 'off'}`, tAwayGit: on => on ? 'A commit made on another machine, with no clone here, is read from that machine over ssh' : 'Other machines\' changes are no longer read over ssh', tAway: on => on ? 'The live bar now shows sessions running on your other machines (read over ssh every 15 s)' : 'Other machines\' sessions are off', menuPhone: 'Open on your phone', phoneTitle: 'Open on your phone',
+    menuSync: 'Sync with other machines', menuAway: on => `Other machines' sessions: ${on ? 'shown' : 'off'}`, menuUpdate: n => `Update to the newest version (${n} new)`, tUpdating: 'Updating… the page reloads in a moment', tUpdateFail: e => `Not updated: ${e}`, tUpdateHere: 'Run trace-canvas update on the computer that runs the canvas', menuAwayGit: on => `Other machines' changes: ${on ? 'read over ssh' : 'off'}`, tAwayGit: on => on ? 'A commit made on another machine, with no clone here, is read from that machine over ssh' : 'Other machines\' changes are no longer read over ssh', tAway: on => on ? 'The live bar now shows sessions running on your other machines (read over ssh every 15 s)' : 'Other machines\' sessions are off', menuPhone: 'Open on your phone', menuBranchScreen: 'Full screen: branches only', bsExit: 'Exit full screen', phoneTitle: 'Open on your phone',
     phoneIntro: 'Scan this with the phone camera. The phone needs Tailscale, signed in to the same account as this computer. The address carries a key: keep it to yourself.',
     phoneAfter: 'On the phone you can read every line, add ideas and to-dos with the box at the bottom (pick a line, or start with #line name), and copy a prompt for an agent from a line\'s panel.',
     start: '▶ Start', startTitle: 'Start a Claude Code session on this line on your computer, with Remote Control on, so you can follow and approve it in the Claude app', startShow: 'Show it',
@@ -1572,7 +1582,7 @@ kind can be agent, idea, task, decision or note. Use a short thread name and kee
     focusNoGroups: '还没有分组。在画布上选中几条线点「编组」，或者在线面板里填写分组。', groupUngroup: '解散分组',
     threadGroup: '分组', threadGroupPh: '无', multiGroup: '编组', multiGroupPh: '分组名称', tGroupNeedName: '先填分组名称',
     tGrouped: (n, g) => `${n} 条线已放进「${g}」`, tUngrouped: '分组已解散，线都还在', tGroupRenamed: (n, g) => `${n} 条线现在在「${g}」`, groupJoinQ: (g, n) => `已经有「${g}」这个组。把这 ${n} 条线并进去？`, groupJoin: '并入',
-    menuSync: '和其他电脑同步', menuAway: on => `其他电脑的会话：${on ? '显示中' : '已关闭'}`, menuUpdate: n => `更新到最新版（${n} 个新改动）`, tUpdating: '正在更新，页面一会儿会自己刷新', tUpdateFail: e => `没有更新：${e}`, tUpdateHere: '在运行画布的那台电脑上执行 trace-canvas update', menuAwayGit: on => `其他电脑的提交改动：${on ? '通过 ssh 读取' : '已关闭'}`, tAwayGit: on => on ? '这台电脑上没有克隆的提交，会通过 ssh 到它所在的电脑上读改动' : '不再通过 ssh 读其他电脑的提交改动', tAway: on => on ? '实时栏会显示其他电脑上正在跑的会话（每 15 秒通过 ssh 读一次）' : '已关闭其他电脑的会话', menuPhone: '在手机上打开', phoneTitle: '在手机上打开',
+    menuSync: '和其他电脑同步', menuAway: on => `其他电脑的会话：${on ? '显示中' : '已关闭'}`, menuUpdate: n => `更新到最新版（${n} 个新改动）`, tUpdating: '正在更新，页面一会儿会自己刷新', tUpdateFail: e => `没有更新：${e}`, tUpdateHere: '在运行画布的那台电脑上执行 trace-canvas update', menuAwayGit: on => `其他电脑的提交改动：${on ? '通过 ssh 读取' : '已关闭'}`, tAwayGit: on => on ? '这台电脑上没有克隆的提交，会通过 ssh 到它所在的电脑上读改动' : '不再通过 ssh 读其他电脑的提交改动', tAway: on => on ? '实时栏会显示其他电脑上正在跑的会话（每 15 秒通过 ssh 读一次）' : '已关闭其他电脑的会话', menuPhone: '在手机上打开', menuBranchScreen: '全屏只看分支', bsExit: '退出全屏', phoneTitle: '在手机上打开',
     phoneIntro: '用手机相机扫这个二维码。手机要装 Tailscale，并登录和这台电脑相同的账号。地址里带着密钥，不要发给别人。',
     phoneAfter: '在手机上可以看每条线，用底部的输入框加想法和待办（选一条线，或者以 #线名 开头），也可以在线的面板里复制一段给 agent 的提示。',
     start: '▶ 开始', startTitle: '在电脑上为这条线开一个 Claude Code 会话（开着 Remote Control），在 Claude app 里就能跟进和批准', startShow: '查看',
@@ -4970,6 +4980,36 @@ qBox.addEventListener('keydown', e => {
 });
 qSug.addEventListener('mousedown', e => { e.preventDefault(); pickQ(qRows[(e.target.closest('li') || {}).dataset?.i]); });
 
+// Full screen, branches only. Off by its button, Esc, or the back gesture (it adds a history entry). The page goes full
+// screen where the browser lets it (not an iPhone's Safari) and keeps the screen on where it may (a wake lock needs
+// https or localhost; over plain http on the home network the phone's own auto-lock applies).
+let bsLock = null;
+const bsWake = async () => { try { if (S.branchScreen && navigator.wakeLock && !document.hidden) bsLock = await navigator.wakeLock.request('screen'); } catch { bsLock = null; } };
+function branchScreen(on) {
+  if (!!S.branchScreen === on) return;
+  S.branchScreen = on;
+  document.body.classList.toggle('branch-screen', on);
+  $('#bs-exit').hidden = !on;
+  if (on) {
+    if (S.sheet) closeSheet();
+    if (S.history) openHistory(false);
+    setView('git'); // an open panel stays as it is under this screen: closing it here would go back in history, out of the screen
+    try { history.pushState({ tcBranchScreen: 1 }, ''); } catch {}
+    const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    bsWake();
+  } else {
+    if (bsLock) { bsLock.release().catch(() => {}); bsLock = null; }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (history.state && history.state.tcBranchScreen) history.back();
+    render();
+  }
+}
+$('#bs-exit').addEventListener('click', () => branchScreen(false));
+addEventListener('keydown', e => { if (e.key === 'Escape' && S.branchScreen) branchScreen(false); });
+addEventListener('popstate', () => { if (S.branchScreen && !(history.state && history.state.tcBranchScreen)) { S.branchScreen = true; branchScreen(false); } });
+document.addEventListener('visibilitychange', bsWake); // the lock goes when the page is hidden: taken again on return
+// A tap on the graph would open a record's panel, which this screen does not show.
+$('#view-git').addEventListener('click', e => { if (S.branchScreen) { e.stopPropagation(); e.preventDefault(); } }, true);
 const menu = $('#menu'), moreBtn = $('#more-btn');
 function closeMenu() { menu.hidden = true; moreBtn.setAttribute('aria-expanded', 'false'); $$('.menu-row.open', menu).forEach(r => r.classList.remove('open')); }
 // The menu's chips show what is on; the other machines' row shows when any of its entries does.
@@ -5016,6 +5056,7 @@ menu.addEventListener('click', e => {
   if (k === 'toggle-done') { S.hideDone = !S.hideDone; ls.set('tc.hideDone', S.hideDone); render(); return; }
   if (k === 'toggle-merged') { S.showMerged = !S.showMerged; ls.set('tc.showMerged', S.showMerged); render(); return; }
   closeMenu();
+  if (k === 'branch-screen') { branchScreen(true); return; }
   if (k === 'ai') { openSheet('ai'); return; }
   else if (k === 'clear-examples') { if (canWrite()) clearExamples(); }
   else if (k === 'sync') { if (syncTrouble().length) openSheet('sync'); else syncNow(); }

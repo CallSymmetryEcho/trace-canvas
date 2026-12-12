@@ -106,3 +106,36 @@ test('moves back and forth, noted twice each, stay a short list; moved back, a b
   fs.writeFileSync(path.join(s.bak, 'out', 'report.md'), '# backup');
   assert.equal(findCopy(readData(s.env), file, 'here', s.env).role, 'backup'); // the project is back at proj, its file gone
 });
+
+test('a backup on another machine (the NAS through bsuperstation): on record is enough; the CLI asks for --on, notes it on the files\' line, and agents read where the file is', async () => {
+  const { top, env, proj, tid, rec, cli } = sandbox();
+  // An inbox-free default: a line with no folder of its own whose records name the project's files.
+  const stray = path.join(top, 'gone', 'notes.md'), gone = path.join(top, 'gone');
+  let other;
+  mutate(d => { other = createThread(d, { name: 'Notes' }).id; addCommit(d, { thread: other, kind: 'note', title: 'Notes kept', links: [stray, path.join(gone, 'b.md')], extra: { machine: 'here' } }); }, env);
+  const before = cli('Paper');
+  assert.match(before, /2 not on this machine\./);
+  // A folder that is not here, without --on: refused, with the way to say it.
+  assert.throws(() => cli('--backup', '/mnt/Projects/backup/proj', '--project', proj), /not on this machine.*--on/s);
+  const out = cli('--backup', '/mnt/Projects/backup/proj', '--project', proj, '--on', 'bsuperstation');
+  assert.match(out, /Noted on "Paper"/);
+  assert.match(out, /4 not on this machine: 2 on record on another machine, 2 nowhere/);
+  assert.match(out, /not here; backup on bsuperstation: \/mnt\/Projects\/backup\/proj\/out\/report\.md/);
+  assert.doesNotMatch(out.split('/gone/')[0], /in no place on record/); // the project's own files; the other line's are not noted yet
+  // No line keeps that folder: the line whose records name its files, not the inbox; --thread names one outright.
+  assert.match(cli('--backup', '/mnt/Projects/gone', '--project', gone, '--on', 'bsuperstation'), /Noted on "Notes"/);
+  assert.match(cli('--backup', '/mnt/Projects/gone2', '--project', gone, '--on', 'bsuperstation', '--thread', 'Paper'), /Noted on "Paper"/);
+  assert.throws(() => cli('--backup', '/mnt/x', '--project', gone, '--on', 'bsuperstation', '--thread', 'Nope'), /No line named "Nope"/);
+  // A file nobody noted stays "in no place on record", counted apart.
+  mutate(d => addCommit(d, { thread: tid, kind: 'note', title: 'Lost', links: [path.join(top, 'elsewhere', 'lost.md')], extra: { machine: 'here' } }), env);
+  assert.match(cli(), /1 nowhere/);
+  // On bsuperstation itself the same place is its own folder: looked for there, not "on another machine".
+  const r = checkFiles(readData(env), [tid], { ...env, TRACE_CANVAS_MACHINE: 'bsuperstation' });
+  assert.equal(r.elsewhere, 0);
+  // An agent reading the line sees where the linked file is.
+  const { readThread } = await import('../src/ops.mjs');
+  const w = readThread(readData(env), tid, { ids: [rec] }, env).records[0].where;
+  assert.deepEqual(w, [{ link: path.join(proj, 'out', 'report.md'), backup: '/mnt/Projects/backup/proj/out/report.md', on: 'bsuperstation' }]);
+  // The places themselves are said with their machine.
+  assert.ok(placesOf(readData(env)).every(p => p.on === 'bsuperstation'));
+});

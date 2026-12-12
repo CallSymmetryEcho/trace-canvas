@@ -152,6 +152,7 @@ Setup (pass --user for every project, or --project dir for one)
                 [--adopt]              (this data folder takes over a sync file another folder wrote under the same machine name)
   trace-canvas qa <line> [on|off]  A research line keeps Q&A notes: talk that got a real answer goes into one .md file
   trace-canvas backup-fix [line…]  Files this machine's records name that are missing, and where a copy is
+                                   (--backup/--moved <dir> [--on <machine>] [--thread <line>] notes one; --on: a folder on another machine, e.g. the NAS through bsuperstation)
                                 --moved <dir> / --backup <dir> [--project <dir>]: note where the project went / is backed up
                                 --restore: copy the missing files back from a backup (asks first; --yes once the person agreed)
   trace-canvas doctor           Check the setup: Node, hooks, page server, start with the computer, version, sync, phone
@@ -860,12 +861,14 @@ async function main() {
     }
     case 'backup-fix': {
       // trace-canvas backup-fix [line …]                      which files this machine's records name are missing, and where a copy is
-      //   --moved <dir> | --backup <dir> [--project <dir>]     note on the line where the project went, or where a copy of it is kept
+      //   --moved <dir> | --backup <dir> [--project <dir>] [--on <machine>] [--thread <line>]
+      //                                                        note where the project went, or where a copy of it is kept (--on: that
+      //                                                        machine's path, e.g. the NAS through bsuperstation; --thread: the line to note it on)
       //   --restore [--yes]                                    copy the missing files back from their backups, after a yes
-      const { addPlace, checkFiles, projectRoot, restoreFiles } = await import('../src/places.mjs');
+      const { addPlace, checkFiles, lineOfFolder, projectRoot, restoreFiles } = await import('../src/places.mjs');
       const { findThreadLoose } = await import('../src/ops.mjs');
       const cfg = readConfig(), me = cfg.machine || '', zh = cfg.lang === 'zh';
-      const moved = str(flag('moved')), backup = str(flag('backup')), project = str(flag('project')), origin = str(flag('machine')), on = str(flag('on'));
+      const moved = str(flag('moved')), backup = str(flag('backup')), project = str(flag('project')), origin = str(flag('machine')), on = str(flag('on')), noteOn = str(flag('thread'));
       const restore = flag('restore', false), yes = flag('yes', false), agent = str(flag('agent'));
       const abs = p => path.resolve(p.replace(/^~(?=\/|$)/, os.homedir()));
       let d = readData();
@@ -874,17 +877,24 @@ async function main() {
       if (moved || backup) {
         const root = project ? abs(project) : tids.length ? projectRoot(d, d.threads[tids[0]]) : '';
         if (!root) throw new Error('Which project? Name a line that has a folder, or give --project <its folder>');
-        // The line it is noted on: the one named, else the line that keeps this folder, else the inbox.
-        const tid = tids[0] || (Object.values(d.threads).find(t => projectRoot(d, t) === root) || {}).id || INBOX;
-        const rec = mutate(x => addPlace(x, { thread: tid, root, machine: origin || me, role: moved ? 'moved' : 'backup', dir: abs(moved || backup), on: on || me, agent, lang: cfg.lang }));
+        // A folder on another machine (the NAS through bsuperstation) is noted with that machine: it is never looked for here.
+        const dir = abs(moved || backup);
+        if ((!on || on === me) && !fs.existsSync(dir)) throw new Error(zh ? `本机没有 ${dir}。在别的机器上（比如经 bsuperstation 的 NAS）就加 --on <那台机器>` : `${dir} is not on this machine. On another one (the NAS through bsuperstation, say)? Add --on <that machine>`);
+        // The line it is noted on: --thread, else the one named, else the line that keeps this folder, else the line whose
+        // records name its files most, else the inbox.
+        const named = noteOn && findThreadLoose(d, noteOn);
+        if (noteOn && !named) throw new Error(`No line named "${noteOn}"`);
+        const tid = named || tids[0] || (Object.values(d.threads).find(t => projectRoot(d, t) === root) || {}).id || lineOfFolder(d, root) || INBOX;
+        const rec = mutate(x => addPlace(x, { thread: tid, root, machine: origin || me, role: moved ? 'moved' : 'backup', dir, on: on || me, agent, lang: cfg.lang }));
         console.log(`${rec.title}\n  ${zh ? '记在' : 'Noted on'} "${tid === INBOX ? 'Inbox' : d.threads[tid].name}" (${rec.id}).`);
         d = readData();
       }
       const r = checkFiles(d, tids.length ? tids : null);
       for (const u of r.unreachable) console.log(`! ${u}: ${zh ? '现在够不着（没挂载或没响应），没查' : 'out of reach now (not mounted, or no answer); not checked'}`);
-      console.log(zh ? `查了 ${r.total} 个文件，${r.missing} 个不在本机。` : `${r.total} file${r.total === 1 ? '' : 's'} checked, ${r.missing} not on this machine.`);
+      console.log(zh ? `查了 ${r.total} 个文件，${r.missing + r.elsewhere} 个不在本机${r.elsewhere ? `：${r.elsewhere} 个登记在别的机器上，${r.missing} 个找不到` : ''}。` : `${r.total} file${r.total === 1 ? '' : 's'} checked, ${r.missing + r.elsewhere} not on this machine${r.elsewhere ? `: ${r.elsewhere} on record on another machine, ${r.missing} nowhere` : ''}.`);
       const size = f => { try { const n = fs.statSync(f).size; return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; } catch { return '?'; } };
-      for (const it of r.items) console.log(it.copy ? `  ${it.file}\n      ← ${it.copy.file} (${size(it.copy.file)})` : `  ${it.file}\n      ${zh ? '登记过的位置里都没有' : 'in no place on record'}`);
+      const far = e => zh ? `不在本机，${e.role === 'moved' ? '搬到了' : '备份在'} ${e.on}：${e.file}` : `not here; ${e.role === 'moved' ? 'moved to' : 'backup'} on ${e.on}: ${e.file}`;
+      for (const it of r.items) console.log(it.copy ? `  ${it.file}\n      ← ${it.copy.file} (${size(it.copy.file)})` : `  ${it.file}\n      ${it.elsewhere ? far(it.elsewhere) : zh ? '登记过的位置里都没有' : 'in no place on record'}`);
       const can = r.items.filter(it => it.copy && it.copy.role === 'backup');
       if (!restore) { if (can.length) console.log(zh ? `\n${can.length} 个可以从备份恢复：trace-canvas backup-fix --restore` : `\n${can.length} can be restored from a backup: trace-canvas backup-fix --restore`); break; }
       if (!can.length) { console.log(zh ? '没有可以恢复的文件。' : 'Nothing to restore.'); break; }

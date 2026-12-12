@@ -63,6 +63,16 @@ export function candidates(d, abs, machine, env = process.env) {
   return out;
 }
 
+/**
+ * Places on another machine (a NAS this machine has not mounted, reached through bsuperstation) that hold the file `abs`:
+ * [{ file, on, role, rec }], the file's path as that machine names it. Not checked from here: on record is enough.
+ */
+export function elsewhere(d, abs, machine, env = process.env) {
+  const me = readConfig(env).machine || '', p = home(abs);
+  return placesOf(d).filter(pl => pl.on && me && pl.on !== me && (!pl.machine || !machine || pl.machine === machine) && under(p, home(pl.root)))
+    .map(pl => ({ file: path.posix.join(pl.path, path.relative(home(pl.root), p)), on: pl.on, role: pl.role, rec: pl.rec }));
+}
+
 /** The first candidate that is there: { file, role, path, rec }, or null; `out` collects the places out of reach. */
 // Where the project moved comes before a backup: that is the current file. While the new place is out of reach (the NAS
 // asleep) there is no answer: a backup restored then put an old copy at the old path, read from then on instead.
@@ -85,6 +95,13 @@ export function projectRoot(d, th, env = process.env) {
   const onLine = x => th && x.thread === th.id, ofHere = x => !x.machine || !me || x.machine === me;
   const s = Object.values(d.sessions || {}).filter(x => onLine(x) && ofHere(x) && x.cwd).sort((a, b) => (b.last || 0) - (a.last || 0))[0];
   return s ? s.cwd : '';
+}
+
+/** The line whose records name the most files under `root` (where a note about that folder belongs), or ''. */
+export function lineOfFolder(d, root) {
+  const n = new Map(), r = home(root);
+  for (const c of Object.values(d.commits || {})) if (!c.place && namedPaths(c).some(f => under(f, r))) { const t = threadIdOf(d, c); if (t !== INBOX) n.set(t, (n.get(t) || 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
 }
 
 /** Notes a place on a line (see the top of this file). Returns the record. */
@@ -111,14 +128,18 @@ export function addPlace(d, { thread, root, machine = '', role, dir, on = '', ag
 // (~/.claude, ~/.codex) and the canvas's own data are not project files.
 export const NOT_PROJECT = /\/\.(claude|codex|gemini|trace-canvas)\/|^\/(private\/)?tmp\/claude-\d+\//; // nor are an agent's scratch files (Claude Code's scratchpad under /tmp)
 function pathsOf(d, c) {
+  // Under another person's or machine's home folder (/Users/ann on a Linux machine): written elsewhere, whatever the
+  // record says about its machine (older records say nothing).
+  const mine = p => { const h = (/^\/(?:Users|home)\/[^/]+/.exec(p) || [])[0]; return !h || h === os.homedir(); };
+  return namedPaths(c).filter(mine);
+}
+// The same, from any machine.
+function namedPaths(c) {
   const out = (c.links || []).map(l => String(l).trim()).filter(l => /^[/~]/.test(l) && !/\s/.test(l));
   // A changed file is listed from the root its record keeps. An older record kept none (its files were listed from the
   // repository's root, which is not always the session's folder): those cannot be placed, so they are not judged.
   for (const f of c.files || []) if (path.isAbsolute(f)) out.push(f); else if (c.root) out.push(path.posix.join(c.root, f));
-  // Under another person's or machine's home folder (/Users/ann on a Linux machine): written elsewhere, whatever the
-  // record says about its machine (older records say nothing).
-  const mine = p => { const h = (/^\/(?:Users|home)\/[^/]+/.exec(p) || [])[0]; return !h || h === os.homedir(); };
-  return [...new Set(out.map(home))].filter(p => !NOT_PROJECT.test(p) && mine(p));
+  return [...new Set(out.map(home))].filter(p => !NOT_PROJECT.test(p));
 }
 
 /**
@@ -138,10 +159,12 @@ export function checkFiles(d, tids = null, env = process.env) {
       if (fs.existsSync(file)) continue;
       const copy = findCopy(d, file, machine || me, env, unreachable);
       if (copy && copy.role === 'moved') continue;
-      items.push({ file, thread: tid, rec: c.id, copy });
+      const far = copy ? null : elsewhere(d, file, machine || me, env)[0];
+      items.push({ file, thread: tid, rec: c.id, copy, ...(far ? { elsewhere: far } : {}) });
     }
   }
-  return { items, missing: items.length, total, unreachable };
+  const far = items.filter(it => it.elsewhere).length;
+  return { items, missing: items.length - far, elsewhere: far, total, unreachable };
 }
 
 /**

@@ -11,7 +11,7 @@ import { listLive } from './live.mjs';
 import { MAIN, isMain, parseRole, roleText } from './roles.mjs';
 import { AGENTS, agentOf, isMachine, noteHanded, plainId, q, remote, resumeThere, runFlags, tmuxName } from './agents.mjs';
 import { desktopSessions } from './desktop.mjs';
-import { NOT_PROJECT } from './places.mjs';
+import { NOT_PROJECT, elsewhere, findCopy, placesOf } from './places.mjs';
 import { remoteLiveSync } from './remote.mjs';
 import { tr } from './i18n.mjs';
 import { findTranscript, projectsRoot } from './transcript.mjs';
@@ -939,9 +939,17 @@ export function readThread(d, ref, { limit = 50, ids = null } = {}, env = proces
   const cs = Object.values(d.commits).filter(c => threadIdOf(d, c) === id).sort((a, b) => a.ts - b.ts), recs = ids ? cs.filter(c => ids.includes(c.id)) : cs.slice(-limit);
   // The session a record was logged in, with the command that resumes it (it may work on another line).
   const resume = recs.some(c => c.fromSession) ? new Map(threadSessions(d, null, env).map(s => [s.id, s.command])) : null;
+  // A linked file that is not on this machine: where it is now by the places on record (moved, a backup here, or a
+  // folder on another machine such as the NAS through bsuperstation), so an agent can find it.
+  const anyPlace = placesOf(d).length > 0, me = readConfig(env).machine || '';
+  const whereNow = c => { if (!anyPlace) return null; const m = c.machine || ((d.sessions || {})[c.session] || {}).machine || me, out = [];
+    for (const l of c.links || []) { const p = String(l).trim(); if (!/^[/~]/.test(p) || /\s/.test(p) || fs.existsSync(p.replace(/^~(?=\/|$)/, os.homedir()))) continue;
+      const here = findCopy(d, p, m, env), far = here ? null : elsewhere(d, p, m, env)[0];
+      if (here) out.push({ link: p, [here.role === 'moved' ? 'now' : 'backup']: here.file }); else if (far) out.push({ link: p, [far.role === 'moved' ? 'now' : 'backup']: far.file, on: far.on }); }
+    return out.length ? out : null; };
   return {
     id: t.id, name: t.name, ...(t.group ? { group: t.group } : {}), status: t.status, goal: goalOf(t), note: t.note || '', total: cs.length,
     sessions: threadSessions(d, id, env).slice(0, 10).map(s => ({ id: s.id, agent: s.agent, title: s.title, status: s.status, last: new Date(s.last).toISOString(), resume: s.command })),
-    records: recs.map(c => ({ id: c.id, at: new Date(c.ts).toISOString(), kind: c.kind, title: c.title, ...(c.body ? { body: ids ? c.body : cutBody(c) } : {}), ...(c.agent ? { agent: c.agent } : {}), ...(c.session ? { session: c.session } : {}), ...(c.fromSession ? { from: { session: c.fromSession, ...(resume.get(c.fromSession) ? { resume: resume.get(c.fromSession) } : {}) } } : {}), ...(c.gitCommit ? { commit: c.gitCommit, ...(c.repo ? { repo: c.repo } : {}) } : {}), ...(c.links && c.links.length ? { links: c.links } : {}) })),
+    records: recs.map(c => ({ id: c.id, at: new Date(c.ts).toISOString(), kind: c.kind, title: c.title, ...(c.body ? { body: ids ? c.body : cutBody(c) } : {}), ...(c.agent ? { agent: c.agent } : {}), ...(c.session ? { session: c.session } : {}), ...(c.fromSession ? { from: { session: c.fromSession, ...(resume.get(c.fromSession) ? { resume: resume.get(c.fromSession) } : {}) } } : {}), ...(c.gitCommit ? { commit: c.gitCommit, ...(c.repo ? { repo: c.repo } : {}) } : {}), ...(c.links && c.links.length ? { links: c.links } : {}), ...((w => (w ? { where: w } : {}))(whereNow(c))) })),
   };
 }

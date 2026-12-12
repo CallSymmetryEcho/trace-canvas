@@ -37,8 +37,11 @@ export function pickMark(d, tid, name, sid = '') {
   const all = others(d, sid), used = usedIn(d, tid, name, sid);
   const same = all.find(([, s]) => s.role.name === name && isMark(s.role.mark) && !used.includes(s.role.mark));
   if (same) return same[1].role.mark;
-  const part = (m, k) => m.split('/')[k], free = m => !used.includes(m);
-  return MARKS.find(m => free(m) && !used.some(u => part(u, 0) === part(m, 0) || part(u, 1) === part(m, 1))) || MARKS.find(free) || MARKS[used.length % MARKS.length];
+  const part = (m, k) => m.split('/')[k], free = m => !used.includes(m), apart = m => !used.some(u => part(u, 0) === part(m, 0) || part(u, 1) === part(m, 1));
+  // First a mark no other role holds anywhere: a role drawn beside other lines' roles (the live rows, a coordinator's
+  // records on the lines it dispatches to) is not mistaken for one of them.
+  const anywhere = new Set(all.filter(([, s]) => s.role.name !== name).map(([, s]) => s.role.mark));
+  return MARKS.find(m => !anywhere.has(m) && apart(m)) || MARKS.find(m => free(m) && apart(m)) || MARKS.find(free) || MARKS[used.length % MARKS.length];
 }
 /** Gives a session a role (text "name：what it does"; empty takes it off), inside mutate(). mark: one of MARKS, else the
  * one it had (same name), else picked. Returns the role, or null. */

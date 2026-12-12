@@ -117,8 +117,8 @@ test('the command line: bind --role is not taken into the line\'s name; hand and
 
 test('a role moved to a line where its mark is taken gets another; the marks there are set right by binding again', () => {
   const d = emptyData(), gift = createThread(d, { name: 'Gift' }).id, page = createThread(d, { name: 'Page', parent: gift }).id, stray = createThread(d, { name: 'Stray' }).id;
-  // As on 12/11: each given its role while on a line of its own, so all three got the first mark.
-  for (const [sid, role] of [['a', '歌和CD'], ['b', '骨架'], ['c', '复查']]) { d.sessions[sid] = { id: sid, thread: createThread(d, { name: sid }).id }; setRole(d, sid, role); }
+  // As on 12/11: each given its role while on a line of its own, so all three got the first mark (picked before marks avoided other lines' roles).
+  for (const [sid, role] of [['a', '歌和CD'], ['b', '骨架'], ['c', '复查']]) { d.sessions[sid] = { id: sid, thread: createThread(d, { name: sid }).id }; setRole(d, sid, role, { mark: MARKS[0] }); }
   assert.deepEqual(new Set(['a', 'b', 'c'].map(x => d.sessions[x].role.mark)).size, 1);
   for (const [sid, t] of [['a', gift], ['b', page], ['c', page]]) bindSession(d, sid, t);
   assert.equal(new Set(['a', 'b', 'c'].map(x => d.sessions[x].role.mark)).size, 3);
@@ -161,4 +161,14 @@ test('trace_log: a record (not a to-do) carries the role its logger has then; a 
   const rec = cs.find(c => c.title === 'Review of draft 1'), todo = cs.find(c => c.title === 'Check the numbers again');
   assert.equal(rec.role, '盲审'); assert.equal(rec.fromSession, 'rev1');
   assert.equal(todo.role, undefined, 'a to-do\'s role says who it is for: not set from who logged it');
+});
+
+test('a new role takes a mark no role on any line holds: a coordinator on its own line is not drawn like a reviewer on the line it dispatches to', () => {
+  const d = emptyData(), settle = createThread(d, { name: 'Settle' }).id, desk = createThread(d, { name: 'Desk' }).id;
+  d.sessions.blind = { id: 'blind', thread: settle }; setRole(d, 'blind', '盲审：只审不改');
+  d.sessions.coord = { id: 'coord', thread: desk }; setRole(d, 'coord', '统筹：派活');
+  assert.notEqual(d.sessions.coord.role.mark, d.sessions.blind.role.mark);
+  // The same role again (resumed in a new session, on another line) keeps its mark.
+  d.sessions.blind2 = { id: 'blind2', thread: desk }; setRole(d, 'blind2', '盲审');
+  assert.equal(d.sessions.blind2.role.mark, d.sessions.blind.role.mark);
 });

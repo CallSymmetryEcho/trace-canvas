@@ -21,6 +21,7 @@ const DEFAULTS = {
   via: '',           // a machine name: the model runs there, reached through an ssh forward of the port
   there: 'trace-canvas', // how trace-canvas is run on that machine
   sandbox: 'workspace-write',
+  private: false,    // true: a run's reply stays on this machine; the canvas gets where it is, not its text
 };
 export function localConfig(env = process.env) {
   let own = {};
@@ -95,7 +96,7 @@ export function codexHome(cli, env = process.env) {
   fs.writeFileSync(path.join(dir, 'config.toml'), [
     '# Written by trace-canvas local on every run: change ../config.json, not this file.',
     `model = ${s(c.model)}`, 'model_provider = "local"', `model_context_window = ${c.context}`, `model_auto_compact_token_limit = ${Math.floor(c.context / 2)}`,
-    'approval_policy = "never"', `sandbox_mode = ${s(c.sandbox)}`, 'check_for_update_on_startup = false', '',
+    'approval_policy = "never"', 'web_search = "disabled"', `sandbox_mode = ${s(c.sandbox)}`, 'check_for_update_on_startup = false', '',
     '[model_providers.local]', 'name = "Local model"', `base_url = ${s(`${url(c)}/v1`)}`, 'wire_api = "responses"', 'env_key = "TRACE_CANVAS_LOCAL_KEY"', 'stream_idle_timeout_ms = 600000', '',
     '[model_providers.local.capabilities]', 'remote_compaction = "unsupported"', '',
     '[analytics]', 'enabled = false', '',
@@ -113,7 +114,7 @@ export function codexHome(cli, env = process.env) {
  * One run: the server held up, Codex run to its end on the prompt (or resuming a session with it), the hold released.
  * Resolves to the exit code: Codex's own, 75 when queued, 1 when the server did not come up.
  */
-export async function runLocal({ prompt, resume = '', cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
+export async function runLocal({ prompt, resume = '', priv = false, cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
   const t0 = Date.now();
   let release;
   try { release = await hold(env, say); } catch (e) { say(e instanceof Queued ? `local: ${e.message}` : `local: ${e.message}. Nothing ran, and nothing was sent to any other model.`); return e instanceof Queued ? 75 : 1; }
@@ -147,6 +148,9 @@ export async function runLocal({ prompt, resume = '', cli, env = process.env, sa
   if (id) {
     let reply = '';
     try { reply = fs.readFileSync(last, 'utf8'); } catch {} // Codex ended before any reply
+    // private (the flag, or the config): the reply may quote what the run read, and what is on the canvas other agents
+    // read and other machines get. The canvas is told where Codex keeps the session, on this machine only.
+    if (priv || localConfig(env).private) reply = reply && `The reply is kept on this machine only (a private local run): ${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}.`;
     tell(id, 'Stop', { last_assistant_message: reply });
     tell(id, 'SessionEnd', { reason: 'exit' });
   }

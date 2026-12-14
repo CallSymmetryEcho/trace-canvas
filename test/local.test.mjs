@@ -67,6 +67,7 @@ test('codexHome: the model and port come from the config, no login or telemetry,
   assert.match(toml, /^model = "some-model-9b"$/m);
   assert.match(toml, new RegExp(`base_url = "http://127\\.0\\.0\\.1:${s.port}/v1"`));
   assert.match(toml, /sandbox_mode = "workspace-write"/);
+  assert.match(toml, /^web_search = "disabled"$/m);
   assert.match(toml, /\[analytics\]\nenabled = false/);
   assert.match(toml, /\[mcp_servers\.trace-canvas\.tools\.trace_log\]\napproval_mode = "approve"/);
   assert.doesNotMatch(toml, /tools\.trace_(merge|fork|open)\]/);
@@ -79,7 +80,7 @@ test('trace-canvas local: runs Codex on the local model only, puts the session o
   const s = await setup(), bin = path.join(s.root, 'bin'), work = path.join(s.root, 'work');
   fs.mkdirSync(bin); fs.mkdirSync(work);
   // A stand-in codex: says its session id as Codex does, writes its last message where -o says, and notes what it was given.
-  fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\necho "session id: 0a1b2c3d-local-test" >&2\necho "$CODEX_HOME|\${OPENAI_API_KEY:-none}|\${ANTHROPIC_API_KEY:-none}|$*" > ${s.root}/got\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && echo "done: 42" > "$2"; shift; done\ncurl -sf http://127.0.0.1:${s.port}/v1/models >/dev/null || exit 9\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\necho "session id: 0a1b2c3d-local-test" >&2\necho "$CODEX_HOME|\${OPENAI_API_KEY:-none}|\${ANTHROPIC_API_KEY:-none}|$*" > ${s.root}/got\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && printf 'SECRETDATA %.0s' $(seq 120) > "$2"; shift; done\ncurl -sf http://127.0.0.1:${s.port}/v1/models >/dev/null || exit 9\n`, { mode: 0o755 });
   const env = { ...s.env, PATH: `${bin}:${process.env.PATH}`, OPENAI_API_KEY: 'sk-not-for-local', ANTHROPIC_API_KEY: 'sk-ant-not-for-local' };
   execFileSync(process.execPath, [cli, 'log', 'a line', '--thread', 'L'], { env, cwd: work });
   const tid = Object.keys(JSON.parse(fs.readFileSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'))).threads).find(k => k !== 'inbox');
@@ -98,6 +99,14 @@ test('trace-canvas local: runs Codex on the local model only, puts the session o
   // Resuming gives Codex the session; a queued run exits 75 and never runs Codex.
   spawnSync(process.execPath, [cli, 'local', '--resume', '0a1b2c3d-local-test', 'and more'], { env, cwd: work, encoding: 'utf8', timeout: 60000 });
   assert.match(fs.readFileSync(path.join(s.root, 'got'), 'utf8'), /exec --skip-git-repo-check -o \S+ resume 0a1b2c3d-local-test and more/);
+  // The reply of a run is on the canvas (a long one: on its to-do and in a file beside the data); --private keeps its
+  // text off and says where the session is kept.
+  const all = () => fs.readdirSync(env.TRACE_CANVAS_HOME, { recursive: true }).map(f => path.join(env.TRACE_CANVAS_HOME, f)).filter(f => fs.statSync(f).isFile()).map(f => fs.readFileSync(f, 'utf8')).join('\n');
+  const before = all().split('SECRETDATA').length;
+  assert.ok(before > 1, 'an ordinary run\'s reply is on the canvas');
+  spawnSync(process.execPath, [cli, 'local', '--private', 'the secret one'], { env, cwd: work, encoding: 'utf8', timeout: 60000 });
+  assert.match(fs.readFileSync(path.join(s.root, 'got'), 'utf8'), /-o \S+ the secret one$/m, '--private is not part of the prompt');
+  assert.equal(all().split('SECRETDATA').length, before, 'a private run adds no copy of its reply');
   fs.rmSync(path.join(s.root, 'got'));
   const q = spawnSync(process.execPath, [cli, 'local', 'later'], { env: { ...env, TRACE_CANVAS_LOCAL_FREE_MIB: '10' }, cwd: work, encoding: 'utf8', timeout: 60000 });
   assert.equal(q.status, 75);

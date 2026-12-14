@@ -144,8 +144,9 @@ Setup (pass --user for every project, or --project dir for one)
   trace-canvas lang <en|zh>     Language of records the hooks write
   trace-canvas terminal [iterm|terminal]   macOS: open agents in iTerm2 tabs or in Terminal windows (default: iTerm2 when installed)
   trace-canvas where            Show where data is stored
-  trace-canvas local "<what to do>" [--resume <session id>]
-                               Run it on this machine's own model (started for the run, stopped after; hand and dispatch: --to local)
+  trace-canvas local "<what to do>" [--resume <session id>] [--private]
+                               Run it on this machine's own model (started for the run, stopped after; hand and dispatch: --to local;
+                               --private: the reply's text is not put on the canvas)
   trace-canvas phone [--off] [--rotate] [--allow-start|--deny-start]
                                Open the canvas on your phone over Tailscale (docs/phone.md)
   trace-canvas where <words> [--machine M]   Look things up in the location map (~/agent-map)
@@ -816,7 +817,7 @@ async function main() {
     case 'local': {
       // The model on this machine (src/local.mjs). --hold: keep its server up until stdin closes (what another machine's run asks for over ssh).
       const { runLocal, hold, Queued, localConfig, localHome, answering } = await import('../src/local.mjs');
-      const cli = fileURLToPath(import.meta.url), resume = str(flag('resume', '')), prompt = argv.join(' ').trim();
+      const cli = fileURLToPath(import.meta.url), resume = str(flag('resume', '')), priv = !!flag('private', false), prompt = argv.join(' ').trim();
       if (flag('hold', false)) {
         let release;
         try { release = await hold(process.env, m => console.error(m)); } catch (e) { console.error(e.message); process.exit(e instanceof Queued ? 75 : 1); }
@@ -832,7 +833,7 @@ async function main() {
         console.log('Usage: trace-canvas local "<what to do>"    trace-canvas local --resume <session id> "<what to do>"');
         break;
       }
-      process.exit(await runLocal({ prompt, resume, cli }));
+      process.exit(await runLocal({ prompt, resume, cli, priv }));
     }
     case 'where': {
       const q = argv.join(' ').trim();

@@ -4,12 +4,12 @@
 // how the server starts are written in one place, <local home>/config.json: another model is a change there, not here.
 // On a machine that does not run the model itself (config "via": a machine name), one ssh connection to the machine
 // that does holds the server up there and forwards its port here, for as long as the run lasts.
-import { spawn, execFileSync } from 'node:child_process';
+import cp, { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NODE, SAFE_TOOLS } from './install.mjs';
-import { isMachine } from './agents.mjs';
+import { isMachine, spawnAgent } from './agents.mjs';
 
 // Not under TRACE_CANVAS_HOME: who is using the server is a fact about the machine, whichever data folder a run reads.
 export const localHome = (env = process.env) => env.TRACE_CANVAS_LOCAL_HOME || path.join(env.HOME || os.homedir(), '.trace-canvas', 'local');
@@ -78,7 +78,7 @@ export async function hold(env = process.env, say = () => {}) {
 function holdVia(c, env, say) {
   say(`local: reaching the model on ${c.via}…`);
   const there = `exec "$SHELL" -lc 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec ${c.there} local --hold'`;
-  const p = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-L', `127.0.0.1:${c.port}:127.0.0.1:${c.port}`, c.via, there], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const p = cp.spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-L', `127.0.0.1:${c.port}:127.0.0.1:${c.port}`, c.via, there], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   return new Promise((ok, fail) => {
     let out = '', err = '', done = false;
     p.stderr.on('data', b => { err = (err + b).slice(-2000); });
@@ -113,7 +113,7 @@ export function codexHome(cli, env = process.env) {
  * One run: the server held up, Codex run to its end on the prompt (or resuming a session with it), the hold released.
  * Resolves to the exit code: Codex's own, 75 when queued, 1 when the server did not come up.
  */
-export async function runLocal({ prompt, resume = '', cli, env = process.env, say = m => process.stderr.write(`${m}\n`), start = spawn }) {
+export async function runLocal({ prompt, resume = '', cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
   const t0 = Date.now();
   let release;
   try { release = await hold(env, say); } catch (e) { say(e instanceof Queued ? `local: ${e.message}` : `local: ${e.message}. Nothing ran, and nothing was sent to any other model.`); return e instanceof Queued ? 75 : 1; }
@@ -128,7 +128,9 @@ export async function runLocal({ prompt, resume = '', cli, env = process.env, sa
   const args = ['exec', '--skip-git-repo-check', '-o', last, ...(resume ? ['resume', resume] : []), prompt];
   let id = '';
   const code = await new Promise(done => {
-    const p = start('codex', args, { stdio: ['ignore', 'inherit', 'pipe'], env: { ...keep, CODEX_HOME: codexHome(cli, env), TRACE_CANVAS_LOCAL_KEY: 'local', TRACE_CANVAS_AGENT: 'local' } });
+    // The line and to-do this run was started for are its own (hand's command sets them), so they go along.
+    const own = Object.fromEntries(['TRACE_CANVAS_THREAD', 'TRACE_CANVAS_TODO'].filter(k => env[k]).map(k => [k, env[k]]));
+    const p = spawnAgent('codex', args, { stdio: ['ignore', 'inherit', 'pipe'], env: keep, extra: { ...own, CODEX_HOME: codexHome(cli, env), TRACE_CANVAS_LOCAL_KEY: 'local', TRACE_CANVAS_AGENT: 'local' } });
     let seen = '';
     p.stderr.on('data', b => {
       process.stderr.write(b);

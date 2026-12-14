@@ -96,7 +96,7 @@ Goals and to-dos
                                                    its closest records
   trace-canvas done <task> [--thread T] [--agent A] [--undo]
                                                    Tick a to-do by id or title (--undo reopens it)
-  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]
+  trace-canvas hand <to-do|thread> --to claude|codex|gemini|grok|agy|local [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]
                                                    Assign it and print the command that starts the agent on it (--role: the agent's role on the line,
                                                    only when several agents work on one line; a line or branch with one agent has none)
   trace-canvas autopilot <line> [--stop] [--print]   Autopilot (beta): until you stop it, the line's agent works every open
@@ -144,6 +144,8 @@ Setup (pass --user for every project, or --project dir for one)
   trace-canvas lang <en|zh>     Language of records the hooks write
   trace-canvas terminal [iterm|terminal]   macOS: open agents in iTerm2 tabs or in Terminal windows (default: iTerm2 when installed)
   trace-canvas where            Show where data is stored
+  trace-canvas local "<what to do>" [--resume <session id>]
+                               Run it on this machine's own model (started for the run, stopped after; hand and dispatch: --to local)
   trace-canvas phone [--off] [--rotate] [--allow-start|--deny-start]
                                Open the canvas on your phone over Tailscale (docs/phone.md)
   trace-canvas where <words> [--machine M]   Look things up in the location map (~/agent-map)
@@ -375,7 +377,7 @@ async function main() {
       const { handTo } = await import('../src/ops.mjs');
       const to = str(flag('to', '')), thread = str(flag('thread', '')), model = str(flag('model', '')), effort = str(flag('effort', '')), cwd = str(flag('cwd', '')), role = str(flag('role', ''));
       const ref = argv.join(' ').trim();
-      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy [--thread T] [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]'); process.exit(1); }
+      if (!ref || !to) { console.error('Usage: trace-canvas hand <to-do or thread> --to claude|codex|gemini|grok|agy|local [--thread T] [--model m] [--effort e] [--cwd folder] [--role "name：what it does"]'); process.exit(1); }
       const r = mutate(d => handTo(d, { ref, to, thread: thread || undefined, model, effort, cwd, role }));
       console.error(r.todo ? `"${r.todo.title}" is assigned to ${to}. Run this to start it:` : `Run this to start ${to} on "${r.thread.name}":`);
       console.log(r.command);
@@ -810,6 +812,27 @@ async function main() {
       console.log(`Restart the page (trace-canvas serve) so it also listens on ${phone.bind}. Turn this off with trace-canvas phone --off; --rotate makes a new key.`);
       console.log(start ? '▶ Start is on: the phone can start a Claude Code session on a line in a Terminal window here (--deny-start turns it off).' : '▶ Start is off; --allow-start lets the phone start a Claude Code session on a line here.');
       break;
+    }
+    case 'local': {
+      // The model on this machine (src/local.mjs). --hold: keep its server up until stdin closes (what another machine's run asks for over ssh).
+      const { runLocal, hold, Queued, localConfig, localHome, answering } = await import('../src/local.mjs');
+      const cli = fileURLToPath(import.meta.url), resume = str(flag('resume', '')), prompt = argv.join(' ').trim();
+      if (flag('hold', false)) {
+        let release;
+        try { release = await hold(process.env, m => console.error(m)); } catch (e) { console.error(e.message); process.exit(e instanceof Queued ? 75 : 1); }
+        console.log('ready');
+        const end = () => { try { release(); } catch {} process.exit(0); }; // the stop said why on stderr
+        process.stdin.on('end', end).on('error', end).resume();
+        for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, end);
+        await new Promise(() => {});
+      }
+      if (!prompt) {
+        const c = localConfig();
+        console.log(`local: model ${c.model} on 127.0.0.1:${c.port}${c.via ? ` through ${c.via}` : ''}; the server is ${await answering(c) ? 'answering' : 'not running (a run starts it)'}; config ${path.join(localHome(), 'config.json')}`);
+        console.log('Usage: trace-canvas local "<what to do>"    trace-canvas local --resume <session id> "<what to do>"');
+        break;
+      }
+      process.exit(await runLocal({ prompt, resume, cli }));
     }
     case 'where': {
       const q = argv.join(' ').trim();

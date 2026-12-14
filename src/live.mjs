@@ -140,7 +140,7 @@ export function listLive(env, now = Date.now()) {
   return names.filter(n => !n.includes('.agent-')).map(n => readJson(path.join(liveDir(env), n)))
     .map(s => { const r = s && reg.get(s.id); return r ? { ...s, pid: r.pid, kind: r.kind || '', name: r.name || '', rc: r.bridgeSessionId ? `https://claude.ai/code/${r.bridgeSessionId}` : '' } : s; })
     .filter(s => s && s.id && isLive(s, now))
-    .map(s => (s.status === 'working' && s.agentKey === 'codex' && codexTurnOver(s.transcript) ? { ...s, status: 'idle' } : s))
+    .map(s => (s.status === 'working' && (s.agentKey === 'codex' || s.agentKey === 'local') && codexTurnOver(s.transcript) ? { ...s, status: 'idle' } : s))
     .map(withCodexTerm())
     .map(s => ({ ...s, agents: (agents.get(s.id) || []).sort((a, b) => a.startedAt - b.startedAt).slice(-MAX_AGENTS)
       // Claude Code writes the .meta.json just after SubagentStart, so a running subagent picks up its description here.

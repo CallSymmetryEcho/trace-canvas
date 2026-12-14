@@ -5849,13 +5849,13 @@ function returnTodo(id) {
 // The command `trace-canvas hand` prints, built here too: start the assigned agent on the to-do's
 // line, in the line's folder (its repository path, else where a session on it works now).
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', grok: 'Grok Build' };
-const AGENT_LAUNCH = Object.assign(Object.create(null), { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}` }); // no prototype: an assignee from data that is "constructor" is none
+const AGENT_LAUNCH = Object.assign(Object.create(null), { claude: p => `claude ${shq(p)}`, codex: p => `codex ${shq(p)}`, gemini: p => `gemini -i ${shq(p)}`, grok: p => `grok ${shq(p)}`, agy: p => `agy -i ${shq(p)}`, local: p => `trace-canvas local ${shq(p)}` }); // no prototype: an assignee from data that is "constructor" is none
 const shq = v => `'${String(v).replace(/'/g, `'\\''`)}'`;
 // As on the server (src/agents.mjs): ids and stored commands come from other machines and imports, and a copied command
 // is run. An id that is no plain id is quoted; a stored resume command is used only as an agent's own with a plain id.
 const plainId = s => /^\w[\w.-]{0,127}$/.test(String(s));
 const sidQ = id => plainId(id) ? id : shq(id);
-const OWN_RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation) \w[\w.-]{0,127}$/;
+const OWN_RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation|trace-canvas local --resume) \w[\w.-]{0,127}$/;
 const resumeOf = (id, ...stored) => stored.find(x => OWN_RESUME.test(x || '')) || `claude --resume ${sidQ(id)}`;
 // A command on another machine, as the server's remote() (src/agents.mjs) writes it: its login shell, with ~/.local/bin
 // first on PATH, where claude's and codex's installers put them and a non-interactive login shell does not look.

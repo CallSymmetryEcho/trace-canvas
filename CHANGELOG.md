@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A new agent, `local`: a to-do can go to the model that runs on your own machine.** `trace-canvas hand <to-do> --to local` and `dispatch` (a to-do assigned to `local`) run it with `trace-canvas local "<what to do>"`. Behind it is Codex with a home of its own under `~/.trace-canvas/local/`: no login, no telemetry, Codex's sandbox on (it can write only in the folder it runs in), and the canvas's tools that read or add records allowed (merging lines, starting other agents and opening a browser are not). Your `~/.codex` and `~/.claude` are not touched.
+  - **The model server runs only while a run needs it.** A run starts it when it is not answering and stops it when the run ends and no other local run is using it. A server you started by hand is used and left running. When the card has too little free video memory the run is not started: it says `queued` and exits with 75. When the server does not come up the run fails; nothing is sent to any other model.
+  - **One place names the model.** `~/.trace-canvas/local/config.json` holds the model's name, the port, the context size and the commands that start and stop the server. Another model is a change there. `--model` and `--effort` are refused for `local`.
+  - **A machine that cannot run the model uses another's.** With `"via": "<machine>"` in the config, a run opens one ssh connection to that machine: it keeps the model server up there and forwards its port for as long as the run lasts. The server still listens on 127.0.0.1 only; no ssh setting is changed.
+  - **The session is on the canvas, each tool call is not.** Codex runs a hook only after a person has reviewed it in its own screen, so `trace-canvas local` tells the canvas itself: the session and its line, the prompt and the reply. A local run ends when its work does; `trace-canvas local --resume <session id> "<more>"` goes on with it.
+
 - **A command that does not exist says so.** `trace-canvas threads` (no such command) printed the whole help on standard output and nothing else. Piped into `grep`, that read as "searched, nothing found", and an agent told the person a line did not exist. An unknown command now prints one line on standard error, `Unknown command "threads": nothing was run. Did you mean: trace-canvas find, trace-canvas tasks?`, then the help, then that line again; nothing goes to standard output and the exit code is still 1. The guess comes from the names people reach for (threads, list, ls, search, todos) and from commands a letter or two away (`tsaks`).
 
 ## 0.5.0 (2026-12-09)

@@ -48,6 +48,9 @@ export const AGENTS = Object.assign(Object.create(null), {
     flags: { model: m => `-m ${q(m)}`, effort: e => `--reasoning-effort ${q(e)}` } },
   agy: { name: 'Antigravity', resume: id => `agy --conversation ${sid(id)}`, wake: (id, p, name = '', f = '') => `agy --conversation ${sid(id)} ${f}-i ${q(p)}`, launch: (p, f = '') => `agy ${f}-i ${q(p)}`,
     flags: { model: m => `--model ${q(m)}`, effort: e => `--effort ${q(e)}` } },
+  // The model on this machine (src/local.mjs): Codex with a home of its own, run to the end of the prompt and not kept
+  // open, so the model server can stop. No model or effort flag: which model it is lives in the local config only.
+  local: { name: 'Local model', resume: id => `trace-canvas local --resume ${sid(id)}`, wake: (id, p) => `trace-canvas local --resume ${sid(id)} ${q(p)}`, launch: p => `trace-canvas local ${q(p)}`, flags: {} },
 });
 /**
  * The flags that start or resume an agent on a model and effort ('' for neither, each followed by a space). One the
@@ -465,7 +468,7 @@ export function normalize(key, input, env = process.env) {
     if (input.hook_event_name === 'AfterAgent') out.last_assistant_message = input.prompt_response || input.last_assistant_message || '';
     if (ev === 'Notification' && /permission/i.test(String(input.notification_type || ''))) out.notification_type = 'permission_prompt';
   }
-  if (k === 'codex') {
+  if (k === 'codex' || k === 'local') { // local is Codex underneath
     // Our hook prints nothing for it, so Codex asks the person as usual.
     if (ev === 'PermissionRequest') { ev = 'Notification'; out.notification_type = 'permission_prompt'; out.message = input.message || `${input.tool_name || 'A tool'} needs your permission`; }
     if (ev === 'Interrupt') ev = 'Stop';

@@ -472,7 +472,7 @@ const sessionThreadOf = (d, s, env) => sessionThread(d, s, env).threadId;
 // The folder a line works in: the repository path the hooks keep in its note.
 export const lineDir = th => { const n = String((th && th.note) || '').trim(); return /^\/\S*$/.test(n) && fs.existsSync(n) ? n : ''; };
 // Only an agent's own command with a plain id: a record's link or a session's stored command from another machine is run.
-const RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation) \w[\w.-]{0,127}$/;
+const RESUME = /^(claude --resume|codex resume|gemini --resume|grok -r|agy --conversation|trace-canvas local --resume) \w[\w.-]{0,127}$/;
 
 /**
  * Every session the canvas knows, newest first, each on the line it stays on: the session table,

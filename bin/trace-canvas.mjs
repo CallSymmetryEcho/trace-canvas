@@ -925,7 +925,18 @@ async function main() {
       break;
     }
     case 'help': case '--help': case '-h': console.log(HELP); break;
-    default: console.log(HELP); process.exit(1);
+    default: {
+      // A command that is not one says so, on stderr: the help alone on stdout, piped into grep, read as "searched,
+      // nothing found" (an agent told the person a line did not exist).
+      const all = [...new Set([...HELP.matchAll(/^ {2}trace-canvas ([a-z][a-z-]*)/gm)].map(m => m[1]))];
+      // What people reach for that has another name here, then the names a letter or two away.
+      const ALSO = { threads: ['find', 'tasks'], thread: ['find', 'tasks'], lines: ['find', 'tasks'], list: ['find', 'tasks'], ls: ['find', 'tasks'], search: ['find'], grep: ['find'], todo: ['tasks'], todos: ['tasks'], status: ['live', 'doctor'] };
+      const far = (x, y) => { let row = [...Array(y.length + 1).keys()]; for (let i = 1; i <= x.length; i++) { const next = [i]; for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1)); row = next; } return row[y.length]; };
+      const near = [...new Set([...(ALSO[cmd.toLowerCase()] || []), ...all.filter(n => far(cmd.toLowerCase(), n) <= 2 || (cmd.length > 2 && n.startsWith(cmd.toLowerCase())))])].filter(n => all.includes(n)).slice(0, 4);
+      const line = `Unknown command "${cmd}": nothing was run.${near.length ? ` Did you mean: ${near.map(n => `trace-canvas ${n}`).join(', ')}?` : ''}`;
+      console.error(`${line}\n${HELP}\n${line}`); // said again under the help, where a terminal shows it
+      process.exit(1);
+    }
   }
 }
 main().catch(e => { console.error(e.message || e); process.exit(1); });

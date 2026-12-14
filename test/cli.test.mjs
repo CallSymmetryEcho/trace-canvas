@@ -165,3 +165,18 @@ test('tokens --over N exits 3 once the line has used more than N, for a script t
   assert.equal(spawnSync(process.execPath, [cli, 'tokens', '--thread', line, '--over'], { encoding: 'utf8', env, timeout: 10000 }).status, 1);
   assert.equal(spawnSync(process.execPath, [cli, 'tokens', '--over', '0'], { encoding: 'utf8', env, timeout: 10000 }).status, 1);
 });
+
+test('a command that is not one says so on stderr, names the closest ones, and prints nothing on stdout', () => {
+  const env = { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-unknown-')), TRACE_CANVAS_DISABLE: '1' };
+  const run = (...a) => { try { execFileSync(process.execPath, [cli, ...a], { encoding: 'utf8', env, timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }); return null; } catch (e) { return { code: e.status, out: e.stdout, err: e.stderr }; } };
+  const t = run('threads', 'Thesis draft');
+  assert.equal(t.code, 1);
+  assert.equal(t.out, '', 'piped into grep, an unknown command gives no line to match and none to miss');
+  assert.match(t.err, /^Unknown command "threads": nothing was run\. Did you mean: trace-canvas find, trace-canvas tasks\?\n/);
+  assert.match(t.err, /trace-canvas dispatch \[line\|to-do/); // the help is still there
+  assert.match(t.err.trimEnd().split('\n').pop(), /^Unknown command "threads"/); // and the reason is the last line too
+  assert.match(run('tsaks').err, /Did you mean: trace-canvas tasks\?/); // a slip of the fingers
+  assert.match(run('dispach').err, /Did you mean: trace-canvas dispatch\?/);
+  assert.match(run('zzzzzz').err, /^Unknown command "zzzzzz": nothing was run\.\n/); // nothing close: no guess
+  assert.ok(!fs.existsSync(path.join(env.TRACE_CANVAS_HOME, 'data.json'))); // nothing ran
+});

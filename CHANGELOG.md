@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A command that does not exist says so.** `trace-canvas threads` (no such command) printed the whole help on standard output and nothing else. Piped into `grep`, that read as "searched, nothing found", and an agent told the person a line did not exist. An unknown command now prints one line on standard error, `Unknown command "threads": nothing was run. Did you mean: trace-canvas find, trace-canvas tasks?`, then the help, then that line again; nothing goes to standard output and the exit code is still 1. The guess comes from the names people reach for (threads, list, ls, search, todos) and from commands a letter or two away (`tsaks`).
+
 ## 0.5.0 (2026-12-09)
 
 **`main` is now the version an agent iterated into shape by itself: one agent, one day, 90 rounds, 209 commits. It found the problems, fixed them and tested the fixes on its own.** The branch `exp/self-iterate-20261208` is merged whole and stays; every round is written down in [EXPERIMENT.md](EXPERIMENT.md) (in Chinese). Also in this release: Sync now brings what the other machines have not pushed, search that weighs the word naming the thing, PDFs that open, and Jump to.

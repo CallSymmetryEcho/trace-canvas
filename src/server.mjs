@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { allowPrivate, mayReadPrivate, readHidden, unhideDoc, COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
+import { allowPrivate, mayReadPrivate, unhideDoc, COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -139,9 +139,8 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   setInterval(pollAway, 15000).unref();
 
   // remote: the request came in on the phone listener (trace-canvas phone), not on 127.0.0.1.
-  // The phone's entry answers with private lines hidden unless the person opened it to them (config phone.private):
-  // it listens on a network address, and what a private line holds was promised to stay on the person's own machines.
-  const handle = remote => (req, res) => (remote && !(readConfig().phone || {}).private ? readHidden(() => answer(remote, req, res)) : answer(remote, req, res));
+  // The phone's entry is the person's too: it shows private lines in full, as the page here does.
+  const handle = remote => (req, res) => answer(remote, req, res);
   const answer = async (remote, req, res) => {
     try {
       const phone = readConfig().phone;

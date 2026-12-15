@@ -8,7 +8,7 @@ import cp, { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NODE, SAFE_TOOLS } from './install.mjs';
+import { NODE, SAFE_TOOLS, allowSafeTools, hookCommand, install } from './install.mjs';
 import { agentEnv, isMachine, spawnAgent, typeInto } from './agents.mjs';
 import { isPrivate, readData, samePlace } from './store.mjs';
 
@@ -23,6 +23,7 @@ const DEFAULTS = {
   there: 'trace-canvas', // how trace-canvas is run on that machine
   sandbox: 'workspace-write',
   askRounds: 3,      // how many questions one local session may ask other agents (trace_ask)
+  screen: 'codex',   // in a terminal: whose screen opens, 'codex' or 'claude' (Claude Code has no sandbox: it asks the person)
   private: false,    // true: a run's reply stays on this machine; the canvas gets where it is, not its text
 };
 export function localConfig(env = process.env) {
@@ -32,6 +33,7 @@ export function localConfig(env = process.env) {
   if (!Number.isInteger(c.port) || c.port < 1024 || c.port > 65535) throw new Error(`local: port ${c.port} is not a port`);
   if (c.via && !isMachine(c.via)) throw new Error(`local: "${String(c.via).slice(0, 40)}" is not a machine name`);
   if (!/^[\w .\/~-]{1,200}$/.test(c.there)) throw new Error(`local: "there" is not a command`);
+  if (!['codex', 'claude'].includes(c.screen)) throw new Error(`local: "screen" is codex or claude`);
   if (!/^[\w.:/-]{1,80}$/.test(c.model)) throw new Error(`local: "${String(c.model).slice(0, 40)}" is not a model name`);
   return c;
 }
@@ -117,6 +119,29 @@ export function codexHome(cli, env = process.env) {
   return dir;
 }
 
+/**
+ * Claude Code's own home for local sessions: no login of the person's, none of their plugins; the canvas's hooks (as
+ * agent local) and its tools in. Returns what to add to the command and the environment: the local server as the only
+ * place to talk to, every model name the local one, and no traffic that is not the conversation.
+ */
+export function claudeHome(cli, env = process.env) {
+  const c = localConfig(env), dir = path.join(localHome(env), 'claude_home'), file = path.join(dir, 'settings.json'), mcp = path.join(localHome(env), 'claude-mcp.json');
+  fs.mkdirSync(dir, { recursive: true });
+  install(file, hookCommand(cli, 'local'));
+  allowSafeTools(file); // the tools that read or add records; anything else Claude Code asks the person about, in its screen
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { 'trace-canvas': { command: NODE, args: [cli, 'mcp'], env: { TRACE_CANVAS_AGENT: 'local' } } } }));
+  const m = c.model;
+  return { args: ['--mcp-config', mcp, '--strict-mcp-config', '--model', m], extra: { CLAUDE_CONFIG_DIR: dir, ANTHROPIC_BASE_URL: url(c), ANTHROPIC_AUTH_TOKEN: 'local',
+    ANTHROPIC_MODEL: m, ANTHROPIC_SMALL_FAST_MODEL: m, ANTHROPIC_DEFAULT_HAIKU_MODEL: m, ANTHROPIC_DEFAULT_SONNET_MODEL: m, ANTHROPIC_DEFAULT_OPUS_MODEL: m,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1' } };
+}
+/** A reply of a private local run as the canvas gets it: where it is kept, not its text. */
+export function keptReply(reply, env = process.env, where = localHome(env)) {
+  let on = false;
+  try { on = isPrivate(readData(env, { full: true }), env.TRACE_CANVAS_THREAD); } catch {} // an unreadable canvas: the hook says so
+  return reply && (env.TRACE_CANVAS_LOCAL_PRIVATE || on || localConfig(env).private) ? `The reply is kept on this machine only (a private local run): ${where}.` : reply;
+}
+
 const rollouts = dir => { try { return fs.readdirSync(dir, { recursive: true }).filter(f => /rollout-[^/]*\.jsonl$/.test(f)).map(f => path.join(dir, f)); } catch { return []; } };
 const tuiFile = (env, id) => path.join(localHome(env), 'tui', `${id}.json`);
 /**
@@ -158,13 +183,13 @@ export function follow(dir, { resume = '', cwd, since }, on) {
  * One run: the server held up, Codex run to its end on the prompt (or resuming a session with it), the hold released.
  * Resolves to the exit code: Codex's own, 75 when queued, 1 when the server did not come up.
  */
-export async function runLocal({ prompt, resume = '', priv = false, tui = false, cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
+export async function runLocal({ prompt, resume = '', priv = false, tui = false, screen = '', cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
   const t0 = Date.now();
   let release;
   try { release = await hold(env, say); } catch (e) { say(e instanceof Queued ? `local: ${e.message}` : `local: ${e.message}. Nothing ran, and nothing was sent to any other model.`); return e instanceof Queued ? 75 : 1; }
   say(`local: the model answers (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   // Codex's own home, and no key of any provider in its environment: with no local server it can only fail.
-  const keep = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(OPENAI_|ANTHROPIC_|CODEX_(?!SANDBOX))/.test(k)));
+  const keep = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(OPENAI_|ANTHROPIC_|CLAUDE_|CLAUDECODE|CODEX_(?!SANDBOX))/.test(k)));
   // Codex runs a hook only once a person has reviewed it in its own screen (or with its flag that skips the review, which
   // is not used here). So the canvas is told of the session from outside, with the events its hooks would have sent:
   // the session and its line when Codex names its id, the prompt, and at the end the reply. Not told: each tool call.
@@ -172,18 +197,28 @@ export async function runLocal({ prompt, resume = '', priv = false, tui = false,
   const tell = (id, ev, more = {}) => { try { execFileSync(NODE, [cli, 'hook', '--agent', 'local'], { input: JSON.stringify({ hook_event_name: ev, session_id: id, cwd, ...more }), env: { ...env, TRACE_CANVAS_AGENT: 'local' }, stdio: ['pipe', 'ignore', 'ignore'], timeout: 20e3 }); } catch {} }; // the run goes on without its record
   // tui: Codex's own screen, in this terminal, for a person to read and type into; it ends when they leave it. Else one
   // run to its end with nobody there (exec).
-  const args = tui ? [...(resume ? ['resume', resume] : []), prompt] : ['exec', '--skip-git-repo-check', '-o', last, ...(resume ? ['resume', resume] : []), prompt];
+  // Whose screen: asked for, else the config's; a session resumed opens in the one it was made in. Claude Code's screen
+  // is for a person at it (it has no sandbox and asks before it acts), so a run with nobody there is always Codex's.
+  let claudeOwn = false;
+  try { claudeOwn = !!resume && fs.readdirSync(path.join(localHome(env), 'claude_home', 'projects'), { recursive: true }).some(f => path.basename(f) === `${resume}.jsonl`); } catch {} // no Claude Code session was ever made here
+  const claude = tui && (resume ? claudeOwn : (screen || localConfig(env).screen) === 'claude');
+  if (claudeOwn && !tui) { say(`local: session ${resume} was made in Claude Code's screen: resume it in a terminal.`); release(); return 1; }
+  const args = claude ? [] : tui ? [...(resume ? ['resume', resume] : []), prompt] : ['exec', '--skip-git-repo-check', '-o', last, ...(resume ? ['resume', resume] : []), prompt];
   let id = '';
   // A run on a private line, or asked to be private: its replies stay on this machine; the canvas gets where they are.
-  const kept = () => { let on = false; try { on = isPrivate(readData(env, { full: true }), env.TRACE_CANVAS_THREAD); } catch {} return priv || on || localConfig(env).private; }; // an unreadable canvas: the hook says so
-  const shown = reply => (reply && kept() ? `The reply is kept on this machine only (a private local run): ${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}.` : reply);
+  const mine = { ...env, ...(priv ? { TRACE_CANVAS_LOCAL_PRIVATE: '1' } : {}) };
+  const shown = reply => keptReply(reply, mine, `${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}`);
   const code = await new Promise(done => {
     // The line and to-do this run was started for are its own (hand's command sets them), so they go along.
     const own = Object.fromEntries(['TRACE_CANVAS_THREAD', 'TRACE_CANVAS_TODO'].filter(k => env[k]).map(k => [k, env[k]]));
-    const home = codexHome(cli, env);
-    const p = spawnAgent('codex', args, { stdio: tui ? 'inherit' : ['ignore', 'inherit', 'pipe'], env: keep, extra: { ...own, CODEX_HOME: home, TRACE_CANVAS_LOCAL_KEY: 'local', TRACE_CANVAS_AGENT: 'local' } });
+    const home = codexHome(cli, env), cl = claude ? claudeHome(cli, env) : null;
+    // Claude Code's screen tells the canvas itself, through the hooks in its own home (the reply of a private run is
+    // replaced there: trace-canvas hook --agent local).
+    const p = claude
+      ? spawnAgent('claude', [...cl.args, ...(resume ? ['--resume', resume] : []), prompt], { stdio: 'inherit', env: keep, extra: { ...own, ...cl.extra, TRACE_CANVAS_AGENT: 'local', ...(priv ? { TRACE_CANVAS_LOCAL_PRIVATE: '1' } : {}) } })
+      : spawnAgent('codex', args, { stdio: tui ? 'inherit' : ['ignore', 'inherit', 'pipe'], env: keep, extra: { ...own, CODEX_HOME: home, TRACE_CANVAS_LOCAL_KEY: 'local', TRACE_CANVAS_AGENT: 'local' } });
     let seen = '', unfollow = () => {};
-    if (tui) unfollow = follow(path.join(home, 'sessions'), { resume, cwd, since: t0 }, (what, text) => {
+    if (tui && !claude) unfollow = follow(path.join(home, 'sessions'), { resume, cwd, since: t0 }, (what, text) => {
       if (what === 'start') {
         id = text; tell(id, 'SessionStart', { source: resume ? 'resume' : 'startup' });
         // Where this screen is, for an answer to a question it asked (resumeAsker types it in).
@@ -194,7 +229,7 @@ export async function runLocal({ prompt, resume = '', priv = false, tui = false,
       else tell(id, 'Stop', { last_assistant_message: shown(text) });
     });
     p.on('close', () => unfollow());
-    if (!tui) p.stderr.on('data', b => {
+    if (!tui && !claude) p.stderr.on('data', b => {
       process.stderr.write(b);
       if (id) return;
       seen = (seen + b).slice(-4000);

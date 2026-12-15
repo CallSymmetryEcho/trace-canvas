@@ -234,6 +234,7 @@ async function main() {
         raw = await readStdin();
         if (raw.trim()) {
           const payload = JSON.parse(raw);
+          if (agent === 'local' && payload.last_assistant_message && process.env.CLAUDE_CONFIG_DIR) { const { keptReply } = await import('../src/local.mjs'); payload.last_assistant_message = keptReply(payload.last_assistant_message, process.env, `${process.env.CLAUDE_CONFIG_DIR}, session ${payload.session_id}`); }
           // Grok Build runs Claude Code's hooks as they are: the same command, so the session was taken for Claude Code's.
           if (agent === 'claude' && (await import('../src/agents.mjs')).isGrokHook(payload)) agent = 'grok';
           const input = normalize(agent, payload);
@@ -818,7 +819,7 @@ async function main() {
     case 'local': {
       // The model on this machine (src/local.mjs). --hold: keep its server up until stdin closes (what another machine's run asks for over ssh).
       const { runLocal, hold, Queued, localConfig, localHome, answering } = await import('../src/local.mjs');
-      const cli = fileURLToPath(import.meta.url), resume = str(flag('resume', '')), priv = !!flag('private', false), once = !!flag('exec', false), prompt = argv.join(' ').trim();
+      const cli = fileURLToPath(import.meta.url), resume = str(flag('resume', '')), priv = !!flag('private', false), once = !!flag('exec', false), screen = flag('claude', false) ? 'claude' : flag('codex', false) ? 'codex' : '', prompt = argv.join(' ').trim();
       if (flag('hold', false)) {
         let release;
         try { release = await hold(process.env, m => console.error(m)); } catch (e) { console.error(e.message); process.exit(e instanceof Queued ? 75 : 1); }
@@ -831,11 +832,11 @@ async function main() {
       if (!prompt) {
         const c = localConfig();
         console.log(`local: model ${c.model} on 127.0.0.1:${c.port}${c.via ? ` through ${c.via}` : ''}; the server is ${await answering(c) ? 'answering' : 'not running (a run starts it)'}; config ${path.join(localHome(), 'config.json')}`);
-        console.log('Usage: trace-canvas local "<what to do>"    trace-canvas local --resume <session id> "<what to do>"    (in a terminal: Codex\'s own screen; --exec: one run to its end)');
+        console.log('Usage: trace-canvas local "<what to do>"    trace-canvas local --resume <session id> "<what to do>"    (in a terminal: Codex\'s own screen, or Claude Code\'s with --claude; --exec: one run to its end)');
         break;
       }
       // In a terminal: Codex's own screen, to read and type into. --exec, or no terminal (a script, an answer coming back): one run to its end.
-      process.exit(await runLocal({ prompt, resume, cli, priv, tui: !once && !!process.stdin.isTTY && !!process.stdout.isTTY }));
+      process.exit(await runLocal({ prompt, resume, cli, priv, screen, tui: !once && !!process.stdin.isTTY && !!process.stdout.isTTY }));
     }
     case 'where': {
       const q = argv.join(' ').trim();

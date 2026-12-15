@@ -8,7 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { hold, Queued, codexHome, localConfig, answering, follow } from '../src/local.mjs';
+import { hold, Queued, codexHome, claudeHome, keptReply, localConfig, answering, follow } from '../src/local.mjs';
 import { handTo } from '../src/ops.mjs';
 import { AGENTS } from '../src/agents.mjs';
 
@@ -153,4 +153,23 @@ test('the screen mode: a session is followed from the file Codex writes (its id,
   assert.match(text, /\[notice\]\nhide_full_access_warning = true/);
   assert.ok(!text.includes('mcp_servers.other'), 'a tool server added by hand is not kept');
   assert.equal(text.match(/^model_provider = /gm).length, 1);
+});
+
+test("Claude Code's screen for local: a home of its own with the canvas's hooks and tools, the local server its only model; a private run's reply is replaced", () => {
+  const env = { ...process.env, TRACE_CANVAS_LOCAL_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-lh-')), TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-h-')) };
+  fs.writeFileSync(path.join(env.TRACE_CANVAS_LOCAL_HOME, 'config.json'), JSON.stringify({ model: 'm-test', port: 18081 }));
+  const { args, extra } = claudeHome('/x/trace-canvas.mjs', env), dir = path.join(env.TRACE_CANVAS_LOCAL_HOME, 'claude_home');
+  assert.equal(extra.CLAUDE_CONFIG_DIR, dir);
+  assert.equal(extra.ANTHROPIC_BASE_URL, 'http://127.0.0.1:18081');
+  for (const k of ['ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL']) assert.equal(extra[k], 'm-test');
+  assert.equal(extra.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1');
+  assert.ok(args.includes('--strict-mcp-config') && !args.some(a => /skip-permissions|bypass/.test(a)), 'only the canvas tool server, and no flag that skips asking');
+  const st = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+  assert.match(st.hooks.Stop[0].hooks[0].command, /hook --agent local$/);
+  assert.ok(st.permissions.allow.includes('mcp__trace-canvas__trace_log') && !st.permissions.allow.some(t => /^(Bash|Edit|Write)/.test(t)));
+  assert.deepEqual(JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers['trace-canvas'].env, { TRACE_CANVAS_AGENT: 'local' });
+  claudeHome('/x/trace-canvas.mjs', env); // a second session: the hooks are there once
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).hooks.Stop.length, 1);
+  assert.equal(keptReply('the numbers', env), 'the numbers');
+  assert.match(keptReply('the numbers', { ...env, TRACE_CANVAS_LOCAL_PRIVATE: '1' }, 'there'), /^The reply is kept on this machine only .*: there\.$/);
 });

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { COLS, canonicalize, dataFile, hideDoc, home, jsonLine, mutate, readConfig, unhideDoc, writeConfig } from './store.mjs';
+import { COLS, canonicalize, dataFile, fillHidden, hiddenLeft, hideDoc, home, isPrivate as privateLine, jsonLine, mutate, readConfig, readData, unhideDoc, writeConfig } from './store.mjs';
 
 const KINDS = [...COLS, 'sessions'];
 const RED = '[redacted]';
@@ -155,6 +155,22 @@ function pull(mapDir) {
 }
 // More deletions than this in one sync is refused: a stale copy of the data looks just like that (11-04: 124).
 export const DELETE_LIMIT = 50;
+// A private line's text does not go through the map repository (other programs read that, and it is pushed to a
+// server): it comes straight from the person's other machines, over ssh, for the hidden documents this one holds.
+// The machines asked are the ones that wrote on those lines. One that does not answer is asked again at the next sync.
+export function fetchPrivate(env = process.env, run = execFileSync) {
+  const d = readData(env, { full: true });
+  if (!hiddenLeft(d)) return 0;
+  const me = readConfig(env).machine, from = new Set();
+  for (const k of ['commits', 'sessions']) for (const x of Object.values(d[k])) if (privateLine(d, x.thread) && x.machine && x.machine !== me && /^[A-Za-z0-9_][\w.@-]*$/.test(x.machine)) from.add(x.machine);
+  let n = 0;
+  for (const m of from) {
+    let docs;
+    try { docs = JSON.parse(run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', m, `exec "$SHELL" -lc 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; trace-canvas private --dump'`], { encoding: 'utf8', timeout: 30000, maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { continue; } // off or unreachable: next time
+    if (Array.isArray(docs)) n += mutate(dd => fillHidden(dd, docs) || false, env) || 0;
+  }
+  return n;
+}
 
 /** The machine whose file this is, if another host already writes it; setup refuses that name. */
 export function machineOwner(mapDir, machine) {
@@ -255,6 +271,7 @@ export function runSync(env = process.env, { allowDeletes = env.TRACE_CANVAS_ALL
     }
     const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     if (res.text !== before) fs.writeFileSync(file, res.text);
+    try { fetchPrivate(env); } catch {} // the text of private lines: a failure here leaves them hidden until the next sync
     fs.writeFileSync(keysFile, res.keys.join('\n'));
     let committed = false, pushed = false, error = null, pushError = null, again = null;
     if (git(mapDir, ['status', '--porcelain', '--', `canvas/${machine}.jsonl`]).out) {

@@ -2,6 +2,8 @@
 // Everything lives in one JSON file guarded by a directory lock, so concurrent
 // hook processes from parallel sessions never clobber each other.
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -59,12 +61,21 @@ export const PRIVATE_TITLE = '(private)';
 const HIDE = { commits: ['body', 'result', 'evidence', 'links', 'files', 'summary', 'root', 'repo', 'lessons', 'retro', 'place', 'to'], threads: ['goal', 'note', 'history', 'evolve'], sessions: ['title', 'mergedNote'] };
 let pageReader = false;
 export const allowPrivate = () => { pageReader = true; };
-export const mayReadPrivate = (env = process.env) => pageReader || env.TRACE_CANVAS_AGENT === 'local';
+// A request the page server answers hidden all the same (the phone's entry, unless the person opened it): fn runs with
+// private lines hidden, whatever the process may read.
+const hiddenRun = new AsyncLocalStorage();
+export const readHidden = fn => hiddenRun.run(true, fn);
+export const mayReadPrivate = (env = process.env) => !hiddenRun.getStore() && (pageReader || env.TRACE_CANVAS_AGENT === 'local');
+const textFields = k => [...HIDE[k], ...(k === 'commits' ? ['title'] : [])];
+// What a document's hidden text comes to: the hidden document carries it, so a machine knows whether the text it holds
+// is the text that document stands for, and asks the other machine for it when it is not (src/sync.mjs).
+export const textHash = (k, doc) => createHash('sha256').update(JSON.stringify(textFields(k).map(f => doc[f] ?? null))).digest('hex').slice(0, 32);
 export const isPrivate = (d, tid) => !!(tid && Object.hasOwn(d.threads, tid) && d.threads[tid].private);
 /** One document as a reader who may not read private lines gets it (k: threads, commits, sessions); others as they are. */
 export function hideDoc(d, k, doc) {
   if (!HIDE[k] || !doc || !isPrivate(d, k === 'threads' ? doc.id : doc.thread)) return doc;
-  const out = { ...doc, hidden: true };
+  if (doc.hidden) return doc; // hidden already (it came from another machine, its text not fetched yet)
+  const out = { ...doc, hidden: true, hiddenHash: textHash(k, doc) };
   for (const f of HIDE[k]) delete out[f];
   if (k === 'commits') out.title = PRIVATE_TITLE;
   return out;
@@ -72,11 +83,33 @@ export function hideDoc(d, k, doc) {
 /** What a hidden document lost is put back from the copy this machine holds (a sync brings only the hidden one back). */
 export function unhideDoc(k, hidden, mine) {
   if (!hidden || !hidden.hidden || !mine || mine.hidden) return hidden;
+  // Only the text the hidden document stands for: text changed on the other machine since is fetched from it (fillHidden).
+  if (hidden.hiddenHash && textHash(k, mine) !== hidden.hiddenHash) return hidden;
   const out = { ...hidden };
-  delete out.hidden;
-  for (const f of [...HIDE[k], ...(k === 'commits' ? ['title'] : [])]) if (f in mine) out[f] = mine[f];
+  delete out.hidden; delete out.hiddenHash;
+  for (const f of textFields(k)) if (f in mine) out[f] = mine[f];
   return out;
 }
+/** The private lines' documents in full, for another machine of the person's to take the text from (trace-canvas private --dump). */
+export function privateDocs(d) {
+  const out = [];
+  for (const k of Object.keys(HIDE)) for (const doc of Object.values(d[k])) if (!doc.hidden && isPrivate(d, k === 'threads' ? doc.id : doc.thread)) out.push({ k, doc });
+  return out;
+}
+/** Hidden documents here get their text from full ones (another machine's privateDocs) when it is the text they stand for. Returns how many. */
+export function fillHidden(d, docs) {
+  let n = 0;
+  for (const { k, doc } of docs) {
+    const mine = HIDE[k] && doc && Object.hasOwn(d[k], doc.id) ? d[k][doc.id] : null;
+    if (!mine || !mine.hidden || doc.hidden || (mine.hiddenHash && textHash(k, doc) !== mine.hiddenHash)) continue;
+    const out = { ...mine };
+    delete out.hidden; delete out.hiddenHash;
+    for (const f of textFields(k)) if (f in doc) out[f] = doc[f];
+    d[k][doc.id] = out; n++;
+  }
+  return n;
+}
+export const hiddenLeft = d => Object.keys(HIDE).some(k => Object.values(d[k]).some(x => x.hidden));
 function hideAll(d) {
   if (!Object.values(d.threads).some(t => t.private)) return d;
   for (const k of Object.keys(HIDE)) for (const [id, doc] of Object.entries(d[k])) d[k][id] = hideDoc(d, k, doc);

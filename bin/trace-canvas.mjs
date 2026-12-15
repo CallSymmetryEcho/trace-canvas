@@ -874,14 +874,17 @@ async function main() {
       // trace-canvas private <line> [on|off]: a private line is read on the page and by the local model; other agents'
       // tools, hooks and commands get its name and its records without their text (src/store.mjs).
       const { findThreadLoose } = await import('../src/ops.mjs');
-      const { mayReadPrivate } = await import('../src/store.mjs');
+      const { mayReadPrivate, privateDocs } = await import('../src/store.mjs');
+      // --dump: the private lines in full, for the person's other machine to take their text from (a sync asks over ssh).
+      // An agent must not run it: it is the same as opening data.json.
+      if (flag('dump', false)) { console.log(JSON.stringify(privateDocs(readData(undefined, { full: true })))); break; }
       const want = /^(on|off)$/.test(argv[argv.length - 1] || '') ? argv.pop() : '', ref = argv.join(' ');
       const tid = ref && findThreadLoose(readData(), ref);
       if (!tid || tid === INBOX) throw new Error(ref ? `No line named "${ref}"` : 'Which line? trace-canvas private <line> [on|off]');
       // Opening a private line shows everything on it to every agent: the page does that (the person), not a command an agent can run.
       if (want === 'off' && !mayReadPrivate()) throw new Error('A private line is opened again on the page (the line\'s menu), by the person; not from a command.');
       const th = mutate(d => { const t = d.threads[tid]; if (want === 'on') t.private = true; else if (want === 'off') delete t.private; return want ? t : false; }) || readData().threads[tid];
-      console.log(th.private ? `"${th.name}" is private: the page and the local model read it; other agents get its name and its records without their text. From now on its records also sync to other machines without their text.` : `"${th.name}" is not private. Make it so: trace-canvas private "${th.name}" on`);
+      console.log(th.private ? `"${th.name}" is private: the page and the local model read it; other agents get its name and its records without their text. Your other machines show it in full: its text goes to them directly over ssh, not through the sync repository.` : `"${th.name}" is not private. Make it so: trace-canvas private "${th.name}" on`);
       break;
     }
     case 'qa': {

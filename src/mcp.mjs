@@ -222,8 +222,16 @@ const pageUrl = async () => { const url = `http://localhost:${port()}/`; return 
 
 const MCP_HEAD = repoHead(); // the commit this MCP server's code was loaded from
 // The line a session was started for (hand's command sets it), when that line is private.
+// Not every agent program hands that variable to its tools (Codex on a Mac did not, 12/14: trace_report was refused and a
+// note went to the parent line unchecked): the line the session is bound to stands in for it.
+function homeThread(d) {
+  if (process.env.TRACE_CANVAS_THREAD) return process.env.TRACE_CANVAS_THREAD;
+  let sid = '';
+  try { sid = currentSessionId({ projectDir: projectDir() }); } catch {} // no session known
+  return (sid && d.sessions[sid] && d.sessions[sid].thread) || '';
+}
 function privateHome() {
-  const tid = process.env.TRACE_CANVAS_THREAD, d = readData(undefined, { full: true });
+  const d = readData(undefined, { full: true }), tid = homeThread(d);
   return isPrivate(d, tid) ? { d, t: d.threads[tid] } : null;
 }
 // The local model on a private line writes on private lines only: a record on any other line would carry what it read
@@ -257,7 +265,7 @@ async function callTool(name, a = {}) {
       try { sid = currentSessionId({ projectDir: projectDir() }); } catch {} // no session known: the answer waits on the line
       const home = privateHome(), max = localConfig().askRounds;
       const r = mutate(d => {
-        const mine = d.threads[process.env.TRACE_CANVAS_THREAD] || null;
+        const mine = d.threads[homeThread(d)] || null;
         const up = mine && ((mine.parent && d.threads[mine.parent]) || (mine.forkOf && d.commits[mine.forkOf] && d.threads[d.commits[mine.forkOf].thread]));
         const to = a.thread ? (threadById(d, a.thread) || findThreadByName(d, a.thread)) : (up || mine);
         if (!to) throw new Error(a.thread ? `No line "${String(a.thread).slice(0, 60)}"` : 'Which line? Give thread');

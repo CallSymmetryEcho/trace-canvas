@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { allowPrivate, COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
+import { allowPrivate, mayReadPrivate, readHidden, unhideDoc, COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -81,7 +81,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   // Read-only paths parse data.json once while it is unchanged: the page asks for /api/live on every live event (many a
   // minute with sessions running), and each parse of a large canvas costs tens of ms. A write replaces the file (new key).
   let parsed = null;
-  const readOnly = () => { const st = fs.statSync(dataFile(), { throwIfNoEntry: false }); if (!st) return readData(); const k = [st.ino, st.mtimeMs, st.size].join(':'); if (!parsed || parsed.k !== k) parsed = { k, d: readData() }; return parsed.d; };
+  const readOnly = () => { if (!mayReadPrivate()) return readData(); /* a hidden reader (the phone's entry) never shares the full copy kept here */ const st = fs.statSync(dataFile(), { throwIfNoEntry: false }); if (!st) return readData(); const k = [st.ino, st.mtimeMs, st.size].join(':'); if (!parsed || parsed.k !== k) parsed = { k, d: readData() }; return parsed.d; };
   const peek = () => { try { return readOnly(); } catch { return emptyData(); } };
   setInterval(() => {
     const ids = activeCards(peek());
@@ -139,7 +139,10 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   setInterval(pollAway, 15000).unref();
 
   // remote: the request came in on the phone listener (trace-canvas phone), not on 127.0.0.1.
-  const handle = remote => async (req, res) => {
+  // The phone's entry answers with private lines hidden unless the person opened it to them (config phone.private):
+  // it listens on a network address, and what a private line holds was promised to stay on the person's own machines.
+  const handle = remote => (req, res) => (remote && !(readConfig().phone || {}).private ? readHidden(() => answer(remote, req, res)) : answer(remote, req, res));
+  const answer = async (remote, req, res) => {
     try {
       const phone = readConfig().phone;
       const hostHeader = String(req.headers.host || '').replace(/:\d+$/, '');
@@ -218,6 +221,8 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
         if (id === '__proto__') return send(res, 400, { error: 'not an id' }); // it would set the collection's prototype, and nothing be saved
         mutate(d => {
           const was = col === 'threads' && doc && d.threads[id];
+          // A page that was shown a document hidden (the phone's entry) saves it hidden: the text this machine holds stays.
+          if (doc && doc.hidden && d[col][id] && !d[col][id].hidden) doc = unhideDoc(col, { ...doc, hiddenHash: '' }, d[col][id]);
           if (doc) d[col][id] = { ...doc, id }; else delete d[col][id];
           if (was && (was.group || '') !== (doc.group || '')) regroup(d, id, was.group || '', doc.group || '');
         });

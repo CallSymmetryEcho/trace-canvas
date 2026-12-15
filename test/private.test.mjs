@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readData, mutate, createThread, addCommit, emptyData, PRIVATE_TITLE } from '../src/store.mjs';
-import { syncDocs } from '../src/sync.mjs';
+import { readData, readHidden, mutate, createThread, addCommit, emptyData, privateDocs, fillHidden, PRIVATE_TITLE } from '../src/store.mjs';
+import { syncDocs, fetchPrivate } from '../src/sync.mjs';
 
 const cli = fileURLToPath(new URL('../bin/trace-canvas.mjs', import.meta.url));
 const SECRET = 'sample-value-4711';
@@ -101,7 +101,59 @@ test('sync: a private line leaves this machine without its text, and what comes 
   assert.ok(!fs.readFileSync(path.join(dir, 'lab.jsonl'), 'utf8').includes(SECRET));
   // Nothing more to exchange: a further round changes nothing on either side.
   assert.equal(syncDocs(a, { dir, machine: 'lab', now: 400 }).changed + syncDocs(b, { dir, machine: 'mac', now: 400 }).changed, 0);
+  // The person reads the line on the other machine too: its text comes straight from this one (what private --dump prints).
+  assert.equal(fillHidden(b, privateDocs(a)), Object.values(b.commits).filter(c => c.thread === 'tpriv').length + 1);
+  assert.equal(b.commits.ctodo.title, `analyse ${SECRET}`);
+  assert.equal(b.threads.tpriv.goal, `measure ${SECRET}`);
+  assert.equal(b.commits.ctodo.hidden, undefined);
+  assert.equal(syncDocs(b, { dir, machine: 'mac', now: 500 }).changed, 0, 'holding the text changes nothing in what this machine sends');
+  assert.ok(!fs.readFileSync(path.join(dir, 'mac.jsonl'), 'utf8').includes(SECRET));
+  // The text changes on the first machine: the other holds the old text until it has fetched the new, and takes no other.
+  a.commits.ctodo.title = `analyse ${SECRET} again`;
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), syncDocs(a, { dir, machine: 'lab', now: 600 }).text);
+  fs.writeFileSync(path.join(dir, 'mac.jsonl'), syncDocs(b, { dir, machine: 'mac', now: 700 }).text);
+  assert.equal(b.commits.ctodo.hidden, true);
+  assert.equal(fillHidden(b, [{ k: 'commits', doc: { ...a.commits.ctodo, title: 'not the text it stands for' } }]), 0);
+  assert.equal(fillHidden(b, privateDocs(a)), 1);
+  assert.equal(b.commits.ctodo.title, `analyse ${SECRET} again`);
 });
+
+test('fetchPrivate asks the machines that wrote on a private line for its text, over ssh, and only when something here is hidden', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-private-fetch-')), { env } = canvas();
+  mutate(d => { for (const c of Object.values(d.commits)) c.machine = 'lab'; }, env);
+  const a = readData(env, { full: true }), other = { ...env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-private-b-')) };
+  fs.writeFileSync(path.join(dir, 'lab.jsonl'), syncDocs(a, { dir, machine: 'lab', now: 100 }).text);
+  mutate(d => { syncDocs(d, { dir, machine: 'mac', now: 100 }); }, other);
+  const calls = [];
+  const ssh = (file, args) => { calls.push([file, args[4]]); return JSON.stringify(privateDocs(a)); };
+  assert.ok(fetchPrivate(other, ssh) > 0);
+  assert.deepEqual(calls.map(c => c.join(' ')), ['ssh lab']);
+  assert.match(JSON.stringify(readData(other, { full: true }).commits.ctodo), new RegExp(SECRET));
+  assert.equal(fetchPrivate(other, ssh), 0);
+  assert.equal(calls.length, 1, 'nothing hidden is left: nobody is asked');
+  // The command the other machine runs prints the private lines whole, and nothing else of the canvas.
+  const dump = JSON.parse(run(env, 'private', '--dump'));
+  assert.ok(dump.length >= 3 && dump.every(x => x.k === 'threads' ? x.doc.id === 'tpriv' : x.doc.thread === 'tpriv'));
+  // A reader the page server answers hidden (the phone's entry) gets no text, whatever the process may read.
+  assert.equal(readHidden(() => readData({ ...env, TRACE_CANVAS_AGENT: 'local' }).commits.ctodo.title), PRIVATE_TITLE);
+});
+
+test('the gate and the report work when the line reaches the tools only through the session (no TRACE_CANVAS_THREAD)', () => {
+  const { env, home } = canvas(), work = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-private-w-'));
+  // The local session as trace-canvas local puts it on the canvas: live, in this folder, bound to the private line.
+  spawnSync(process.execPath, [cli, 'hook', '--agent', 'local'], { input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'local-sess-9', cwd: work, source: 'startup' }), encoding: 'utf8', timeout: 20000, env: { ...env, TRACE_CANVAS_AGENT: 'local', TRACE_CANVAS_THREAD: 'tpriv' } });
+  assert.equal(readData(env, { full: true }).sessions['local-sess-9'].thread, 'tpriv');
+  const local = { ...env, TRACE_CANVAS_AGENT: 'local', TRACE_CANVAS_THREAD: '', CLAUDE_PROJECT_DIR: work, CLAUDE_CODE_SESSION_ID: '' }; // as trace-canvas local starts Codex: none of the caller's session variables
+  const at = (name, args) => { const input = [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '0' } } }, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }].map(x => JSON.stringify(x)).join('\n') + '\n';
+    const r = spawnSync(process.execPath, [cli, 'mcp'], { input, encoding: 'utf8', timeout: 20000, env: local, cwd: work }); return JSON.stringify(r.stdout.trim().split('\n').map(l => JSON.parse(l)).find(m => m.id === 2)); };
+  assert.match(at('trace_log', { thread: 'tpub', title: `note with ${SECRET}`, kind: 'note' }), /works on the private line/);
+  assert.ok(!Object.values(readData(env, { full: true }).commits).some(c => c.thread === 'tpub' && c.title.includes(SECRET)), 'nothing went to the parent line');
+  assert.match(at('trace_report', { title: 'Plan is done', body: 'Files in ./out' }), /Reported on \\"Project\\"/);
+  const d = readData(env, { full: true });
+  assert.ok(Object.values(d.commits).some(c => c.thread === 'tpub' && c.report === 'tpriv'));
+  assert.ok(Object.values(d.commits).some(c => c.thread === 'tpriv' && /^Sent out \(report\): Plan is done/.test(c.title)), 'what left is noted on the private line');
+});
+
 
 test('the local model asks another agent: a to-do for it on the parent line, a record of what left, a limit, and the asker resumed with the answer', () => {
   const { env, home } = canvas(), bin = path.join(home, 'bin'), lh = path.join(home, 'local');

@@ -120,4 +120,7 @@ test('hand --to local: the command runs trace-canvas local, and a model or effor
   const r = handTo(d, { ref: 't1', to: 'local', say: false }, { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-local-h-')) });
   assert.match(r.command, /TRACE_CANVAS_THREAD=t1 trace-canvas local '/);
   assert.throws(() => handTo(d, { ref: 't1', to: 'local', model: 'gpt-x', say: false }), /Local model cannot be started with a model of its own/);
+  // A to-do marked private runs with --private.
+  d.commits.c1 = { id: 'c1', kind: 'task', title: 'quiet one', thread: 't1', private: true };
+  assert.match(handTo(d, { ref: 'c1', to: 'local', say: false }, { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-local-h-')) }).command, /trace-canvas local --private '/);
 });

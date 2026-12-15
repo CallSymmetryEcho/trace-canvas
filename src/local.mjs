@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NODE, SAFE_TOOLS } from './install.mjs';
-import { isMachine, spawnAgent } from './agents.mjs';
+import { agentEnv, isMachine, spawnAgent } from './agents.mjs';
 import { isPrivate, readData } from './store.mjs';
 
 // Not under TRACE_CANVAS_HOME: who is using the server is a fact about the machine, whichever data folder a run reads.
@@ -22,6 +22,7 @@ const DEFAULTS = {
   via: '',           // a machine name: the model runs there, reached through an ssh forward of the port
   there: 'trace-canvas', // how trace-canvas is run on that machine
   sandbox: 'workspace-write',
+  askRounds: 3,      // how many questions one local session may ask other agents (trace_ask)
   private: false,    // true: a run's reply stays on this machine; the canvas gets where it is, not its text
 };
 export function localConfig(env = process.env) {
@@ -105,7 +106,7 @@ export function codexHome(cli, env = process.env) {
     '[mcp_servers.trace-canvas.env]', 'TRACE_CANVAS_AGENT = "local"', '',
     // With no person to ask (approval never), a tool not allowed here is refused: the ones that read or add records are
     // allowed; merging lines, and starting other agents or a browser, are not.
-    ...[...SAFE_TOOLS.map(t => t.split('__').pop()).filter(t => !/^trace_(fork|open)$/.test(t)), 'trace_report'].flatMap(t => [`[mcp_servers.trace-canvas.tools.${t}]`, 'approval_mode = "approve"', '']),
+    ...[...SAFE_TOOLS.map(t => t.split('__').pop()).filter(t => !/^trace_(fork|open)$/.test(t)), 'trace_report', 'trace_ask'].flatMap(t => [`[mcp_servers.trace-canvas.tools.${t}]`, 'approval_mode = "approve"', '']),
   ].join('\n'));
   fs.rmSync(path.join(dir, 'hooks.json'), { force: true }); // an earlier version wrote one; Codex does not run it unreviewed (runLocal)
   return dir;
@@ -161,4 +162,20 @@ export async function runLocal({ prompt, resume = '', priv = false, cli, env = p
   fs.rmSync(path.dirname(last), { recursive: true, force: true });
   try { if (release()) say('local: no run is using the model server: stopped'); } catch (e) { say(`local: ${e.message}`); }
   return code;
+}
+
+/**
+ * A question a local session asked (trace_ask) was answered: the session goes on with the answer, in the folder it
+ * worked in, as a run of its own that outlives the caller. The answer goes to the local model only.
+ */
+export function resumeAsker(c, cli, env = process.env, start = cp.spawn) {
+  const d = readData(env, { full: true }), s = d.sessions[c.ask.session] || {};
+  const prompt = `The answer to your question "${c.title}" [${c.id}], from ${c.doneBy || 'another agent'}: ${c.result}\n\nGo on with your work with it.`;
+  const log = path.join(localHome(env), 'resume.log');
+  fs.mkdirSync(localHome(env), { recursive: true });
+  const out = fs.openSync(log, 'a');
+  const p = start(NODE, [cli, 'local', '--resume', c.ask.session, prompt], { cwd: s.cwd && fs.existsSync(s.cwd) ? s.cwd : os.homedir(), detached: true, stdio: ['ignore', out, out],
+    env: { ...agentEnv(env), TRACE_CANVAS_AGENT: '', ...(c.ask.thread ? { TRACE_CANVAS_THREAD: c.ask.thread } : {}) } });
+  p.unref();
+  fs.closeSync(out);
 }

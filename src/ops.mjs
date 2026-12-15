@@ -214,7 +214,8 @@ export function handTo(d, { ref, to, thread, remote = false, here = true, on = '
     // A to-do handed over is that one to-do: the person picked it. A line handed over is all of the agent's to-dos on it.
     : oneLine(todo ? `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}) for one to-do: ${brief(todo.title)} [${todo.id}]. First call the MCP tool trace_bind with thread "${tid}"${bind}. Read the to-do in full with trace_tasks (ids ["${todo.id}"]) and the line with trace_read_thread for context (ideas logged on it are there). Do this one, tick it with trace_task_done and give the result, and log decisions and results with trace_log. The other to-dos on the line are not part of this hand-over.`
       : `${HEADS.hand} "${brief(th.name, 80)}" (thread ${tid}). First call the MCP tool trace_bind with thread "${tid}"${bind}. Then read the line with trace_read_thread (ideas logged on it are there) and call trace_tasks with mine: true for the goal and your to-dos, work through them, and tick each one with trace_task_done when it is done. Log decisions and results with trace_log.`);
-  const run = remote && ag.remote ? ag.remote(oneLine(th.name), prompt, f) : ag.launch(prompt, f);
+  // A to-do marked private, given to the local model: its run keeps its reply off the canvas (a private line does that by itself).
+  const run = remote && ag.remote ? ag.remote(oneLine(th.name), prompt, f) : ag.launch(prompt, f + (to === 'local' && todo && todo.private ? '--private ' : ''));
   return { thread: th, todo, live, ...(hint ? { hint } : {}), command: `${here ? '' : needThere(to, on || 'that machine')}${!dir ? '' : here ? `cd ${q(dir)} && ` : `${there}; `}TRACE_CANVAS_THREAD=${tid}${todo && !own ? ` TRACE_CANVAS_TODO=${todo.id}` : ''} ${run}` };
 }
 // What deciding a line's agent needs, read once: every session the canvas knows, and which of them run now (here from

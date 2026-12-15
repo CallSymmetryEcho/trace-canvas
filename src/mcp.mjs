@@ -9,6 +9,7 @@ import { createCard } from './research.mjs';
 import { isPrivate, addCommit, dataFile, ensureThread, insidePlace, findThreadByName, nameKey, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
 import { handedThread, sessionThread, whereFind } from './hook.mjs';
 import { agentEnv, agentKey, agentOf, isMachine } from './agents.mjs';
+import { localConfig, resumeAsker } from './local.mjs';
 import { sessionOfPid } from './live.mjs';
 import { bindLiveSession, captureSession, detachThread, forkThread, listTasks, listThreads, liveSessions, mergeDataset, mergeThreads, readThread, setTaskDone } from './ops.mjs';
 import { precedents } from './precedents.mjs';
@@ -186,6 +187,12 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'trace_ask',
+    title: 'Ask another agent',
+    description: 'For the local model: asks a stronger agent a question. It becomes a to-do on a line (by default the line this one was forked from, else this line) for that agent; when it is ticked, its result is the answer and this session is resumed with it. Ask when a method or a judgement is beyond you, give what the other agent needs to answer, and end your turn after asking. A few questions per session at most. From a private line the question leaves it: write no data in it.',
+    inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'The question, in one line.' }, body: { type: 'string', description: 'What the other agent needs to know to answer.' }, thread: { type: 'string', description: 'The line to ask on; omit for the parent line.' }, assignee: { type: 'string', enum: ['claude', 'codex', 'gemini', 'grok', 'agy'], description: 'Who should answer. Default claude.' } }, required: ['title'] },
+  },
+  {
     name: 'trace_report',
     title: 'Report from a private line',
     description: 'For a session working on a private line: puts one note on the line it was forked from, where other agents and the person\'s assistant read it. It is the only way anything leaves a private line, and only what you write here leaves: say what was done, how far it is and where the files are (paths), never the data or results themselves.',
@@ -221,7 +228,7 @@ function privateHome() {
 }
 // The local model on a private line writes on private lines only: a record on any other line would carry what it read
 // there to every reader. What it means to say outside goes through trace_report, one deliberate step.
-const ON_PRIVATE = ['trace_log', 'trace_task_done', 'trace_tasks', 'trace_read_thread', 'trace_list_threads', 'trace_where', 'trace_precedents', 'trace_live', 'trace_bind', 'trace_report'];
+const ON_PRIVATE = ['trace_ask', 'trace_log', 'trace_task_done', 'trace_tasks', 'trace_read_thread', 'trace_list_threads', 'trace_where', 'trace_precedents', 'trace_live', 'trace_bind', 'trace_report'];
 function gatePrivate(name, a) {
   const home = agentKey() === 'local' && privateHome();
   if (!home) return;
@@ -242,6 +249,30 @@ function gatePrivate(name, a) {
 async function callTool(name, a = {}) {
   gatePrivate(name, a);
   switch (name) {
+    case 'trace_ask': {
+      // The local model asks a stronger agent: a to-do for it on a line it reads, whose result is the answer (trace_task_done below resumes the asker).
+      if (!String(a.title || '').trim()) throw new Error('title is required');
+      if (agentKey() !== 'local') throw new Error('trace_ask is the local model\'s way to ask another agent; to hand work to an agent, log a to-do with an assignee');
+      let sid = '';
+      try { sid = currentSessionId({ projectDir: projectDir() }); } catch {} // no session known: the answer waits on the line
+      const home = privateHome(), max = localConfig().askRounds;
+      const r = mutate(d => {
+        const mine = d.threads[process.env.TRACE_CANVAS_THREAD] || null;
+        const up = mine && ((mine.parent && d.threads[mine.parent]) || (mine.forkOf && d.commits[mine.forkOf] && d.threads[d.commits[mine.forkOf].thread]));
+        const to = a.thread ? (threadById(d, a.thread) || findThreadByName(d, a.thread)) : (up || mine);
+        if (!to) throw new Error(a.thread ? `No line "${String(a.thread).slice(0, 60)}"` : 'Which line? Give thread');
+        if (to.private) throw new Error(`"${to.name}" is private: the agent asked could not read the question. Ask on the line it was forked from.`);
+        const asked = Object.values(d.commits).filter(c => c.ask && sid && c.ask.session === sid).length;
+        if (asked >= max) throw new Error(`This session has asked ${asked} questions, the limit: go on with what you have, or log a note titled "Question: …" for the person and end.`);
+        const q = addCommit(d, { thread: to.id, kind: 'task', title: a.title, body: `${a.body || ''}\n\n(Asked by the local model${mine ? ` working on "${mine.private ? 'a private line' : mine.name}"` : ''}. Tick this with the answer as its result: the local session is resumed with it.)`.trim(), agent: agentOf('local').name,
+          extra: { assignee: a.assignee || 'claude', ask: { session: sid, thread: mine ? mine.id : '', machine: readConfig().machine, round: asked + 1 } } });
+        // What left a private line is on that line, word for word, for the person to see.
+        if (home) addCommit(d, { thread: home.t.id, kind: 'note', title: `Sent out (question ${asked + 1} of ${max}): ${a.title}`, body: a.body || '', agent: agentOf('local').name, extra: { sentOut: q.id } });
+        else if (mine && mine.id !== to.id) addCommit(d, { thread: mine.id, kind: 'note', title: `Asked on "${to.name}": ${a.title}`, agent: agentOf('local').name, extra: { sentOut: q.id } });
+        return { q, to };
+      });
+      return { text: `Asked on "${r.to.name}" (${r.q.id}), for ${a.assignee || 'claude'}.${home ? ' This question has left the private line: other agents read it.' : ''} End your turn now: this session is resumed with the answer when it comes.`, data: { id: r.q.id, thread: r.to.id } };
+    }
     case 'trace_report': {
       if (!String(a.title || '').trim()) throw new Error('title is required');
       const home = privateHome();
@@ -249,7 +280,9 @@ async function callTool(name, a = {}) {
       const c = mutate(d => {
         const t = d.threads[home.t.id], up = (t.parent && d.threads[t.parent]) || (t.forkOf && d.commits[t.forkOf] && d.threads[d.commits[t.forkOf].thread]);
         if (!up || up.private) throw new Error(`"${t.name}" was not forked from a line that can be read, so there is nowhere to report to`);
-        return addCommit(d, { thread: up.id, kind: 'note', title: a.title, body: a.body || '', links: fullLinks(a.links), agent: a.agent || agentOf(agentKey()).name, extra: { report: t.id } });
+        const rep = addCommit(d, { thread: up.id, kind: 'note', title: a.title, body: a.body || '', links: fullLinks(a.links), agent: a.agent || agentOf(agentKey()).name, extra: { report: t.id } });
+        addCommit(d, { thread: t.id, kind: 'note', title: `Sent out (report): ${a.title}`, body: a.body || '', agent: a.agent || agentOf(agentKey()).name, extra: { sentOut: rep.id } }); // what left, word for word
+        return rep;
       });
       return { text: `Reported on "${readData(undefined, { full: true }).threads[c.thread].name}" (${c.id}). Only this note left the private line.`, data: { id: c.id, thread: c.thread } };
     }
@@ -422,7 +455,13 @@ async function callTool(name, a = {}) {
     case 'trace_task_done': {
       const done = a.done !== false;
       const c = retryAfterSync(() => mutate(d => setTaskDone(d, { task: a.task, thread: a.thread, done, by: a.agent || agentOf(agentKey()).name, result: a.result || '', evidence: a.evidence || '', session: (() => { try { return currentSessionId({ sessionId: a.session_id, projectDir: projectDir() }) || ''; } catch { return ''; } })() })));
-      return { text: `${done ? 'Ticked' : 'Reopened'} "${c.title}".`, data: { id: c.id, title: c.title, done: c.done, doneBy: c.doneBy || null } };
+      // A question the local model asked: its session is resumed with the answer (on the machine it ran on).
+      let woke = '';
+      if (done && c.ask && c.ask.session && c.result) {
+        if (c.ask.machine && c.ask.machine !== readConfig().machine) woke = ` The local session that asked ran on ${c.ask.machine}: it gets the answer there, when resumed.`;
+        else { resumeAsker(c, CLI); woke = ' The local session that asked is being resumed with this answer.'; }
+      }
+      return { text: `${done ? 'Ticked' : 'Reopened'} "${c.title}".${woke}`, data: { id: c.id, title: c.title, done: c.done, doneBy: c.doneBy || null } };
     }
     case 'trace_live': {
       const d = readData();

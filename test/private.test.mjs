@@ -102,3 +102,34 @@ test('sync: a private line leaves this machine without its text, and what comes 
   // Nothing more to exchange: a further round changes nothing on either side.
   assert.equal(syncDocs(a, { dir, machine: 'lab', now: 400 }).changed + syncDocs(b, { dir, machine: 'mac', now: 400 }).changed, 0);
 });
+
+test('the local model asks another agent: a to-do for it on the parent line, a record of what left, a limit, and the asker resumed with the answer', () => {
+  const { env, home } = canvas(), bin = path.join(home, 'bin'), lh = path.join(home, 'local');
+  // A stand-in codex notes what a resumed run is given; a stand-in server command so nothing real starts.
+  fs.mkdirSync(bin); fs.mkdirSync(lh);
+  fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\necho "$*" > ${home}/resumed\necho "session id: asker-session-1" >&2\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(lh, 'config.json'), JSON.stringify({ port: 59999, start: `echo up > ${home}/up; exit 1`, askRounds: 2 }));
+  const base = { ...env, TRACE_CANVAS_LOCAL_HOME: lh, TRACE_CANVAS_LOCAL_FREE_MIB: '20000', PATH: `${bin}:${process.env.PATH}` };
+  const local = { ...base, TRACE_CANVAS_AGENT: 'local', TRACE_CANVAS_THREAD: 'tpriv' }, cloud = { ...base, TRACE_CANVAS_AGENT: 'claude' };
+  mutate(d => { d.sessions['asker-session-1'] = { id: 'asker-session-1', agentKey: 'local', thread: 'tpriv', cwd: home }; }, env);
+  // Another agent has no such tool; the local model's question goes to the parent line, for claude.
+  assert.match(tool(cloud, 'trace_ask', { title: 'x' }), /the local model/);
+  const asked = tool({ ...local, CLAUDE_CODE_SESSION_ID: 'asker-session-1' }, 'trace_ask', { title: 'Which outlier test fits 40 samples?', body: 'Rotation speeds, one group has 6 points.' });
+  assert.match(asked, /Asked on \\"Project\\"[\s\S]*has left the private line[\s\S]*End your turn/);
+  const d = readData(env, { full: true }), q = Object.values(d.commits).find(c => c.ask);
+  assert.deepEqual([q.thread, q.kind, q.assignee, q.ask.session, q.ask.thread, q.ask.round], ['tpub', 'task', 'claude', 'asker-session-1', 'tpriv', 1]);
+  assert.doesNotMatch(q.body, /Project data/, 'the question does not name the private line');
+  const sent = Object.values(d.commits).find(c => c.sentOut === q.id);
+  assert.deepEqual([sent.thread, sent.body], ['tpriv', 'Rotation speeds, one group has 6 points.'], 'what left is on the private line, word for word');
+  assert.match(tool(cloud, 'trace_tasks', { thread: 'tpub' }), /Which outlier test fits 40 samples/); // the agent asked reads it
+  // Asking on a private line is refused (nobody could answer); the second question is the last.
+  assert.match(tool({ ...local, CLAUDE_CODE_SESSION_ID: 'asker-session-1' }, 'trace_ask', { title: 'y', thread: 'tpriv' }), /is private: the agent asked could not read/);
+  tool({ ...local, CLAUDE_CODE_SESSION_ID: 'asker-session-1' }, 'trace_ask', { title: 'second' });
+  assert.match(tool({ ...local, CLAUDE_CODE_SESSION_ID: 'asker-session-1' }, 'trace_ask', { title: 'third' }), /asked 2 questions, the limit/);
+  // The answer: ticking the question resumes the asker with it (here the stand-in server fails, so only the attempt is seen).
+  assert.match(tool(cloud, 'trace_task_done', { task: q.id, result: 'Use the MAD rule per group.' }), /is being resumed with this answer/);
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(home, 'up')); i++) spawnSync('/bin/sleep', ['0.1']);
+  assert.ok(fs.existsSync(path.join(home, 'up')), 'the resumed run went for the model server');
+  // A to-do that is not a question resumes nobody.
+  assert.doesNotMatch(tool(cloud, 'trace_task_done', { task: 'ctodo', result: 'r' }), /resumed/);
+});

@@ -50,7 +50,7 @@ export const AGENTS = Object.assign(Object.create(null), {
     flags: { model: m => `--model ${q(m)}`, effort: e => `--effort ${q(e)}` } },
   // The model on this machine (src/local.mjs): Codex with a home of its own, run to the end of the prompt and not kept
   // open, so the model server can stop. No model or effort flag: which model it is lives in the local config only.
-  local: { name: 'Local model', resume: id => `trace-canvas local --resume ${sid(id)}`, wake: (id, p) => `trace-canvas local --resume ${sid(id)} ${q(p)}`, launch: p => `trace-canvas local ${q(p)}`, flags: {} },
+  local: { name: 'Local model', resume: id => `trace-canvas local --resume ${sid(id)}`, wake: (id, p, name = '', f = '') => `trace-canvas local ${f}--resume ${sid(id)} ${q(p)}`, launch: (p, f = '') => `trace-canvas local ${f}${q(p)}`, flags: {} },
 });
 /**
  * The flags that start or resume an agent on a model and effort ('' for neither, each followed by a space). One the

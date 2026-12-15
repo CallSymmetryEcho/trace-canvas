@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { NODE, SAFE_TOOLS } from './install.mjs';
 import { agentEnv, isMachine, spawnAgent, typeInto } from './agents.mjs';
-import { isPrivate, readData } from './store.mjs';
+import { isPrivate, readData, samePlace } from './store.mjs';
 
 // Not under TRACE_CANVAS_HOME: who is using the server is a fact about the machine, whichever data folder a run reads.
 export const localHome = (env = process.env) => env.TRACE_CANVAS_LOCAL_HOME || path.join(env.HOME || os.homedir(), '.trace-canvas', 'local');
@@ -134,7 +134,7 @@ export function follow(dir, { resume = '', cwd, since }, on) {
       file = rollouts(dir).find(f => {
         if (resume) return f.includes(resume);
         if (before.has(f) || fs.statSync(f).mtimeMs < since) return false;
-        try { return JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]).payload.cwd === cwd; } catch { return false; } // its first line is not whole yet
+        try { return samePlace(JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]).payload.cwd, cwd); } catch { return false; } // its first line is not whole yet
       }) || '';
       if (!file) return;
       on('start', resume || /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/.exec(file)?.[1] || path.basename(file, '.jsonl'));

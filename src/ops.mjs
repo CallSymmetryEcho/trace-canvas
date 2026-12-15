@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 // Operations shared by the MCP server and the command line:
 // putting a session on the canvas, merging threads, and merging data sets.
-import { INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, nameKey, goalOf, hashId, lastCommit, parseTs, readConfig, samePlace, insidePlace, threadById, threadIdOf } from './store.mjs';
+import { isPrivate, mayReadPrivate, INBOX, COLS, isTodo, RETURN_LIMIT, evolveConfig, absorb, leadsTo, addCommit, checkImport, createThread, shapeDoc, findThreadByName, nameKey, goalOf, hashId, lastCommit, parseTs, readConfig, samePlace, insidePlace, threadById, threadIdOf } from './store.mjs';
 import { headline, firstLine } from './git-events.mjs';
 import { AGENT, bindSession, gitRoot, logGitEvents, repoInfo, resumeLink, sessionThread, turnBody, rel } from './hook.mjs';
 import { listLive } from './live.mjs';
@@ -518,7 +518,10 @@ export function liveSessions(d, env = process.env) {
   const sessions = listLive(env).map(s => {
     const k = desk.get(s.id) || {};
     const role = d.sessions && d.sessions[s.id] && d.sessions[s.id].role;
-    return { ...s, ...sessionThread(d, s, env), title: s.title || k.title || '', parent: k.parent || null, desktopId: k.desktopId || null, ...(role ? { role } : {}) };
+    const row = { ...s, ...sessionThread(d, s, env), title: s.title || k.title || '', parent: k.parent || null, desktopId: k.desktopId || null, ...(role ? { role } : {}) };
+    // On a private line: that it runs and where, not what it was asked or last said (the live files hold both).
+    if (isPrivate(d, row.thread) && !mayReadPrivate(env)) { for (const f of ['last', 'title', 'prompt', 'activity']) if (f in row) row[f] = ''; row.hidden = true; }
+    return row;
   });
   const seen = new Set(sessions.map(s => s.id)), others = [];
   for (const s of sessions) {

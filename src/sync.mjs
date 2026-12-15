@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { COLS, canonicalize, dataFile, home, jsonLine, mutate, readConfig, writeConfig } from './store.mjs';
+import { COLS, canonicalize, dataFile, hideDoc, home, jsonLine, mutate, readConfig, unhideDoc, writeConfig } from './store.mjs';
 
 const KINDS = [...COLS, 'sessions'];
 const RED = '[redacted]';
@@ -40,9 +40,11 @@ const deep = v => (typeof v === 'string' ? redact(v) : Array.isArray(v) ? v.map(
 
 // What leaves this machine: a session's first prompt as its title only, then everything blanked.
 const STRIPPED = c => c.kind === 'task' && c.actor === 'human' && c.session;
-function exportDoc(k, doc) {
+// A private line's documents leave hidden (src/store.mjs): the other machines learn that the line and its records are
+// there, and their text stays on the machine that wrote it.
+function exportDoc(k, doc, data) {
   const d = k === 'commits' && STRIPPED(doc) ? { ...doc, body: '' } : doc;
-  return deep(d);
+  return deep(data ? hideDoc(data, k, d) : d);
 }
 
 function readFile(file, theirs = false) {
@@ -84,7 +86,7 @@ export function syncDocs(d, { dir, machine, host = os.hostname(), now = Date.now
     }
   }
   const local = new Map();
-  for (const k of KINDS) for (const [id, doc] of Object.entries(d[k])) { const x = exportDoc(k, doc); local.set(`${k}/${id}`, { k, id, doc: x, h: canonical(x) }); }
+  for (const k of KINDS) for (const [id, doc] of Object.entries(d[k])) { const x = exportDoc(k, doc, d); local.set(`${k}/${id}`, { k, id, doc: x, h: canonical(x) }); }
 
   const out = [];
   let imported = 0, changed = 0, deleted = 0;
@@ -110,7 +112,8 @@ export function syncDocs(d, { dir, machine, host = os.hostname(), now = Date.now
       imported++;
       if (R.del) delete d[k][id];
       // A first prompt keeps its full text here; only its title travelled.
-      else d[k][id] = k === 'commits' && d[k][id] && STRIPPED(R.doc) ? { ...R.doc, body: d[k][id].body } : R.doc;
+      // The same for a private line's document that comes back hidden (ticked on the other machine, say).
+      else d[k][id] = unhideDoc(k, k === 'commits' && d[k][id] && STRIPPED(R.doc) ? { ...R.doc, body: d[k][id].body } : R.doc, d[k][id]);
       out.push(R.del ? { k, id, t: R.t, del: true } : { k, id, t: R.t, doc: R.doc });
       continue;
     }

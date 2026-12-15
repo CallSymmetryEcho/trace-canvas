@@ -153,6 +153,7 @@ Setup (pass --user for every project, or --project dir for one)
   trace-canvas sync             Sync the canvas with your other machines through the location map
                 [--allow-deletes]      (more than 50 deletions in one sync are refused without it)
                 [--adopt]              (this data folder takes over a sync file another folder wrote under the same machine name)
+  trace-canvas private <line> [on]  A private line: read on the page and by the local model only (other agents get no text of it)
   trace-canvas qa <line> [on|off]  A research line keeps Q&A notes: talk that got a real answer goes into one .md file
   trace-canvas backup-fix [line…]  Files this machine's records name that are missing, and where a copy is
                                    (--backup/--moved <dir> [--on <machine>] [--thread <line>] notes one; --on: a folder on another machine, e.g. the NAS through bsuperstation)
@@ -867,6 +868,20 @@ async function main() {
       const ago = ts => { const m = Math.round((Date.now() - ts) / 6e4); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
       if (!r.imported && Object.keys(r.others || {}).length) console.log(`Last pushed: ${Object.entries(r.others).map(([m, ts]) => `${m} ${ago(ts)}`).join(', ')}`);
       if (r.offline || r.unpushed) process.exitCode = 1;
+      break;
+    }
+    case 'private': {
+      // trace-canvas private <line> [on|off]: a private line is read on the page and by the local model; other agents'
+      // tools, hooks and commands get its name and its records without their text (src/store.mjs).
+      const { findThreadLoose } = await import('../src/ops.mjs');
+      const { mayReadPrivate } = await import('../src/store.mjs');
+      const want = /^(on|off)$/.test(argv[argv.length - 1] || '') ? argv.pop() : '', ref = argv.join(' ');
+      const tid = ref && findThreadLoose(readData(), ref);
+      if (!tid || tid === INBOX) throw new Error(ref ? `No line named "${ref}"` : 'Which line? trace-canvas private <line> [on|off]');
+      // Opening a private line shows everything on it to every agent: the page does that (the person), not a command an agent can run.
+      if (want === 'off' && !mayReadPrivate()) throw new Error('A private line is opened again on the page (the line\'s menu), by the person; not from a command.');
+      const th = mutate(d => { const t = d.threads[tid]; if (want === 'on') t.private = true; else if (want === 'off') delete t.private; return want ? t : false; }) || readData().threads[tid];
+      console.log(th.private ? `"${th.name}" is private: the page and the local model read it; other agents get its name and its records without their text. From now on its records also sync to other machines without their text.` : `"${th.name}" is not private. Make it so: trace-canvas private "${th.name}" on`);
       break;
     }
     case 'qa': {

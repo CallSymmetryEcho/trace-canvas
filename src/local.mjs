@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { NODE, SAFE_TOOLS } from './install.mjs';
 import { isMachine, spawnAgent } from './agents.mjs';
+import { isPrivate, readData } from './store.mjs';
 
 // Not under TRACE_CANVAS_HOME: who is using the server is a fact about the machine, whichever data folder a run reads.
 export const localHome = (env = process.env) => env.TRACE_CANVAS_LOCAL_HOME || path.join(env.HOME || os.homedir(), '.trace-canvas', 'local');
@@ -104,7 +105,7 @@ export function codexHome(cli, env = process.env) {
     '[mcp_servers.trace-canvas.env]', 'TRACE_CANVAS_AGENT = "local"', '',
     // With no person to ask (approval never), a tool not allowed here is refused: the ones that read or add records are
     // allowed; merging lines, and starting other agents or a browser, are not.
-    ...SAFE_TOOLS.map(t => t.split('__').pop()).filter(t => !/^trace_(fork|open)$/.test(t)).flatMap(t => [`[mcp_servers.trace-canvas.tools.${t}]`, 'approval_mode = "approve"', '']),
+    ...[...SAFE_TOOLS.map(t => t.split('__').pop()).filter(t => !/^trace_(fork|open)$/.test(t)), 'trace_report'].flatMap(t => [`[mcp_servers.trace-canvas.tools.${t}]`, 'approval_mode = "approve"', '']),
   ].join('\n'));
   fs.rmSync(path.join(dir, 'hooks.json'), { force: true }); // an earlier version wrote one; Codex does not run it unreviewed (runLocal)
   return dir;
@@ -150,7 +151,10 @@ export async function runLocal({ prompt, resume = '', priv = false, cli, env = p
     try { reply = fs.readFileSync(last, 'utf8'); } catch {} // Codex ended before any reply
     // private (the flag, or the config): the reply may quote what the run read, and what is on the canvas other agents
     // read and other machines get. The canvas is told where Codex keeps the session, on this machine only.
-    if (priv || localConfig(env).private) reply = reply && `The reply is kept on this machine only (a private local run): ${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}.`;
+    // A run on a private line is private without being asked.
+    let onPrivate = false;
+    try { onPrivate = isPrivate(readData(env, { full: true }), env.TRACE_CANVAS_THREAD); } catch {} // an unreadable canvas: the hook below says so
+    if (priv || onPrivate || localConfig(env).private) reply = reply && `The reply is kept on this machine only (a private local run): ${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}.`;
     tell(id, 'Stop', { last_assistant_message: reply });
     tell(id, 'SessionEnd', { reason: 'exit' });
   }

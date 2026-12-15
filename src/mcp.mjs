@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCard } from './research.mjs';
-import { addCommit, dataFile, ensureThread, insidePlace, findThreadByName, nameKey, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
+import { isPrivate, addCommit, dataFile, ensureThread, insidePlace, findThreadByName, nameKey, importText, INBOX, mutate, readConfig, readData, threadById, threadIdOf } from './store.mjs';
 import { handedThread, sessionThread, whereFind } from './hook.mjs';
 import { agentEnv, agentKey, agentOf, isMachine } from './agents.mjs';
 import { sessionOfPid } from './live.mjs';
@@ -186,6 +186,12 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'trace_report',
+    title: 'Report from a private line',
+    description: 'For a session working on a private line: puts one note on the line it was forked from, where other agents and the person\'s assistant read it. It is the only way anything leaves a private line, and only what you write here leaves: say what was done, how far it is and where the files are (paths), never the data or results themselves.',
+    inputSchema: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' }, links: { type: 'array', items: { type: 'string' }, description: 'Paths of files on this machine (not their content).' } }, required: ['title'] },
+  },
+  {
     name: 'trace_where',
     title: 'Where things are',
     description: 'Looks things up in the location map (~/agent-map): repositories, data folders, NAS paths, and which machine has them where. Every word of query must match; machine (e.g. "mac", "bsuperstation") keeps only that computer\'s places.',
@@ -208,8 +214,45 @@ async function ensureServer() {
 const pageUrl = async () => { const url = `http://localhost:${port()}/`; return (await healthy(url)) ? url : null; };
 
 const MCP_HEAD = repoHead(); // the commit this MCP server's code was loaded from
+// The line a session was started for (hand's command sets it), when that line is private.
+function privateHome() {
+  const tid = process.env.TRACE_CANVAS_THREAD, d = readData(undefined, { full: true });
+  return isPrivate(d, tid) ? { d, t: d.threads[tid] } : null;
+}
+// The local model on a private line writes on private lines only: a record on any other line would carry what it read
+// there to every reader. What it means to say outside goes through trace_report, one deliberate step.
+const ON_PRIVATE = ['trace_log', 'trace_task_done', 'trace_tasks', 'trace_read_thread', 'trace_list_threads', 'trace_where', 'trace_precedents', 'trace_live', 'trace_bind', 'trace_report'];
+function gatePrivate(name, a) {
+  const home = agentKey() === 'local' && privateHome();
+  if (!home) return;
+  const { d, t } = home, out = what => new Error(`This session works on the private line "${t.name}": ${what} To tell the line it was forked from something, use trace_report (what was done and where the files are, not the data).`);
+  if (!ON_PRIVATE.includes(name)) throw out(`${name} is not available on it.`);
+  const lineOf = ref => threadById(d, ref) || findThreadByName(d, ref);
+  if (name === 'trace_bind' && !a.unbind && lineOf(a.thread) !== t) throw out('it stays on this line.');
+  if (name === 'trace_log') {
+    if (!a.thread) a.thread = t.id;
+    const to = lineOf(a.thread);
+    if (!to || !to.private || a.quest || a.to || a.on || a.assignee) throw out('its records go on this line, to nobody else.');
+  }
+  if (name === 'trace_task_done') {
+    const c = Object.hasOwn(d.commits, String(a.task)) ? d.commits[a.task] : null;
+    if (c ? !isPrivate(d, c.thread) : !(a.thread = a.thread || t.id) || !(lineOf(a.thread) || {}).private) throw out('it ticks to-dos of this line only.');
+  }
+}
 async function callTool(name, a = {}) {
+  gatePrivate(name, a);
   switch (name) {
+    case 'trace_report': {
+      if (!String(a.title || '').trim()) throw new Error('title is required');
+      const home = privateHome();
+      if (!home) throw new Error('trace_report is for a session started on a private line; on any other line, use trace_log');
+      const c = mutate(d => {
+        const t = d.threads[home.t.id], up = (t.parent && d.threads[t.parent]) || (t.forkOf && d.commits[t.forkOf] && d.threads[d.commits[t.forkOf].thread]);
+        if (!up || up.private) throw new Error(`"${t.name}" was not forked from a line that can be read, so there is nowhere to report to`);
+        return addCommit(d, { thread: up.id, kind: 'note', title: a.title, body: a.body || '', links: fullLinks(a.links), agent: a.agent || agentOf(agentKey()).name, extra: { report: t.id } });
+      });
+      return { text: `Reported on "${readData(undefined, { full: true }).threads[c.thread].name}" (${c.id}). Only this note left the private line.`, data: { id: c.id, thread: c.thread } };
+    }
     case 'trace_capture_session': {
       const sid = currentSessionId({ sessionId: a.session_id, projectDir: projectDir() });
       const file = sid ? findTranscript({ sessionId: sid, projectDir: projectDir() }) : null;

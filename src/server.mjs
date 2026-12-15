@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
+import { allowPrivate, COLS, addCommit, badField, dataFile, shapeDoc, emptyData, home, mutate, readConfig, readData, regroup, threadIdOf, toArrays, writeConfig } from './store.mjs';
 import { demoData } from './demo.mjs';
 import { liveDir, readLive, withCodexTerm } from './live.mjs';
 import { conversationGone, agentContext, lineAgent, awayCache, bindLiveSession, findThreadLoose, handTo, liveSessions, mergeThreads, unmergeThread, sessionList, startAutopilot, stopAutopilot, threadSessions } from './ops.mjs';
@@ -454,6 +454,7 @@ export function startServer({ port = 4777, host = '127.0.0.1' } = {}) {
   server.on('close', () => fs.unwatchFile(watched)); // a closed server (a test) must not keep the process alive
   return new Promise((resolve, reject) => {
     server.once('error', reject);
+    allowPrivate(); // the page is the person's: it shows private lines in full (src/store.mjs)
     server.listen(port, host, () => {
       port = server.address().port;
       // Where it runs, so trace-canvas update can restart it on the same port.

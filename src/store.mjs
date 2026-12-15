@@ -49,7 +49,45 @@ export function emptyData() { return { version: 1, threads: {}, commits: {}, edg
 
 // Only a missing file is an empty canvas. A file that cannot be read (cut short, not JSON) throws: read as empty, the
 // next write (any hook, the page, a sync) would replace the whole canvas with nothing.
-export function readData(env) {
+// A private line (thread.private): the person reads it on the page, and the local model (the agent "local") works on it.
+// Every other reader gets it hidden: that the line is there, its name, and its records without their text, so a
+// cloud agent's tools, hooks and commands never carry what is on it. The page server says it may read (allowPrivate);
+// the local model's tools and hooks run with TRACE_CANVAS_AGENT=local.
+// ponytail: this is not a lock. Any process of this user can read data.json itself, set that variable, or ask the page's
+// API. It keeps the text out of what agents are handed, not out of reach of one that goes looking: that is a rule for them.
+export const PRIVATE_TITLE = '(private)';
+const HIDE = { commits: ['body', 'result', 'evidence', 'links', 'files', 'summary', 'root', 'repo', 'lessons', 'retro', 'place', 'to'], threads: ['goal', 'note', 'history', 'evolve'], sessions: ['title', 'mergedNote'] };
+let pageReader = false;
+export const allowPrivate = () => { pageReader = true; };
+export const mayReadPrivate = (env = process.env) => pageReader || env.TRACE_CANVAS_AGENT === 'local';
+export const isPrivate = (d, tid) => !!(tid && Object.hasOwn(d.threads, tid) && d.threads[tid].private);
+/** One document as a reader who may not read private lines gets it (k: threads, commits, sessions); others as they are. */
+export function hideDoc(d, k, doc) {
+  if (!HIDE[k] || !doc || !isPrivate(d, k === 'threads' ? doc.id : doc.thread)) return doc;
+  const out = { ...doc, hidden: true };
+  for (const f of HIDE[k]) delete out[f];
+  if (k === 'commits') out.title = PRIVATE_TITLE;
+  return out;
+}
+/** What a hidden document lost is put back from the copy this machine holds (a sync brings only the hidden one back). */
+export function unhideDoc(k, hidden, mine) {
+  if (!hidden || !hidden.hidden || !mine || mine.hidden) return hidden;
+  const out = { ...hidden };
+  delete out.hidden;
+  for (const f of [...HIDE[k], ...(k === 'commits' ? ['title'] : [])]) if (f in mine) out[f] = mine[f];
+  return out;
+}
+function hideAll(d) {
+  if (!Object.values(d.threads).some(t => t.private)) return d;
+  for (const k of Object.keys(HIDE)) for (const [id, doc] of Object.entries(d[k])) d[k][id] = hideDoc(d, k, doc);
+  return d;
+}
+/** The canvas as this reader may see it. full: all of it, for code that works on the data and shows none of it (a sync, the local run's own checks). */
+export function readData(env, { full = false } = {}) {
+  const d = readFull(env);
+  return full || mayReadPrivate(env || process.env) ? d : hideAll(d);
+}
+function readFull(env) {
   let text;
   try { text = fs.readFileSync(dataFile(env), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return emptyData(); throw e; }
   let d;
@@ -103,7 +141,7 @@ export function withLock(fn, env) {
 let current = process.env;
 export function mutate(fn, env) {
   return withLock(() => {
-    const d = readData(env), prev = current;
+    const d = readFull(env), prev = current;
     current = env || process.env;
     try {
       const r = fn(d);

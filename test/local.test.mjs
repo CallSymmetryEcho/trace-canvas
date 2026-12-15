@@ -8,7 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { hold, Queued, codexHome, localConfig, answering } from '../src/local.mjs';
+import { hold, Queued, codexHome, localConfig, answering, follow } from '../src/local.mjs';
 import { handTo } from '../src/ops.mjs';
 import { AGENTS } from '../src/agents.mjs';
 
@@ -123,4 +123,34 @@ test('hand --to local: the command runs trace-canvas local, and a model or effor
   // A to-do marked private runs with --private.
   d.commits.c1 = { id: 'c1', kind: 'task', title: 'quiet one', thread: 't1', private: true };
   assert.match(handTo(d, { ref: 'c1', to: 'local', say: false }, { ...process.env, TRACE_CANVAS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-local-h-')) }).command, /trace-canvas local --private '/);
+});
+
+test('the screen mode: a session is followed from the file Codex writes (its id, each prompt typed, each reply), and what the person answered in Codex stays in its config', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-follow-')), day = path.join(dir, '2026', '12', '14'), seen = [];
+  fs.mkdirSync(day, { recursive: true });
+  const line = (type, payload) => `${JSON.stringify({ type, payload })}\n`;
+  fs.writeFileSync(path.join(day, 'rollout-2026-12-14T10-00-00-01a20000-aaaa-7000-8000-000000000001.jsonl'), line('session_meta', { cwd: '/work' })); // an older session of the same folder
+  const stop = follow(dir, { cwd: '/work', since: Date.now() - 1000 }, (what, text) => seen.push([what, text]));
+  const mine = path.join(day, 'rollout-2026-12-14T10-00-05-01a20000-bbbb-7000-8000-000000000002.jsonl');
+  fs.writeFileSync(path.join(day, 'rollout-2026-12-14T10-00-04-01a20000-cccc-7000-8000-000000000003.jsonl'), line('session_meta', { cwd: '/elsewhere' })); // another folder's
+  fs.writeFileSync(mine, line('session_meta', { cwd: '/work' }) + line('event_msg', { type: 'user_message', message: 'count the rows' }) + line('event_msg', { type: 'task_started' }));
+  await new Promise(r => setTimeout(r, 1300));
+  fs.appendFileSync(mine, line('event_msg', { type: 'task_complete', last_agent_message: '40 rows' }) + line('event_msg', { type: 'user_message', message: 'and the largest?' }));
+  stop(); // reads what is left
+  assert.deepEqual(seen, [['start', '01a20000-bbbb-7000-8000-000000000002'], ['prompt', 'count the rows'], ['reply', '40 rows'], ['prompt', 'and the largest?']]);
+  // A session resumed: found by its id, and only what comes after is told.
+  const again = [], stop2 = follow(dir, { resume: '01a20000-bbbb-7000-8000-000000000002', cwd: '/work', since: Date.now() }, (what, text) => again.push([what, text]));
+  fs.appendFileSync(mine, line('event_msg', { type: 'task_complete', last_agent_message: '97.89' }));
+  stop2();
+  assert.deepEqual(again, [['start', '01a20000-bbbb-7000-8000-000000000002'], ['reply', '97.89']]);
+
+  // Codex's config is written anew each run, except what the person answered in Codex's own screen.
+  const env = { ...process.env, TRACE_CANVAS_LOCAL_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tc-lh-')) }, cfg = path.join(codexHome('/x/cli.mjs', env), 'config.toml');
+  fs.appendFileSync(cfg, '\n[projects."/work"]\ntrust_level = "trusted"\n\n[mcp_servers.other]\ncommand = "x"\n\n[notice]\nhide_full_access_warning = true\n');
+  codexHome('/x/cli.mjs', env);
+  const text = fs.readFileSync(cfg, 'utf8');
+  assert.match(text, /\[projects\."\/work"\]\ntrust_level = "trusted"/);
+  assert.match(text, /\[notice\]\nhide_full_access_warning = true/);
+  assert.ok(!text.includes('mcp_servers.other'), 'a tool server added by hand is not kept');
+  assert.equal(text.match(/^model_provider = /gm).length, 1);
 });

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NODE, SAFE_TOOLS } from './install.mjs';
-import { agentEnv, isMachine, spawnAgent } from './agents.mjs';
+import { agentEnv, isMachine, spawnAgent, typeInto } from './agents.mjs';
 import { isPrivate, readData } from './store.mjs';
 
 // Not under TRACE_CANVAS_HOME: who is using the server is a fact about the machine, whichever data folder a run reads.
@@ -95,6 +95,10 @@ function holdVia(c, env, say) {
 export function codexHome(cli, env = process.env) {
   const c = localConfig(env), dir = path.join(localHome(env), 'codex_home'), s = JSON.stringify;
   fs.mkdirSync(dir, { recursive: true });
+  // What the person answered in Codex's own screen (a folder trusted, a hook reviewed, a notice closed) Codex keeps in
+  // this file: those tables are carried over, the rest is written anew.
+  let kept = [];
+  try { kept = fs.readFileSync(path.join(dir, 'config.toml'), 'utf8').split(/^(?=\[)/m).filter(t => /^\[(projects|hooks\.state|notice|tui)[.\]]/.test(t)).map(t => t.trimEnd()); } catch {} // no file yet
   fs.writeFileSync(path.join(dir, 'config.toml'), [
     '# Written by trace-canvas local on every run: change ../config.json, not this file.',
     `model = ${s(c.model)}`, 'model_provider = "local"', `model_context_window = ${c.context}`, `model_auto_compact_token_limit = ${Math.floor(c.context / 2)}`,
@@ -107,16 +111,54 @@ export function codexHome(cli, env = process.env) {
     // With no person to ask (approval never), a tool not allowed here is refused: the ones that read or add records are
     // allowed; merging lines, and starting other agents or a browser, are not.
     ...[...SAFE_TOOLS.map(t => t.split('__').pop()).filter(t => !/^trace_(fork|open)$/.test(t)), 'trace_report', 'trace_ask'].flatMap(t => [`[mcp_servers.trace-canvas.tools.${t}]`, 'approval_mode = "approve"', '']),
+    ...kept, '',
   ].join('\n'));
   fs.rmSync(path.join(dir, 'hooks.json'), { force: true }); // an earlier version wrote one; Codex does not run it unreviewed (runLocal)
   return dir;
+}
+
+const rollouts = dir => { try { return fs.readdirSync(dir, { recursive: true }).filter(f => /rollout-[^/]*\.jsonl$/.test(f)).map(f => path.join(dir, f)); } catch { return []; } };
+const tuiFile = (env, id) => path.join(localHome(env), 'tui', `${id}.json`);
+/**
+ * Follows the session Codex's own screen runs, from the file Codex writes it to (its hooks are not run unreviewed, and
+ * the screen prints no id): on('start', id) once, then on('prompt', text) for each thing typed and on('reply', text)
+ * at the end of each turn. Returns stop(), which reads what is left.
+ * ponytail: looked at once a second; two sessions started in one folder in the same second could take each other's file.
+ */
+export function follow(dir, { resume = '', cwd, since }, on) {
+  const before = new Set(rollouts(dir));
+  let file = resume ? [...before].find(f => f.includes(resume)) || '' : '', pos = 0, rest = '';
+  if (file) { pos = fs.statSync(file).size; on('start', resume); }
+  const step = () => {
+    if (!file) {
+      file = rollouts(dir).find(f => {
+        if (resume) return f.includes(resume);
+        if (before.has(f) || fs.statSync(f).mtimeMs < since) return false;
+        try { return JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]).payload.cwd === cwd; } catch { return false; } // its first line is not whole yet
+      }) || '';
+      if (!file) return;
+      on('start', resume || /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/.exec(file)?.[1] || path.basename(file, '.jsonl'));
+    }
+    let text = '';
+    try { const fd = fs.openSync(file, 'r'), n = fs.fstatSync(fd).size - pos, buf = Buffer.alloc(Math.max(n, 0)); fs.readSync(fd, buf, 0, buf.length, pos); fs.closeSync(fd); pos += buf.length; text = buf.toString('utf8'); } catch { return; }
+    const lines = (rest + text).split('\n');
+    rest = lines.pop();
+    for (const l of lines) {
+      let o; try { o = JSON.parse(l); } catch { continue; }
+      const p = o && o.type === 'event_msg' && o.payload;
+      if (p && p.type === 'user_message') on('prompt', String(p.message || ''));
+      if (p && p.type === 'task_complete') on('reply', String(p.last_agent_message || ''));
+    }
+  };
+  const timer = setInterval(step, 1000);
+  return () => { clearInterval(timer); step(); };
 }
 
 /**
  * One run: the server held up, Codex run to its end on the prompt (or resuming a session with it), the hold released.
  * Resolves to the exit code: Codex's own, 75 when queued, 1 when the server did not come up.
  */
-export async function runLocal({ prompt, resume = '', priv = false, cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
+export async function runLocal({ prompt, resume = '', priv = false, tui = false, cli, env = process.env, say = m => process.stderr.write(`${m}\n`) }) {
   const t0 = Date.now();
   let release;
   try { release = await hold(env, say); } catch (e) { say(e instanceof Queued ? `local: ${e.message}` : `local: ${e.message}. Nothing ran, and nothing was sent to any other model.`); return e instanceof Queued ? 75 : 1; }
@@ -128,14 +170,31 @@ export async function runLocal({ prompt, resume = '', priv = false, cli, env = p
   // the session and its line when Codex names its id, the prompt, and at the end the reply. Not told: each tool call.
   const last = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tc-local-')), 'last.txt'), cwd = process.cwd();
   const tell = (id, ev, more = {}) => { try { execFileSync(NODE, [cli, 'hook', '--agent', 'local'], { input: JSON.stringify({ hook_event_name: ev, session_id: id, cwd, ...more }), env: { ...env, TRACE_CANVAS_AGENT: 'local' }, stdio: ['pipe', 'ignore', 'ignore'], timeout: 20e3 }); } catch {} }; // the run goes on without its record
-  const args = ['exec', '--skip-git-repo-check', '-o', last, ...(resume ? ['resume', resume] : []), prompt];
+  // tui: Codex's own screen, in this terminal, for a person to read and type into; it ends when they leave it. Else one
+  // run to its end with nobody there (exec).
+  const args = tui ? [...(resume ? ['resume', resume] : []), prompt] : ['exec', '--skip-git-repo-check', '-o', last, ...(resume ? ['resume', resume] : []), prompt];
   let id = '';
+  // A run on a private line, or asked to be private: its replies stay on this machine; the canvas gets where they are.
+  const kept = () => { let on = false; try { on = isPrivate(readData(env, { full: true }), env.TRACE_CANVAS_THREAD); } catch {} return priv || on || localConfig(env).private; }; // an unreadable canvas: the hook says so
+  const shown = reply => (reply && kept() ? `The reply is kept on this machine only (a private local run): ${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}.` : reply);
   const code = await new Promise(done => {
     // The line and to-do this run was started for are its own (hand's command sets them), so they go along.
     const own = Object.fromEntries(['TRACE_CANVAS_THREAD', 'TRACE_CANVAS_TODO'].filter(k => env[k]).map(k => [k, env[k]]));
-    const p = spawnAgent('codex', args, { stdio: ['ignore', 'inherit', 'pipe'], env: keep, extra: { ...own, CODEX_HOME: codexHome(cli, env), TRACE_CANVAS_LOCAL_KEY: 'local', TRACE_CANVAS_AGENT: 'local' } });
-    let seen = '';
-    p.stderr.on('data', b => {
+    const home = codexHome(cli, env);
+    const p = spawnAgent('codex', args, { stdio: tui ? 'inherit' : ['ignore', 'inherit', 'pipe'], env: keep, extra: { ...own, CODEX_HOME: home, TRACE_CANVAS_LOCAL_KEY: 'local', TRACE_CANVAS_AGENT: 'local' } });
+    let seen = '', unfollow = () => {};
+    if (tui) unfollow = follow(path.join(home, 'sessions'), { resume, cwd, since: t0 }, (what, text) => {
+      if (what === 'start') {
+        id = text; tell(id, 'SessionStart', { source: resume ? 'resume' : 'startup' });
+        // Where this screen is, for an answer to a question it asked (resumeAsker types it in).
+        let tty = ''; try { tty = execFileSync('tty', { stdio: ['inherit', 'pipe', 'ignore'], encoding: 'utf8' }).trim(); } catch {} // not a terminal after all
+        fs.mkdirSync(path.dirname(tuiFile(env, id)), { recursive: true });
+        fs.writeFileSync(tuiFile(env, id), JSON.stringify({ pid: process.pid, pane: env.TMUX_PANE || '', socket: (env.TMUX || '').split(',')[0], tty }));
+      } else if (what === 'prompt') tell(id, 'UserPromptSubmit', { prompt: text });
+      else tell(id, 'Stop', { last_assistant_message: shown(text) });
+    });
+    p.on('close', () => unfollow());
+    if (!tui) p.stderr.on('data', b => {
       process.stderr.write(b);
       if (id) return;
       seen = (seen + b).slice(-4000);
@@ -148,15 +207,12 @@ export async function runLocal({ prompt, resume = '', priv = false, cli, env = p
     p.on('close', (c, sig) => done(c ?? (sig ? 130 : 1)));
   });
   if (id) {
-    let reply = '';
-    try { reply = fs.readFileSync(last, 'utf8'); } catch {} // Codex ended before any reply
-    // private (the flag, or the config): the reply may quote what the run read, and what is on the canvas other agents
-    // read and other machines get. The canvas is told where Codex keeps the session, on this machine only.
-    // A run on a private line is private without being asked.
-    let onPrivate = false;
-    try { onPrivate = isPrivate(readData(env, { full: true }), env.TRACE_CANVAS_THREAD); } catch {} // an unreadable canvas: the hook below says so
-    if (priv || onPrivate || localConfig(env).private) reply = reply && `The reply is kept on this machine only (a private local run): ${path.join(localHome(env), 'codex_home', 'sessions')}, session ${id}.`;
-    tell(id, 'Stop', { last_assistant_message: reply });
+    if (!tui) {
+      let reply = '';
+      try { reply = fs.readFileSync(last, 'utf8'); } catch {} // Codex ended before any reply
+      tell(id, 'Stop', { last_assistant_message: shown(reply) });
+    }
+    fs.rmSync(tuiFile(env, id), { force: true });
     tell(id, 'SessionEnd', { reason: 'exit' });
   }
   fs.rmSync(path.dirname(last), { recursive: true, force: true });
@@ -173,6 +229,14 @@ export function resumeAsker(c, cli, env = process.env, start = cp.spawn) {
   const prompt = `The answer to your question "${c.title}" [${c.id}], from ${c.doneBy || 'another agent'}: ${c.result}\n\nGo on with your work with it.`;
   const log = path.join(localHome(env), 'resume.log');
   fs.mkdirSync(localHome(env), { recursive: true });
+  // The session is open in Codex's own screen: the answer is typed into it there. A second run of the same session
+  // beside it is never started; a screen outside tmux cannot be typed into, and the answer waits on the to-do.
+  let open = null;
+  try { open = JSON.parse(fs.readFileSync(tuiFile(env, c.ask.session), 'utf8')); } catch {} // not open in a screen
+  if (open && alive(open.pid)) {
+    typeInto(open, prompt).then(ok => fs.appendFileSync(log, `${new Date().toISOString()} ${c.ask.session}: the answer to [${c.id}] ${ok ? 'was typed into its screen' : 'could not be typed into its screen (not in tmux): it is on the to-do'}\n`));
+    return;
+  }
   const out = fs.openSync(log, 'a');
   const p = start(NODE, [cli, 'local', '--resume', c.ask.session, prompt], { cwd: s.cwd && fs.existsSync(s.cwd) ? s.cwd : os.homedir(), detached: true, stdio: ['ignore', out, out],
     env: { ...agentEnv(env), TRACE_CANVAS_AGENT: '', ...(c.ask.thread ? { TRACE_CANVAS_THREAD: c.ask.thread } : {}) } });
